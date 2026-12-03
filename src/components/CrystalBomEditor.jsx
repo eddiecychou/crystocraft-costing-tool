@@ -1,5 +1,7 @@
-import { Gem, Plus, X, AlertTriangle, Sparkles } from 'lucide-react'
-import { SHAPES, parseCrystalCode, totalStones, isMixCode } from '../crystalBom'
+import { useMemo, useState } from 'react'
+import { Gem, Pencil, Plus, X, AlertTriangle, Sparkles } from 'lucide-react'
+import { SHAPES, totalStones, isMixCode } from '../crystalBom'
+import CrystalRecipePicker, { describeRecipeCrystal } from './CrystalRecipePicker'
 
 // Editor for a product's crystal BOM.
 //
@@ -23,10 +25,18 @@ import { SHAPES, parseCrystalCode, totalStones, isMixCode } from '../crystalBom'
 // dropdown would silently rewrite those to whatever happened to be first.
 const SHAPE_HINT = 'octagon 2h · octagon 1h · chaton · oval 2h · heart'
 
-export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCodes = [] }) {
+export default function CrystalBomEditor({ bom, onChange, crystals = [], crystalsLoading, coloursByCode = {}, mixCodes = [] }) {
+  const [picker, setPicker] = useState(null)
   const positions = bom?.positions || []
   const mixes = bom?.mixes || {}
-  const byCode = new Map(crystals.map(c => [String(c.code || '').toUpperCase(), c]))
+  const byCode = useMemo(() => {
+    const lookup = new Map()
+    for (const crystal of crystals) {
+      const item = describeRecipeCrystal(crystal, coloursByCode)
+      if (item.code) lookup.set(item.code, item)
+    }
+    return lookup
+  }, [crystals, coloursByCode])
 
   const set = patch => onChange({ ...bom, ...patch, source: 'manual' })
 
@@ -37,12 +47,19 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
 
   const setMixLine = (code, i, key, value) =>
     set({ mixes: { ...mixes, [code]: mixes[code].map((l, j) => (j === i ? { ...l, [key]: value } : l)) } })
-  const addMixLine = code => set({ mixes: { ...mixes, [code]: [...(mixes[code] || []), { code: '', qty: 1 }] } })
+  const addMixLine = (mixCode, code) => set({ mixes: { ...mixes, [mixCode]: [...mixes[mixCode], { code, qty: 1 }] } })
   const removeMixLine = (code, i) =>
     set({ mixes: { ...mixes, [code]: mixes[code].filter((_, j) => j !== i) } })
   const addMix = code => set({ mixes: { ...mixes, [code]: [] } })
   const removeMix = code => {
     const next = { ...mixes }; delete next[code]; set({ mixes: next })
+  }
+
+  const selectedCode = picker && mixes[picker.mixCode]?.[picker.index]?.code?.toUpperCase()
+  const pickCrystal = code => {
+    if (picker.index === undefined) addMixLine(picker.mixCode, code)
+    else if (code !== selectedCode) setMixLine(picker.mixCode, picker.index, 'code', code)
+    setPicker(null)
   }
 
   const total = totalStones(bom)
@@ -94,18 +111,20 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
           <p className="text-xs text-ink-60">No positions yet — add one below.</p>
         )}
         {positions.map((p, i) => (
-          <div key={i} className="flex items-center gap-2 text-xs">
-            <input className="input text-xs py-1 w-36 shrink-0" value={p.shape} list="crystal-shapes"
+          <div key={i} className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,.9fr)_auto] items-center gap-2 text-xs sm:grid-cols-[9rem_6rem_5rem_minmax(0,1fr)_auto]">
+            <input className="input min-w-0 px-2 py-1 text-base md:text-xs" value={p.shape} list="crystal-shapes"
                    onChange={e => setPosition(i, 'shape', e.target.value)}
-                   placeholder="shape" title={`Stone shape and hole count — ${SHAPE_HINT}`} />
-            <input className="input text-xs py-1 w-24 shrink-0" placeholder="size" value={p.size}
+                   placeholder="shape" aria-label={`Position ${i + 1} shape`} title={`Stone shape and hole count — ${SHAPE_HINT}`} />
+            <input className="input min-w-0 px-2 py-1 text-base md:text-xs" placeholder="size" value={p.size}
                    onChange={e => setPosition(i, 'size', e.target.value)}
-                   title="Stone size as the ERP writes it — 14, 18, 26, SS29" />
-            <input type="number" min="0" step="1" className="input text-xs py-1 w-20 shrink-0 tabular-nums"
+                   aria-label={`Position ${i + 1} size`} title="Stone size as the ERP writes it — 14, 18, 26, SS29" />
+            <input type="number" min="0" step="1" aria-label={`Position ${i + 1} quantity per unit`}
+                   className="input min-w-0 px-2 py-1 text-base md:text-xs tabular-nums"
                    value={p.qty} onChange={e => setPosition(i, 'qty', Number(e.target.value) || 0)} />
-            <span className="text-ink-60">per unit</span>
+            <span className="hidden text-ink-60 sm:inline">per unit</span>
             <button type="button" onClick={() => removePosition(i)}
-                    className="ml-auto text-red-400 hover:text-red-600" title="Remove position">
+                    className="inline-grid min-h-10 min-w-10 place-items-center text-red-500 hover:text-red-700"
+                    aria-label={`Remove position ${i + 1}`}>
               <X size={14} />
             </button>
           </div>
@@ -120,8 +139,7 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
       <div className="mt-5 pt-4 border-t border-ivory-dark">
         <label className="text-2xs uppercase tracking-wide text-ink-60">Mix recipes</label>
         <p className="text-2xs text-ink-60 mt-0.5 mb-2">
-          Only for mix codes (MX, M1, AX, GX…). Each line is a real crystal code and how
-          many of it go into one unit.
+          For mixes such as MX, M1, AX and GX. Choose each crystal from Crystal Stock and enter its quantity per unit.
         </p>
 
         <div className="space-y-3">
@@ -132,9 +150,9 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
             const sum = mixTotal(code)
             const mismatch = total > 0 && sum !== total
             return (
-              <div key={code} className="border border-warm-grey rounded-none p-3">
+              <div key={code} role="group" aria-label={`${code} recipe`} className="border border-warm-grey rounded-none p-3">
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-mono text-sm font-semibold text-ink-80">{code}</span>
                     <span className={`text-2xs tabular-nums ${mismatch ? 'text-amber-600' : 'text-ink-60'}`}>
                       {sum} of {total} stones
@@ -155,39 +173,38 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
                   )}
                   {lines.map((l, i) => {
                     const known = byCode.get(String(l.code || '').toUpperCase())
-                    const parsed = parseCrystalCode(l.code)
                     return (
-                      <div key={i} className="flex items-center gap-2 text-xs">
-                        <input
-                          className={`input text-xs py-1 font-mono w-52 shrink-0 ${!known && l.code ? 'border-amber-400' : ''}`}
-                          placeholder="C01-1028-18-002" value={l.code}
-                          onChange={e => setMixLine(code, i, 'code', e.target.value.toUpperCase())} />
-                        <input type="number" min="0" step="1"
-                               className="input text-xs py-1 w-16 shrink-0 tabular-nums"
-                               value={l.qty} onChange={e => setMixLine(code, i, 'qty', Number(e.target.value) || 0)} />
-                        <span className="flex-1 min-w-0 truncate text-ink-60" title={known?.name || ''}>
-                          {known
-                            ? known.name
-                            : l.code
-                              ? <span className="text-amber-600 inline-flex items-center gap-1">
-                                  <AlertTriangle size={11} />not in crystal stock
-                                </span>
-                              : ''}
-                        </span>
-                        {parsed?.shape && (
-                          <span className="text-2xs px-1.5 py-0.5 rounded-full bg-ivory text-ink-60 shrink-0">
-                            {parsed.shape || `#${parsed.pattern}`} {parsed.size}
+                      <div key={i} className="grid grid-cols-[minmax(0,1fr)_4rem_auto] items-center gap-2">
+                        <button type="button" onClick={() => setPicker({ mixCode: code, index: i })} aria-haspopup="dialog"
+                                className="input min-h-11 flex items-center gap-2 text-left hover:bg-ivory">
+                          <span className="min-w-0 flex-1 break-words">
+                            <span className="block text-sm">{known?.name || l.code || 'Choose crystal'}</span>
+                            {known?.details && <span className="block text-xs text-ink-60">{known.details}</span>}
+                            {known && <span className="block font-mono text-xs text-ink-60">{known.code}</span>}
+                            {!known && l.code && (
+                              <span className={`block text-xs ${crystalsLoading ? 'text-ink-60' : 'text-amber-700'}`}>
+                                {crystalsLoading ? 'Checking Crystal Stock…' : 'Not found in Crystal Stock'}
+                              </span>
+                            )}
                           </span>
-                        )}
+                          <Pencil size={14} className="shrink-0 text-ink-60" aria-hidden="true" />
+                        </button>
+                        <label className="text-xs text-ink-60">
+                          Qty
+                          <input type="number" min="0" step="1" aria-label={`${code} crystal ${i + 1} quantity per unit`}
+                                 className="input min-h-10 px-2 text-base md:text-sm tabular-nums"
+                                 value={l.qty} onChange={e => setMixLine(code, i, 'qty', Number(e.target.value) || 0)} />
+                        </label>
                         <button type="button" onClick={() => removeMixLine(code, i)}
-                                className="text-red-400 hover:text-red-600" title="Remove"><X size={13} /></button>
+                                className="inline-grid min-h-10 min-w-10 place-items-center text-red-500 hover:text-red-700"
+                                aria-label={`Remove ${code} crystal ${i + 1}`}><X size={15} aria-hidden="true" /></button>
                       </div>
                     )
                   })}
                 </div>
-                <button type="button" onClick={() => addMixLine(code)}
-                        className="mt-2 inline-flex items-center gap-1 text-2xs text-ink-60 hover:text-brand-600">
-                  <Plus size={12} />Add crystal
+                <button type="button" onClick={() => setPicker({ mixCode: code })} aria-haspopup="dialog"
+                        className="btn-secondary mt-2 min-h-11 gap-1.5 px-3 text-xs">
+                  <Plus size={14} aria-hidden="true" />Add crystal
                 </button>
               </div>
             )
@@ -206,6 +223,8 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], mixCode
           </div>
         )}
       </div>
+      {picker && <CrystalRecipePicker crystals={[...byCode.values()]} loading={crystalsLoading}
+                                      selectedCode={selectedCode} onPick={pickCrystal} onClose={() => setPicker(null)} />}
     </div>
   )
 }

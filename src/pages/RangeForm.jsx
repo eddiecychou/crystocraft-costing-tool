@@ -487,7 +487,7 @@ export default function RangeForm() {
   const { components: libComponents } = useComponents()
   // Crystal stock list — the BOM editor resolves each line's code against it so
   // a stone the inventory does not carry is visible rather than silent.
-  const { items: libCrystals } = useCrystals()
+  const { items: libCrystals, loading: crystalsLoading } = useCrystals()
   const prodDefaults = useProductDefaults()
 
   // Toggle a critical component on/off for this product. We store the stable
@@ -1796,6 +1796,8 @@ export default function RangeForm() {
           bom={form.crystal_components}
           onChange={next => setForm(f => ({ ...f, crystal_components: next }))}
           crystals={libCrystals}
+          crystalsLoading={crystalsLoading}
+          coloursByCode={colorLookup}
           mixCodes={libColors.map(c => c.code).filter(isMixCode)}
         /></div>
 

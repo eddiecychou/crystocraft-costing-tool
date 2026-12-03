@@ -26,8 +26,10 @@ const CRYSTALS = [
   { code: 'C01-1028-18-009', name: 'Swarovski PP#1028/18 Topaz', colour: 'TO', stock_qty: 7781 },
   { code: 'C01-1028-18-015', name: 'Swarovski PP#1028/18 Amethyst', colour: '', stock_qty: 4210 },
   { code: 'C01-1028-18-022', name: 'Swarovski PP#1028/18 Siam', colour: '', stock_qty: 3390 },
+  { code: 'QA-8116-0014-101', name: 'Fictional 8116/14 single hole', colour: 'Z3', stock_qty: 0 },
 ]
 
+const COLOURS_BY_CODE = { Z3: { name: 'Pink Opal' } }
 const MIX_CODES = ['MX', 'M1', 'M2', 'M3', 'M4', 'AX', 'GX']
 
 const INITIAL = {
@@ -78,7 +80,7 @@ function Harness() {
           <h1 className="text-lg text-ink-90">QA — Crystal BOM editor</h1>
           <p className="text-xs text-ink-60">D0092-001 Fan-Out Peacock, derived from the ERP.</p>
         </div>
-        <CrystalBomEditor bom={bom} onChange={setBom} crystals={CRYSTALS} mixCodes={MIX_CODES} />
+        <CrystalBomEditor bom={bom} onChange={setBom} crystals={CRYSTALS} coloursByCode={COLOURS_BY_CODE} mixCodes={MIX_CODES} />
         <details className="card p-4">
           <summary className="text-xs text-ink-60 cursor-pointer">Stored value</summary>
           <pre className="text-[10px] mt-2 overflow-auto">{JSON.stringify(bom, null, 2)}</pre>
