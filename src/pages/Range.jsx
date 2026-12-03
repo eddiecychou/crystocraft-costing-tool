@@ -11,6 +11,9 @@ const BRAND_NAME = Object.fromEntries(RANGE_CRYSTAL_BRANDS.map(b => [b.code, b.n
 import LoadingBar from '../components/LoadingBar'
 import { Gem } from 'lucide-react'
 import { useCrystalColors, colorMap } from '../crystalColors'
+import { isMixCode } from '../crystalBom'
+import { loadCrystals } from '../crystals'
+import { useCan } from '../access'
 import { useComponents, buildableFromComponents } from '../criticalComponents'
 import ErpProductImport from '../components/ErpProductImport'
 import RangeCatalogueExport from '../components/RangeCatalogueExport'
@@ -55,6 +58,8 @@ export default function Range() {
   const { colors: libColors } = useCrystalColors()
   const { components: compLib } = useComponents()
   const colorLookup = useMemo(() => colorMap(libColors), [libColors])
+  const canReadCrystalStock = useCan()('supply')
+  const [stockColours, setStockColours] = useState(null)
   const [seedLog, setSeedLog] = useState('')
 
   useEffect(() => {
@@ -155,6 +160,7 @@ export default function Range() {
     const designNo = p.design_no || designNumber(p.design_code)
     const variants = docVariants(p)
     const prices = variants.map(v => v.ws_price_usd).filter(x => x != null)
+    const colorCodes = [...new Set(variants.flatMap(v => Array.isArray(v.crystal_colors) ? v.crystal_colors : []))]
     // Availability is always component-driven (finished-goods pool removed).
     const { qty: totalStock, byPlating: stockByPlating, bottleneckByPlating: stockBottleneckByPlating } = buildableFromComponents(p, compLib)
     const totalStockQty = totalStock ?? 0
@@ -202,11 +208,22 @@ export default function Range() {
       stockByPlating: stockByPlating || {},
       stockBottleneckByPlating: stockBottleneckByPlating || {},
       skuCount: variants.length,
-      colorCodes: [...new Set(variants.flatMap(v => Array.isArray(v.crystal_colors) ? v.crystal_colors : []))],
-      colorCount: new Set(variants.flatMap(v => Array.isArray(v.crystal_colors) ? v.crystal_colors : [])).size,
-      mixes: p.crystal_mixes && typeof p.crystal_mixes === 'object' ? p.crystal_mixes : {},
+      colorCodes,
+      colorCount: colorCodes.length,
+      mixes: p.crystal_mixes,
+      recipes: p.crystal_components?.mixes,
     }
   }), [products, compLib])
+
+  const hasOfferedRecipes = items.some(item => item.colorCodes.some(code => item.recipes?.[code]?.length))
+  useEffect(() => {
+    if (!canReadCrystalStock || !hasOfferedRecipes) return
+    let active = true
+    loadCrystals().then(crystals => {
+      if (active) setStockColours(new Map(crystals.map(crystal => [crystal.code, crystal.colour.toUpperCase()])))
+    })
+    return () => { active = false }
+  }, [canReadCrystalStock, hasOfferedRecipes])
 
   const categories = useMemo(() => [...new Set(items.map(s => s.design_type).filter(Boolean))].sort(), [items])
   const productTypes = useMemo(() => [...new Set(items.map(s => s.product_type).filter(Boolean))].sort(), [items])
@@ -344,7 +361,8 @@ export default function Range() {
         <div className="text-center py-20 text-ink-60">No products match your filters.</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
-          {visible.map(s => <ProductCard key={s.id} s={s} colorLookup={colorLookup} />)}
+          {visible.map(s => <ProductCard key={s.id} s={s} colorLookup={colorLookup}
+                                         stockColours={canReadCrystalStock ? stockColours : null} />)}
         </div>
       )}
       {visible.length < filtered.length && (
@@ -358,41 +376,55 @@ export default function Range() {
   )
 }
 
-// A single crystal swatch. A single colour shows its library hex; a mixture
-// shows up to 3 of its crystals as a split conic; unknown -> "assorted" hatch.
-function Swatch({ code, mixes, lookup }) {
+// Mix recipes store stock item codes; older mixes already contain colour codes.
+function Swatch({ code, mixes, recipes, stockColours, lookup }) {
   const ASSORTED = 'repeating-conic-gradient(#bbb 0% 25%, #eee 0% 50%)'
   const single = lookup[code]
-  let bg = ASSORTED
+  let bg = single?.swatch || ASSORTED
   let title = single?.name ? `${code} — ${single.name}` : code
-  if (single?.swatch) {
-    bg = single.swatch
-  } else if (mixes && Array.isArray(mixes[code]) && mixes[code].length) {
-    const cols = mixes[code].map(c => lookup[c]?.swatch).filter(Boolean).slice(0, 3)
-    if (cols.length >= 2) {
-      const seg = 100 / cols.length
-      bg = `conic-gradient(${cols.map((c, i) => `${c} ${i * seg}% ${(i + 1) * seg}%`).join(', ')})`
-    } else if (cols.length === 1) {
-      bg = cols[0]
+  let swatches = []
+  const recipe = recipes?.[code]
+  if (Array.isArray(recipe) && recipe.length) {
+    if (stockColours) {
+      const colourCodes = [...new Set(recipe.filter(line => Number(line?.qty) > 0)
+        .map(line => stockColours.get(String(line.code ?? '').trim().toUpperCase())))]
+      const parts = colourCodes.map(c => c && lookup[c])
+      const confirmed = parts.filter(part => part?.swatch)
+      const incomplete = confirmed.length !== parts.length
+      if (confirmed.length) {
+        swatches = confirmed.slice(0, incomplete ? 2 : 3).map(part => part.swatch)
+        if (incomplete) swatches.push('#bbb')
+        title = `${code} (mix) · ${confirmed.map(part => part.name || part.code).join(', ')}${incomplete ? ' · Some colours unavailable' : ''}`
+      } else {
+        title = `${code} (mix) · Recipe colours unavailable`
+      }
     }
+  } else if (!single?.swatch && Array.isArray(mixes?.[code]) && mixes[code].length) {
+    swatches = mixes[code].map(c => lookup[c]?.swatch).filter(Boolean)
     title = `${code} (mix): ${mixes[code].join(', ')}`
+  } else if (!single?.swatch && isMixCode(code)) {
+    title = `${code} (mix) · No recipe saved`
+  }
+  const visibleSwatches = swatches.slice(0, 3)
+  if (visibleSwatches.length > 1) {
+    const segment = 100 / visibleSwatches.length
+    bg = `conic-gradient(${visibleSwatches.map((c, i) => `${c} ${i * segment}% ${(i + 1) * segment}%`).join(', ')})`
+  } else if (visibleSwatches.length === 1) {
+    bg = visibleSwatches[0]
   }
   // Faceted-gem octagon to read as cut crystal (matches the customer storefront).
   const OCT = 'polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)'
-  return <span className="inline-block shrink-0"
+  return <span role="img" aria-label={title} className="inline-block shrink-0"
                style={{ width: 14, height: 14, clipPath: OCT, background: bg }} title={title} />
 }
 
-function ProductCard({ s, colorLookup = {} }) {
+function ProductCard({ s, colorLookup = {}, stockColours }) {
   // Show buildable chips for any product with component stock data.
   // Last-stock: fixed pool. MTO: parts ready for fast assembly, reorderable when 0.
   const platingEntries = Object.entries(s.stockByPlating || {})
   const sb = !platingEntries.length && s.totalStock > 0 ? stockBadge(s.totalStock) : null
-  // Only the codes actually ticked on this product's variations are shown.
-  // A ticked code may be a single colour (library hex) or a mix code (composed
-  // from this product's recipe in s.mixes) — but a mix recipe alone never adds a
-  // dot; it must be selected in a variation to appear.
-  const crystalCodes = [...new Set(s.colorCodes || [])]
+  // The card advertises the colours ticked on the product's variations.
+  const crystalCodes = s.colorCodes
   const isRetired = s.status === 'retired'
   return (
     <Link to={`/range/${s.id}`} id={`range-card-${s.id}`}
@@ -438,7 +470,8 @@ function ProductCard({ s, colorLookup = {} }) {
         {crystalCodes.length > 0 && (
           <div className="flex items-center gap-1 flex-wrap" title="Crystal colours">
             {crystalCodes.slice(0, 12).map(code => (
-              <Swatch key={code} code={code} mixes={s.mixes} lookup={colorLookup} />
+              <Swatch key={code} code={code} mixes={s.mixes} recipes={s.recipes}
+                      stockColours={stockColours} lookup={colorLookup} />
             ))}
             {crystalCodes.length > 12 && <span className="text-2xs text-ink-60">+{crystalCodes.length - 12}</span>}
           </div>

@@ -29,6 +29,7 @@ const forbidden = () => { throw Error('Catalogue regression tests must never wri
 export const addDoc = forbidden, deleteDoc = forbidden, setDoc = forbidden, updateDoc = forbidden
 export const serverTimestamp = forbidden
 export const runTransaction = forbidden
+export const writeBatch = forbidden, increment = forbidden
 
 export function catalogueData() {
   const range = (id, name, code, extra = {}) => ({

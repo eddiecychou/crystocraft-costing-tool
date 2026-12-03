@@ -41,7 +41,11 @@ const stubs = {
       });return()=>{alive=false;unsub()};},[profile.customer_id,profile.sensitive,range]);return {...state,retry:()=>{}};
     }`,
   criticalComponents: 'const components=[]; export const useComponents=()=>({components}); export const buildableFromComponents=()=>({qty:0,byPlating:{}})',
-  crystalColors: 'const colors=[];export const useCrystalColors=()=>({colors});export const colorMap=()=>({})',
+  crystalColors: `const colors=[
+    {code:'M1',name:'Mix Config M1'}, {code:'M2',name:'Mix Config M2'},
+    {code:'C1',name:'Clear',swatch:'#eeeeee'}, {code:'RE',name:'Ruby',swatch:'#d8400e'},
+    {code:'PI',name:'Rosaline',swatch:'#f3e5ea'},
+  ];export const useCrystalColors=()=>({colors});export const colorMap=entries=>Object.fromEntries(entries.map(c=>[c.code,c]))`,
   currency: 'const rates={USD:7.8,HKD:1};export const useRates=()=>rates;export const wsPriceFactor=()=>1;export const convertFromUSD=x=>x;export const convertFromHKD=x=>x;export const fmtMoney=x=>String(x??"—")',
   formatMoq: 'export const useFormatMoq=()=>({labels:{},moq:{}})',
   useInViewOnce: 'export default ()=>[null,false]',
@@ -51,7 +55,7 @@ const stubs = {
 before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'oc-catalogue-search-'))
   await build({
-    stdin: { contents: `export {default as adminRange} from './src/pages/Range.jsx';export {default as adminCorp} from './src/pages/Products.jsx';export {default as customerRange} from './src/customer/FigurineShop.jsx';export {default as customerCorp} from './src/customer/CorporateShop.jsx';export {MemoryRouter} from 'react-router-dom'`, resolveDir: rootDir },
+    stdin: { contents: `export {default as adminRange} from './src/pages/Range.jsx';export {default as adminCorp} from './src/pages/Products.jsx';export {default as customerRange} from './src/customer/FigurineShop.jsx';export {default as customerCorp} from './src/customer/CorporateShop.jsx';export {AccessContext} from './src/access.js';export {MemoryRouter} from 'react-router-dom'`, resolveDir: rootDir },
     bundle: true, platform: 'node', mainFields: ['module', 'main'], format: 'esm', jsx: 'automatic', outfile: join(scratch, 'pages.mjs'),
     plugins: [{ name: 'offline-catalogue-boundaries', setup(b) {
       b.onResolve({ filter: /^\//, namespace: 'catalogue-mock' }, args => ({ path: args.path, external: true }))
@@ -84,8 +88,9 @@ const surfaces = [
   { name: 'customer figurine', page: 'customerRange', prefix: 'fs', card: 'fig-card-', term: 'ball', match: ['ball-1','ball-2','ball-late'], category: 'Musical', categoryMatch: ['ball-1','ball-late'] },
   { name: 'customer corporate', page: 'customerCorp', prefix: 'cs', card: 'corp-card-', term: 'bottle', match: ['bottle-1','bottle-2','bottle-late'], category: 'Accessories', categoryMatch: ['bottle-1','bottle-late'] },
 ]
-async function mount(s, route = '/', profile = {}) {
-  await act(async () => root.render(React.createElement(Router, { initialEntries: [route], future: { v7_startTransition: true, v7_relativeSplatPath: true } }, React.createElement(pages[s.page], { profile: { base_currency:'USD', ...profile } }))))
+async function mount(s, route = '/', profile = {}, access = {role:'admin', modules:[]}) {
+  await act(async () => root.render(React.createElement(Router, { initialEntries: [route], future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+    React.createElement(pages.AccessContext.Provider, {value:access}, React.createElement(pages[s.page], { profile: { base_currency:'USD', ...profile } })))))
 }
 const cards = s => [...host.querySelectorAll(`a[id^="${s.card}"]`)]
 const ids = s => cards(s).map(el => el.id.slice(s.card.length)).sort()
@@ -158,6 +163,56 @@ test('customer figurine: URL design/format constraints still narrow text search'
   const s = surfaces[2]; await mount(s, '/?design=0327&format=001'); await search('ball')
   assert.deepEqual(ids(s), ['ball-1','ball-2']); await search('Zebra'); assert.deepEqual(ids(s), [])
 })
+
+function mixCardFixture() {
+  const data = fixtures.catalogueData()
+  const product = data.range_products.find(p => p.id === 'ball-1')
+  product.variants[0].crystal_colors = ['M1', 'M2', 'M3', 'M4', 'AX', 'C1']
+  product.crystal_components = { mixes: {
+    M1: [{ code:'QA-RUBY', qty:1 }, { code:'QA-PINK', qty:1 }],
+    M2: [{ code:'QA-NOT-FOUND', qty:1 }],
+    M3: [{ code:'QA-RUBY', qty:1 }, { code:'QA-NOT-FOUND', qty:1 }],
+    GX: [{ code:'QA-RUBY', qty:1 }],
+  } }
+  product.crystal_mixes = { M1:['C1'], M2:['RE'], AX:['C1','PI'] }
+  data.crystals = [
+    {id:'qa-ruby', code:'QA-RUBY', colour:'RE'},
+    {id:'qa-pink', code:'QA-PINK', colour:'PI'},
+  ]
+  fixtures.reset(data)
+}
+
+test('admin Range card shows complete and partial recipes, legacy mixes and missing recipe status', async () => {
+  mixCardFixture()
+  await mount(surfaces[0])
+  await search('D0327-001')
+  const card = host.querySelector('#range-card-ball-1')
+  const swatches = card.querySelectorAll('[title="Crystal colours"] [role="img"]')
+  assert.equal(swatches.length,6, 'An unselected recipe must not add a swatch')
+  const [m1,m2,m3,m4,ax,clear] = swatches
+  assert.equal(m1.title, 'M1 (mix) · Ruby, Rosaline')
+  assert.equal(m1.style.background, 'conic-gradient(#d8400e 0% 50%, #f3e5ea 50% 100%)')
+  assert.match(m2.style.background, /^repeating-conic-gradient/, 'Unknown stock keeps the assorted swatch')
+  assert.equal(m2.title, 'M2 (mix) · Recipe colours unavailable')
+  assert.equal(m3.style.background, 'conic-gradient(#d8400e 0% 50%, #bbb 50% 100%)')
+  assert.equal(m3.title, 'M3 (mix) · Ruby · Some colours unavailable')
+  assert.match(m4.style.background, /^repeating-conic-gradient/)
+  assert.equal(m4.title, 'M4 (mix) · No recipe saved')
+  assert.equal(ax.style.background, 'conic-gradient(#eeeeee 0% 50%, #f3e5ea 50% 100%)')
+  assert.equal(clear.style.background, 'rgb(238, 238, 238)')
+  assert.equal(fixtures.reads.filter(path => path === 'crystals').length,1)
+})
+
+test('Range-only staff retain the selected mix swatch without reading Crystal Stock', async () => {
+  mixCardFixture()
+  await mount(surfaces[0], '/', {}, { role:'staff', modules:['figurine'] })
+  await search('D0327-001')
+  const m1 = host.querySelector('#range-card-ball-1 [title="M1 — Mix Config M1"]')
+  assert.ok(m1)
+  assert.match(m1.style.background, /^repeating-conic-gradient/)
+  assert.ok(!fixtures.reads.includes('crystals'))
+})
+
 test('customer corporate: search cannot restore a photo blocked for a sensitive customer', async () => {
   const data = fixtures.catalogueData()
   data['products/bottle-1/images'] = [{ id:'private', file_url:'https://example.test/private.jpg', visibility:'public', branded_for_customer_id:'other-client' }]
