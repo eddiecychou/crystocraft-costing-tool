@@ -1,9 +1,9 @@
 // Real DailyDrafts page and state; only service/data boundaries are fictional.
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { CRM_CATEGORIES } from '../src/domain/customerCategories.js'
 
 export function dailyDraftsFixturePlugin() {
-  const categories = readFileSync('src/domain/customer.js', 'utf8').match(/export const CRM_CATEGORIES = \[[^\n]+/)[0]
+  const categories = `export const CRM_CATEGORIES = ${JSON.stringify(CRM_CATEGORIES)}`
   const boundary = names => names.map(name => `export const ${name}=(...args)=>globalThis.__dailyDraftsFixture.call(${JSON.stringify(name)},...args);`).join('\n')
   const syncBoundary = names => names.map(name => `export const ${name}=(...args)=>globalThis.__dailyDraftsFixture.syncCall(${JSON.stringify(name)},...args);`).join('\n')
   const stubs = new Map([

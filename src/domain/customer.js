@@ -6,6 +6,9 @@ import {
 } from 'firebase/firestore'
 import { db, authHeader } from '../firebase'
 import { str, cleanArray, result, addError, addWarning } from './validation'
+import { CRM_CATEGORIES, normalizeCrmCategory, storedCrmCategory } from './customerCategories.js'
+
+export { CRM_CATEGORIES }
 
 // Canonical Customer module — the customers collection previously had NO domain
 // module: CustomerForm and ShipmentForm built payloads inline and read/wrote
@@ -24,7 +27,6 @@ const COL = () => collection(db, 'customers')
 
 // Canonical enum vocabularies (single source — CustomerForm imports these too).
 export const CRM_STATUSES   = ['Active', 'Prospect', 'Dormant', 'Inactive']
-export const CRM_CATEGORIES = ['Distributor', 'Small B2B', 'Gift / OEM', 'Crystal Fabric']
 export const CHANNELS       = ['Email', 'WhatsApp Business', 'Alibaba', 'Personal WhatsApp', 'WeChat']
 // Channels with no API/integration behind them yet — every interaction on
 // these is manually typed in by an admin (no live sync, unlike Email). Used
@@ -235,7 +237,7 @@ export function normalizeCustomer(raw) {
     website:           str(r.website),
     address:           str(r.address),
     country:           str(r.country || r.region),        // fold legacy `region`
-    crm_category:      str(r.crm_category),
+    crm_category:      normalizeCrmCategory(r.crm_category),
     sales_pipeline:    r.sales_pipeline || null,
     dashboard_work:    r.dashboard_work || null,
     crm_status:        str(r.crm_status),
@@ -401,7 +403,7 @@ function toCustomerDoc(input) {
     country:       str(i.country || i.region),
     address:       str(i.address),
     notes:         str(i.notes),
-    crm_category:  str(i.crm_category),
+    crm_category:  storedCrmCategory(i.crm_category),
     source:        str(i.source),
     crm_status:    str(i.crm_status),
     tags:          cleanArray(i.tags),

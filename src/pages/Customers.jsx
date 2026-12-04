@@ -4,6 +4,7 @@ import LoadingBar from '../components/LoadingBar'
 import { Store, ShoppingCart, Gift, Sparkles, Building2, Star, Smartphone, ShoppingBag } from 'lucide-react'
 import useScrollMemory from '../hooks/useScrollMemory'
 import { useCustomers, CUSTOMER_COUNTRIES, CHANNELS, RETAIL_TAG, CRM_CATEGORIES } from '../domain/customer'
+import { CRYSTAL_COMPONENTS_CATEGORY, normalizeCrmCategory, storedCrmCategory } from '../domain/customerCategories.js'
 
 const VIEW_STATE_KEY = 'customers.viewState'
 const loadViewState = () => {
@@ -17,16 +18,14 @@ const CRM_STATUS_STYLES = {
   Inactive: 'bg-ivory-dark text-ink-60',
 }
 
+const CATEGORY_ICONS = { Distributor: Store, 'Small B2B': ShoppingCart, 'Gift / OEM': Gift, [CRYSTAL_COMPONENTS_CATEGORY]: Sparkles }
 const CATEGORY_TABS = [
-  { key: '',               label: 'All B2B' },
-  { key: 'Distributor',   label: 'Distributor',   Icon: Store },
-  { key: 'Small B2B',     label: 'Small B2B',     Icon: ShoppingCart },
-  { key: 'Gift / OEM',    label: 'Gift / OEM',    Icon: Gift },
-  { key: 'Crystal Fabric',label: 'Crystal Fabric',Icon: Sparkles },
+  { key: '', label: 'All B2B' },
+  ...CRM_CATEGORIES.map(category => ({ key: category, label: category, Icon: CATEGORY_ICONS[category] })),
 ]
 
 // Landing on the page defaults to the B2B group — Distributor/Small B2B/
-// Gift-OEM/Crystal Fabric, the accounts worked day to day. Retail Customer
+// Gift-OEM/Crystal Components, the accounts worked day to day. Retail Customer
 // (a tag, not a crm_category — see RETAIL_TAG) is its own group, sitting off
 // to the side since it's mostly touched only for seasonal campaigns; "All"
 // is the escape hatch when the group split itself gets in the way (e.g.
@@ -44,13 +43,13 @@ export default function Customers() {
   const [filterCountry, setFilterCountry] = useState(initialView.filterCountry || '')
   const [filterChannel, setFilterChannel]   = useState(initialView.filterChannel || '')
   const [filterStatus, setFilterStatus]     = useState(initialView.filterStatus || '')
-  const [filterCategory, setFilterCategory] = useState(initialView.filterCategory || '')
+  const [filterCategory, setFilterCategory] = useState(normalizeCrmCategory(initialView.filterCategory))
   const [group, setGroup]                   = useState(initialView.group || 'b2b')
   const remember = useScrollMemory('customers', !loading)
 
   useEffect(() => {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({
-      search, filterCountry, filterChannel, filterStatus, filterCategory, group,
+      search, filterCountry, filterChannel, filterStatus, filterCategory: storedCrmCategory(filterCategory), group,
     }))
   }, [search, filterCountry, filterChannel, filterStatus, filterCategory, group])
 
@@ -94,7 +93,7 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* Group toggle — B2B (Distributor/Small B2B/Gift-OEM/Crystal Fabric)
+      {/* Group toggle — B2B (Distributor/Small B2B/Gift-OEM/Crystal Components)
           vs Retail Customer vs everyone. B2B is the default landing view
           (owner, 2026-08-26: day-to-day work is B2B; Retail is mostly
           touched for seasonal campaigns and was cluttering the default
@@ -132,6 +131,7 @@ export default function Customers() {
             return (
               <button
                 key={tab.key}
+                aria-pressed={filterCategory === tab.key}
                 onClick={() => setFilterCategory(tab.key)}
                 className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${
  filterCategory === tab.key

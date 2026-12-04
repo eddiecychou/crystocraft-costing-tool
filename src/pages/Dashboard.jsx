@@ -4,6 +4,7 @@ import {Link} from 'react-router-dom'
 import {ChevronRight} from 'lucide-react'
 import {db} from '../firebase'
 import {normalizeCustomer} from '../domain/customer'
+import {CRM_CATEGORIES} from '../domain/customerCategories.js'
 import {useCustomerWorkItems} from '../domain/customerWorkItems'
 import {combineWorkItems} from '../customerWorkItems'
 import {isDashboardB2B,groupCustomerItems,dashboardTasks,customerWorkRows,REVIEW_PERIODS} from '../dashboardWorkbench'
@@ -75,7 +76,7 @@ export default function Dashboard() {
       </div>
       <div className="dashboard-customer-filters grid items-end gap-3 p-4">
         <div className="col-span-2 min-w-0 lg:col-span-1"><label className="label" htmlFor="dashboard-customer-search">Find B2B customer</label><input id="dashboard-customer-search" type="search" className="input" placeholder="Company or contact" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-        <div className="min-w-0"><label className="label" htmlFor="dashboard-customer-category">Category</label><select id="dashboard-customer-category" className="input" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All B2B</option>{['Distributor','Small B2B','Gift / OEM','Crystal Fabric'].map(c=><option key={c}>{c}</option>)}</select></div>
+        <div className="min-w-0"><label className="label" htmlFor="dashboard-customer-category">Category</label><select id="dashboard-customer-category" className="input" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All B2B</option>{CRM_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></div>
         <button aria-label="Browse all B2B" className="btn-secondary min-h-11 px-3 text-xs sm:min-h-0" onClick={()=>open('')}><span className="sm:hidden">Browse</span><span className="hidden sm:inline">Browse all B2B</span></button>
       </div>
       {(search||category)&&<p className="px-4 pb-3 text-xs text-ink-60">Task counts and customer rows are filtered. <button className="underline text-brand-600 min-h-11" onClick={()=>{setSearch('');setCategory('')}}>Clear filters</button></p>}

@@ -4,6 +4,7 @@ import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Store, ShoppingCart, Gift, Sparkles, ShoppingBag, Check, Star, AlertCircle, AlertTriangle, Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react'
 import { saveCustomer, contactsOf, loadAllTagNames, CRM_STATUSES, CRM_CATEGORIES, CHANNELS, NO_API_CHANNELS, CUSTOMER_SOURCES, CUSTOMER_COUNTRIES, RETAIL_TAG, updateCustomerAiSummary, AI_CONTEXT_SUMMARY_MAX_WORDS } from '../domain/customer'
+import { CRYSTAL_COMPONENTS_CATEGORY, normalizeCrmCategory } from '../domain/customerCategories.js'
 import { authedUser } from '../firebase'
 
 const blankContact = (isPrimary = false) => ({
@@ -177,7 +178,7 @@ function ContactsEditor({ contacts, onChange }) {
 // Enum vocabularies (CRM_CATEGORIES / CHANNELS / CRM_STATUSES / CUSTOMER_SOURCES)
 // are the canonical lists imported from the domain module so the form and the
 // validator never drift.
-const CATEGORY_ICON  = { 'Distributor': Store, 'Small B2B': ShoppingCart, 'Gift / OEM': Gift, 'Crystal Fabric': Sparkles }
+const CATEGORY_ICON  = { 'Distributor': Store, 'Small B2B': ShoppingCart, 'Gift / OEM': Gift, [CRYSTAL_COMPONENTS_CATEGORY]: Sparkles }
 
 export default function CustomerForm() {
   const { id } = useParams()
@@ -227,7 +228,7 @@ export default function CustomerForm() {
           address:         d.address         || '',
           notes:           d.notes           || '',
           ai_context_summary: d.ai_context_summary || '',
-          crm_category:    d.crm_category    || '',
+          crm_category:    normalizeCrmCategory(d.crm_category),
           source:          d.source          || '',
           crm_status:      d.crm_status      || 'Prospect',
         }))
@@ -456,13 +457,14 @@ export default function CustomerForm() {
           <div>
             <label className="label">Customer Type *</label>
             <p className="text-xs text-ink-60 mt-0.5">
-              Select Retail Customer to tag a retail buyer. Trade customers can also carry this tag.
+              {CRYSTAL_COMPONENTS_CATEGORY} covers chandelier components and crystal fabric. A trade customer can also carry the Retail Customer tag.
             </p>
             <div className="grid grid-cols-2 gap-2 mt-1">
               {CRM_CATEGORIES.map(cat => (
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={form.crm_category === cat}
                   onClick={() => setForm(f => ({ ...f, crm_category: cat }))}
                   className={`px-3 py-2.5 rounded-none border text-sm font-medium transition-colors text-left ${
  form.crm_category === cat

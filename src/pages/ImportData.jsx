@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, Timestamp } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Check, Rocket } from 'lucide-react'
+import { CRM_CATEGORIES } from '../domain/customerCategories.js'
 
 const IMPORT_DATA = [
   {
@@ -1270,7 +1271,7 @@ export default function ImportData() {
       <div className="card p-5 mb-4">
         <ul className="text-sm text-ink-70 space-y-1 list-disc list-inside mb-4">
           <li>Deletes ALL existing customers in Firestore</li>
-          <li>Imports 40 customers with crm_category (Distributor / Small B2B / Gift OEM / Crystal Fabric)</li>
+          <li>Imports 40 customers with CRM categories ({CRM_CATEGORIES.join(', ')})</li>
           <li>Seeds one initial enquiry per customer from last contact notes</li>
         </ul>
         <button onClick={handleClearAndImport} disabled={running || done} className="btn-primary">
