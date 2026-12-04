@@ -256,19 +256,6 @@ export default function CustomerForm() {
 
   function set(field) { return e => setForm(f => ({ ...f, [field]: e.target.value })) }
 
-  // New customer only, one-time nudge: picking Source = Website suggests the
-  // Retail Customer tag (the online shop is a reliable retail signal — see
-  // domain/customer.js's RETAIL_TAG comment). Just a suggestion via the
-  // normal tag toggle, not a locked binding — plenty of real retail
-  // customers (e.g. a cash/FPS-invoiced walk-in under a shared trade code)
-  // never touch Source = Website at all, and this never removes the tag
-  // again if the admin picks a different Source afterwards.
-  useEffect(() => {
-    if (isEdit || form.source !== 'Website' || tags.includes(RETAIL_TAG)) return
-    setTags(t => [...t, RETAIL_TAG])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.source, isEdit])
-
   // Retail Customer — a tile in the same Customer Type grid, same styling,
   // but NOT mutually exclusive with Distributor/Small B2B/Gift-OEM/Crystal
   // Fabric (owner, 2026-08-12: an existing trade-bucket customer, e.g.
@@ -469,7 +456,7 @@ export default function CustomerForm() {
           <div>
             <label className="label">Customer Type *</label>
             <p className="text-xs text-ink-60 mt-0.5">
-              Retail Customer isn't exclusive with the others — a trade-bucket customer can also buy retail sometimes.
+              Select Retail Customer to tag a retail buyer. Trade customers can also carry this tag.
             </p>
             <div className="grid grid-cols-2 gap-2 mt-1">
               {CRM_CATEGORIES.map(cat => (
@@ -488,6 +475,7 @@ export default function CustomerForm() {
               ))}
               <button
                 type="button"
+                aria-pressed={isRetail}
                 onClick={toggleRetail}
                 className={`px-3 py-2.5 rounded-none border text-sm font-medium transition-colors text-left ${
  isRetail
