@@ -10,7 +10,7 @@ export function dailyDraftsFixturePlugin() {
     ['src/firebase', 'export const db={};export const storage={};' + boundary(['authedUser'])],
     ['src/domain/customer', categories + ';\nexport const primaryContact=contacts=>contacts?.find(c=>c.is_primary)||contacts?.[0];\n' + boundary(['loadCustomers', 'getCustomer', 'saveCustomer'])],
     ['src/domain/marketingContact', 'export const normalizeContact=(id,data)=>({id,...data});\n' + boundary(['markContactOutreach', 'blockContactOutreach', 'promoteContactsToCustomers', 'linkContactToCustomer'])],
-    ['src/domain/outreachDrafts', boundary(['listPendingDrafts', 'listDraftsForTopic', 'listSentDrafts', 'listRecentDecisions', 'createDrafts', 'markDraftSent', 'markDraftReplied', 'skipDraft', 'deleteAllPending', 'appendMemoryConclusion'])],
+    ['src/domain/outreachDrafts', boundary(['listPendingDrafts', 'listScheduledDrafts', 'listDraftsForTopic', 'listSentDrafts', 'listRecentDecisions', 'createDrafts', 'markDraftSent', 'markDraftReplied', 'skipDraft', 'deleteAllPending', 'appendMemoryConclusion'])],
     ['src/domain/draftMemoryRules', 'export const MAX_ACTIVE_RULES=8;\n' + boundary(['listDraftMemoryRules', 'createDraftMemoryRule', 'approveDraftMemoryRule', 'rejectDraftMemoryRule', 'disableDraftMemoryRule', 'deleteDraftMemoryRule', 'updateDraftMemoryRuleText'])],
     ['src/domain/interactionLog', boundary(['addInteraction'])],
     ['src/domain/outreachTopicTemplates', boundary(['listTopicTemplates', 'saveTopicTemplate', 'updateTopicTemplate', 'deleteTopicTemplate'])],
@@ -49,6 +49,7 @@ export function createDailyDraftsFixture() {
     if (f.handlers[name]) return f.handlers[name](...args)
     if (name === 'loadCustomers') return f.customers
     if (name === 'listPendingDrafts') return f.pending
+    if (name === 'listScheduledDrafts') return []
     if (name === 'listSentDrafts') return f.sent
     if (name === 'listDraftsForTopic') return f.existing
     if (name === 'listDraftMemoryRules') return f.rules
