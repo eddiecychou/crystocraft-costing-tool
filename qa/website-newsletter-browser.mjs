@@ -11,7 +11,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { chromium } from '../.qa-playwright/node_modules/playwright-core/index.mjs'
 import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
-import { copy } from '../newsletter/content.js'
+import { copy, renderNewsletterEmail } from '../newsletter/content.js'
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 assert.match(host || '', /^127\.0\.0\.1:\d+$/)
@@ -168,8 +168,28 @@ try {
   await page.getByText('en-footer@example.invalid · Awaiting email confirmation').click()
   await page.locator('details[open] > dl').getByText(copy.en.consent,{exact:false}).waitFor()
   await page.getByRole('button',{name:'Campaigns',exact:true}).click()
-  await page.getByRole('button',{name:'Preview welcome email'}).click()
-  await page.frameLocator('iframe[title="Newsletter email preview"]').getByRole('link',{name:'Shop Crystal Gifts'}).waitFor()
+  const beforePreview = mail.length
+  for (const kind of ['confirmation', 'welcome']) {
+    await page.getByRole('button', { name: 'Preview ' + kind + ' email' }).click()
+    const frame = page.frameLocator('iframe[title="Newsletter email preview"]')
+    for (const lang of Object.keys(copy)) {
+      await page.getByLabel('Preview language').selectOption(lang)
+      const expected = renderNewsletterEmail(kind, lang)
+      await frame.getByRole('heading', { name: expected.subject, exact: true }).waitFor()
+      await page.getByText(expected.subject, { exact: true }).waitFor()
+      const iframe = page.locator('iframe[title="Newsletter email preview"]')
+      assert.equal(await iframe.getAttribute('srcdoc'), expected.html)
+      assert.equal(await iframe.getAttribute('sandbox'), '')
+      assert.equal(await frame.locator('a[href]').count(), 0)
+      await frame.locator('a').first().click()
+      await frame.getByRole('heading', { name: expected.subject, exact: true }).waitFor()
+      await page.getByText('Plain-text version', { exact: true }).click()
+      assert.equal(await page.locator('details[open] pre').innerText(), expected.text)
+      await page.getByText('Plain-text version', { exact: true }).click()
+    }
+  }
+  assert.equal(mail.length, beforePreview)
+  console.log('PASS both OC Campaigns email previews in five languages, inert links, plain text and zero sends')
   await page.getByRole('button',{name:'Draft monthly product update'}).click()
   await page.getByLabel('Monthly subject').fill('December rose preview')
   await page.getByRole('button',{name:'Save monthly draft'}).click()

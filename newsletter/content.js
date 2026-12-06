@@ -74,9 +74,79 @@ function layout(title, body, lang = 'en') {
   return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><body style="margin:0;padding:24px 16px;background:#faf7f2;color:#27221e;font:16px/1.6 Arial,sans-serif"><main style="max-width:560px;background:white;padding:24px;margin:auto"><p style="letter-spacing:3px">CRYSTOCRAFT</p><h1 style="font:30px/1.2 Georgia,serif">${escapeHtml(title)}</h1>${body}</main></body></html>`
 }
 
-export function welcomeHtml(locale, unsubscribeUrl) {
-  const lang = language(locale), t = copy[lang]
-  return layout(t.welcome, `<p>${t.intro}</p><p><a href="${shop}">${t.shop}</a></p><p><a href="${trade}">${t.tradeLink}</a></p><p><small><a href="${escapeHtml(unsubscribeUrl)}">${t.unsubscribe}</a></small></p>`, lang)
+const wordmark = 'https://www.crystocraft.com/wp-content/uploads/2021/10/crystocraft-logo-h-600x97.png'
+
+// Keep mail copy separate from the versioned copy embedded in the WordPress snippet.
+const emailCopy = {
+  en: {
+    confirmationSubject: 'Confirm your Crystocraft subscription',
+    request: 'Thanks for signing up for Crystocraft email updates. Please confirm your email address below.',
+    ignore: 'If you didn’t sign up, you can ignore this email. You won’t be subscribed.',
+    welcomeBody: 'Thanks for joining us. We make crystal gifts and keepsakes, from figurines and music boxes to pieces you can personalise with a name or date. We’ll share a design or gift idea from time to time.',
+    retail: 'Explore crystal gifts', sourcing: 'Sourcing for a shop, brand or event?', wholesale: 'Explore wholesale and corporate gifts.',
+  },
+  'zh-hant': {
+    confirmationSubject: '請確認訂閱 Crystocraft 電郵通訊',
+    request: '多謝你登記接收 Crystocraft 電郵通訊。請按下方按鈕確認你的電郵地址。',
+    ignore: '如非本人登記，可忽略此電郵。未經確認，訂閱不會生效。',
+    welcomeBody: '多謝你訂閱。我們製作水晶禮品和紀念品，包括擺設、音樂盒，以及可刻上名字或日期的作品。我們會不時與你分享一款設計或一個送禮靈感。',
+    retail: '探索水晶禮品', sourcing: '正為店舖、品牌或活動採購？', wholesale: '了解批發及企業禮品。',
+  },
+  ja: {
+    confirmationSubject: 'Crystocraft メールニュースのご登録確認',
+    request: 'Crystocraft メールニュースにお申し込みいただき、ありがとうございます。下のボタンからメールアドレスをご確認ください。',
+    ignore: 'お申し込みに心当たりがない場合は、このメールを破棄してください。購読は開始されません。',
+    welcomeBody: 'ご登録ありがとうございます。Crystocraft では、フィギュリンやオルゴール、名前や日付を刻める記念品など、クリスタルの贈り物を作っています。ときどき、私たちのデザインや贈り物のアイデアをお届けします。',
+    retail: 'クリスタルギフトを見る', sourcing: '店舗やブランド、イベント向けの品をお探しですか？', wholesale: '卸売・法人向けギフトをご覧ください。',
+  },
+  es: {
+    confirmationSubject: 'Confirma tu suscripción a Crystocraft',
+    request: 'Gracias por apuntarte para recibir las novedades de Crystocraft. Confirma tu dirección de correo con el botón de abajo.',
+    ignore: 'Si no has solicitado la suscripción, puedes ignorar este correo. Tu suscripción no se activará.',
+    welcomeBody: 'Gracias por acompañarnos. Creamos regalos y recuerdos de cristal, desde figuras y cajas de música hasta piezas que puedes personalizar con un nombre o una fecha. De vez en cuando compartiremos contigo un diseño o una idea para regalar.',
+    retail: 'Descubre los regalos de cristal', sourcing: '¿Buscas regalos para una tienda, una marca o un evento?', wholesale: 'Descubre nuestras opciones de venta al por mayor y regalos de empresa.',
+  },
+  fr: {
+    confirmationSubject: 'Confirmez votre inscription aux nouvelles de Crystocraft',
+    request: 'Merci de votre intérêt pour les nouvelles de Crystocraft. Veuillez confirmer votre adresse e-mail à l’aide du bouton ci-dessous.',
+    ignore: 'Si vous n’avez pas demandé cette inscription, vous pouvez ignorer cet e-mail. Votre inscription ne sera pas activée.',
+    welcomeBody: 'Merci de nous rejoindre. Nous créons des cadeaux et des souvenirs en cristal, des figurines et boîtes à musique aux pièces que vous pouvez personnaliser avec un nom ou une date. Nous partagerons de temps à autre une création ou une idée de cadeau.',
+    retail: 'Découvrir les cadeaux en cristal', sourcing: 'Vous cherchez des cadeaux pour une boutique, une marque ou un événement ?', wholesale: 'Découvrez notre offre de gros et nos cadeaux d’entreprise.',
+  },
+}
+
+// A preview omits URLs. Its links keep their appearance without a navigable target.
+export function renderNewsletterEmail(kind, locale, links = {}) {
+  const lang = language(locale), t = copy[lang], mail = emailCopy[lang]
+  const confirmation = kind === 'confirmation'
+  if (!confirmation && kind !== 'welcome') throw Error('Unknown newsletter email')
+  const subject = confirmation ? mail.confirmationSubject : t.welcome
+  const body = confirmation ? mail.request : mail.welcomeBody
+  const primary = confirmation ? t.confirm : mail.retail
+  const primaryUrl = confirmation ? links.confirm : links.shop
+  const href = url => url ? ` href="${escapeHtml(url)}"` : ''
+  const textLink = (label, url) => url ? `${label}\n${url}` : label
+  const secondaryStyle = 'color:#702639;text-decoration:underline'
+  const secondary = confirmation ? escapeHtml(mail.ignore) :
+    `${escapeHtml(mail.sourcing)} <a${href(links.trade)} style="${secondaryStyle}">${escapeHtml(mail.wholesale)}</a>`
+  const text = [subject, body, textLink(primary, primaryUrl),
+    confirmation ? mail.ignore : mail.sourcing + ' ' + textLink(mail.wholesale, links.trade),
+    textLink(t.unsubscribe, links.unsubscribe)].join('\n\n')
+
+  const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background-color:#f7f4ed;color:#292725;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f7f4ed"><tr><td align="center" style="padding:24px 12px">
+<!--[if mso]><table role="presentation" width="544" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#fffdf8" style="max-width:544px;background-color:#fffdf8;border:1px solid #ded9cf"><tr><td align="left" style="padding:28px 24px;color:#292725">
+<img src="${wordmark}" alt="Crystocraft" width="156" height="25" style="display:block;width:156px;height:25px;color:#292725;font:18px Georgia,serif">
+<h1 style="margin:28px 0 16px;font:normal 28px/1.25 Georgia,'Times New Roman',serif;color:#292725">${escapeHtml(subject)}</h1>
+<p style="margin:0 0 20px;font:16px/1.6 Arial,Helvetica,sans-serif">${escapeHtml(body)}</p>
+<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td bgcolor="#702639" style="background-color:#702639;mso-padding-alt:12px 18px"><a${href(primaryUrl)} style="display:inline-block;padding:12px 18px;mso-padding-alt:0;color:#ffffff;text-decoration:none;font:bold 16px/1.4 Arial,Helvetica,sans-serif">${escapeHtml(primary)}</a></td></tr></table>
+<p style="margin:20px 0 24px;font:16px/1.6 Arial,Helvetica,sans-serif">${secondary}</p>
+<p style="margin:0;padding-top:16px;border-top:1px solid #ded9cf;font:14px/1.5 Arial,Helvetica,sans-serif"><a${href(links.unsubscribe)} style="${secondaryStyle}">${escapeHtml(t.unsubscribe)}</a></p>
+</td></tr></table><!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table></body></html>`
+  return { subject, html, text }
 }
 
 export function monthlyHtml(subject, intro) {

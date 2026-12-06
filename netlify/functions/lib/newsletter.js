@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
-import { copy, escapeHtml, language, version, welcomeHtml } from '../../../newsletter/content.js'
+import { copy, language, renderNewsletterEmail, shop, trade, version } from '../../../newsletter/content.js'
 import { sendPortalMail } from './portalMail.js'
 
 const DAY = 86400000
@@ -58,13 +58,12 @@ function link(config, action, email, nonce) {
   return url.href
 }
 function message(kind, row, config) {
-  const t = copy[language(row.evidence.locale)]
   const unsubscribe = link(config, 'unsubscribe', row.email, '')
-  const confirm = link(config, 'confirm', row.email, row.nonce)
-  const isWelcome = kind === 'welcome'
-  return JSON.stringify({ from: 'Crystocraft <news@crystocraft.com>', to: [row.email], subject: isWelcome ? t.welcome : t.confirm,
-    html: isWelcome ? welcomeHtml(row.evidence.locale, unsubscribe) :
-      `<p>${t.verify}</p><p><a href="${escapeHtml(confirm)}">${t.confirm}</a></p><p><a href="${escapeHtml(unsubscribe)}">${t.unsubscribe}</a></p>`,
+  const links = kind === 'confirmation'
+    ? { confirm: link(config, 'confirm', row.email, row.nonce), unsubscribe }
+    : { shop, trade, unsubscribe }
+  return JSON.stringify({ from: 'Crystocraft <news@crystocraft.com>', to: [row.email],
+    ...renderNewsletterEmail(kind, row.evidence.locale, links),
     headers: { 'List-Unsubscribe': '<' + unsubscribe + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
     tags: [{ name: 'stream', value: 'website_newsletter' }] })
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { authedUser } from '../firebase'
 import { formatOcDateTime } from '../ocTime.js'
-import { copy, monthlyHtml, roseIntro, roseSubject, welcomeHtml } from '../../newsletter/content.js'
+import { monthlyHtml, renderNewsletterEmail, roseIntro, roseSubject } from '../../newsletter/content.js'
 import { createCampaign } from '../domain/campaigns'
 
 const states = { pending: 'Awaiting email confirmation', verified: 'Verified', review: 'Review only', suppressed: 'Suppressed', unsubscribed: 'Unsubscribed' }
@@ -47,10 +47,13 @@ export function NewsletterContacts() {
   </details>
 }
 
+const previewLanguages = { en: 'English', 'zh-hant': '繁體中文', ja: '日本語', es: 'Español', fr: 'Français' }
+
 export function NewsletterDrafts({ reload }) {
   const [preview, setPreview] = useState(''), [locale, setLocale] = useState('en')
   const [subject, setSubject] = useState(roseSubject), [intro, setIntro] = useState(roseIntro)
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('')
+  const email = preview === 'confirmation' || preview === 'welcome' ? renderNewsletterEmail(preview, locale) : null
   async function save() {
     setBusy(true); setMessage('')
     try {
@@ -63,19 +66,25 @@ export function NewsletterDrafts({ reload }) {
   return <section className="card p-5 space-y-3">
     <h2 className="text-lg">Website newsletter</h2>
     <div className="flex gap-2 flex-wrap">
-      <button className="btn-secondary" onClick={() => setPreview(preview === 'welcome' ? '' : 'welcome')}>Preview welcome email</button>
+      <button className="btn-secondary" aria-pressed={preview === 'confirmation'} onClick={() => setPreview(preview === 'confirmation' ? '' : 'confirmation')}>Preview confirmation email</button>
+      <button className="btn-secondary" aria-pressed={preview === 'welcome'} onClick={() => setPreview(preview === 'welcome' ? '' : 'welcome')}>Preview welcome email</button>
       <button className="btn-secondary" onClick={() => setPreview(preview === 'monthly' ? '' : 'monthly')}>Draft monthly product update</button>
     </div>
-    {preview === 'welcome' && <label className="block text-sm">Preview language
+    {email && <label className="block text-sm">Preview language
       <select className="input ml-2" value={locale} onChange={e => setLocale(e.target.value)}>
-        {Object.keys(copy).map(k => <option key={k}>{k}</option>)}</select></label>}
+        {Object.entries(previewLanguages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>}
     {preview === 'monthly' && <div className="space-y-2">
       <label className="block text-sm">Monthly subject<input className="input w-full" maxLength="200" value={subject} onChange={e => { setSubject(e.target.value); setMessage('') }} /></label>
       <label className="block text-sm">Introduction<textarea className="input w-full" rows="3" value={intro} onChange={e => { setIntro(e.target.value); setMessage('') }} /></label>
       <button className="btn-primary" disabled={busy || !subject.trim() || !intro.trim() || message === 'Monthly draft saved.'} onClick={save}>Save monthly draft</button>
     </div>}
     {message && <p role="status" className="text-sm">{message}</p>}
-    {preview && <iframe title="Newsletter email preview" className="w-full h-96 border border-ivory-dark" sandbox=""
-      srcDoc={preview === 'welcome' ? welcomeHtml(locale, '#unsubscribe-preview') : monthlyHtml(subject, intro)} />}
+    {email && <p className="text-sm">Subject · <strong>{email.subject}</strong></p>}
+    {preview && <iframe title="Newsletter email preview" className={`w-full border border-ivory-dark ${email ? 'h-[42rem] sm:h-[35rem]' : 'h-96'}`} sandbox=""
+      srcDoc={email ? email.html : monthlyHtml(subject, intro)} />}
+    {email && <details>
+      <summary className="cursor-pointer text-sm">Plain-text version</summary>
+      <pre className="mt-2 whitespace-pre-wrap text-sm">{email.text}</pre>
+    </details>}
   </section>
 }

@@ -8,7 +8,8 @@ import entryPoint from '../netlify/functions/newsletter.js'
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { build } from 'esbuild'
 import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
-import { copy, version } from '../newsletter/content.js'
+import { JSDOM } from 'jsdom'
+import { copy, language, renderNewsletterEmail, shop, trade, version } from '../newsletter/content.js'
 import { campaignEligible, sendableCampaign } from '../netlify/edge-functions/lib/campaignEligibility.js'
 import migration from '../migration/merge_marketing_contact.cjs'
 
@@ -27,7 +28,7 @@ const req = (source = 'footer', extra = {}) => new Request(base + '/api/subscrib
 })
 const submit = (...args) => handler(req(...args))
 const state = async () => (await db.doc(path).get()).data()
-const linkFrom = () => [...seen.values()].find(v => v.subject === copy.en.confirm).html.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&')
+const linkFrom = () => [...seen.values()].find(v => v.subject === 'Confirm your Crystocraft subscription').html.match(/href="([^"]+)"/)[1].replaceAll('&amp;', '&')
 const click = (link, method = 'POST') => handler(new Request(link, { method }))
 
 beforeEach(async () => {
@@ -110,7 +111,7 @@ test('scanner GET is inert, concurrent confirmation and ambiguous provider retry
   const row = await state()
   assert.equal(row.status,'verified'); assert.ok(row.verifiedAt.toMillis()); assert.equal(row.welcome.state,'sent')
   const welcome = [...seen.values()].find(x => x.subject === copy.en.welcome)
-  assert.match(welcome.html,/Shop Crystal Gifts/); assert.match(welcome.html,/Explore Wholesale & Corporate Gifts/)
+  assert.match(welcome.text, /Explore crystal gifts/); assert.match(welcome.text, /Explore wholesale and corporate gifts/)
   const unsub = welcome.headers['List-Unsubscribe'].slice(1,-1)
   // A recipient can still opt out while an enabled mail provider is offline.
   const key = config.apiKey
@@ -118,6 +119,67 @@ test('scanner GET is inert, concurrent confirmation and ambiguous provider retry
   await submit('popup'); await click(confirm)
   assert.equal((await state()).status,'unsubscribed'); assert.equal(seen.size,2)
 })
+
+const localizedSubjects = [
+  ['en-GB', 'Confirm your Crystocraft subscription'],
+  ['zh-HK', '請確認訂閱 Crystocraft 電郵通訊'],
+  ['ja-JP', 'Crystocraft メールニュースのご登録確認'],
+  ['es-ES', 'Confirma tu suscripción a Crystocraft'],
+  ['fr-FR', 'Confirmez votre inscription aux nouvelles de Crystocraft'],
+]
+for (const [locale, confirmationSubject] of localizedSubjects) {
+  test(locale + ' mock signup and confirmation deliver both localized formats exactly once', async () => {
+    config.confirmation = true; config.welcome = true
+    const lang = language(locale), t = copy[lang]
+    const signup = () => submit('popup', { locale, consent: t.consent })
+    await signup(); await signup()
+    assert.equal(seen.size, 1)
+    const [confirmation] = seen.values()
+    assert.equal(confirmation.subject, confirmationSubject)
+    const doc = new JSDOM(confirmation.html).window.document
+    const [confirm, unsubscribe] = [...doc.querySelectorAll('a[href]')].map(a => a.href)
+    assert.equal(doc.querySelectorAll('a[href]').length, 2)
+    assert.equal(new URL(confirm).pathname, '/api/newsletter-confirm')
+    assert.match(new URL(confirm).searchParams.get('t'), /^[0-9a-f]{64}$/)
+    assert.equal(new URL(unsubscribe).pathname, '/api/newsletter-unsubscribe')
+    assert.equal((await click(confirm, 'GET')).status, 200)
+    assert.equal((await state()).status, 'pending')
+    assert.equal(seen.size, 1)
+    const invalid = new URL(confirm)
+    invalid.searchParams.set('t', '0'.repeat(64))
+    assert.equal((await click(invalid)).status, 400)
+    assert.equal((await click(confirm)).status, 200)
+    await click(confirm); await signup()
+    assert.equal(seen.size, 2)
+    const welcome = [...seen.values()][1]
+    assert.equal(welcome.subject, t.welcome)
+    for (const [kind, payload, urls] of [
+      ['confirmation', confirmation, [confirm, unsubscribe]],
+      ['welcome', welcome, [shop, trade, unsubscribe]],
+    ]) {
+      const sent = new JSDOM(payload.html).window.document
+      const preview = renderNewsletterEmail(kind, locale)
+      const inert = new JSDOM(preview.html).window.document
+      assert.equal(sent.documentElement.lang, lang)
+      assert.equal(sent.querySelector('h1').textContent, payload.subject)
+      assert.equal(sent.body.textContent, inert.body.textContent)
+      assert.equal(inert.querySelectorAll('[href]').length, 0)
+      assert.equal(sent.querySelectorAll('img').length, 1)
+      assert.equal(sent.querySelector('img').src, 'https://www.crystocraft.com/wp-content/uploads/2021/10/crystocraft-logo-h-600x97.png')
+      assert.equal(sent.querySelector('img').alt, 'Crystocraft')
+      assert.deepEqual([...sent.querySelectorAll('a[href]')].map(a => a.href), urls)
+      assert.deepEqual(payload.text.match(/https:\/\/\S+/g), urls)
+      assert.equal(payload.text.replace(/\nhttps:\/\/\S+/g, ''), preview.text)
+      assert.equal(payload.from, 'Crystocraft <news@crystocraft.com>')
+      assert.deepEqual(payload.headers, { 'List-Unsubscribe': '<' + unsubscribe + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' })
+    }
+    assert.equal((await click(unsubscribe, 'GET')).status, 200)
+    assert.equal((await state()).status, 'verified')
+    await click(unsubscribe)
+    assert.equal((await state()).status, 'unsubscribed')
+    await signup(); assert.equal(attempts, 2)
+  })
+}
 
 test('enabling welcome later cannot send for an earlier confirmation, expired tokens cannot confirm', async () => {
   config.confirmation = true
