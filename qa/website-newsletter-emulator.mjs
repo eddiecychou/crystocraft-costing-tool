@@ -300,3 +300,71 @@ test('configured Netlify entry records intake with mail off and checks fresh OC 
     for (const [k,v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k]=v }
   }
 })
+
+test('administrator can record matched original form consent without changing mailbox confirmation or legacy outreach', async () => {
+  await db.doc('users/admin-proof').set({ role: 'admin' })
+  await db.doc('users/staff-proof').set({ role: 'staff', modules: ['marketing'] })
+  const auth = getAuth(app), verify = auth.verifyIdToken
+  auth.verifyIdToken = async (uid, revoked) => { assert.equal(revoked,true); return {uid} }
+  const past = new Date('2026-12-04T09:16:35Z')
+  const legacyRef = db.doc('marketing_contacts/'+email)
+  const legacy = { email, wordpress_signup_at:past, signup_page:'https://www.crystocraft.com/fr/roses/?private=1',
+    source_import:'wordpress_signup', audiences:['website'], status:'subscribed', emailable:true }
+  const proof = { email, form:'57616-popup', receiptRef:'capture:fixture-123', checkedReceipt:true }
+  const approve = (patch = {}, uid = 'admin-proof') => entryPoint(new Request(base+'/api/newsletter-review',{
+    method:'POST', headers:{Authorization:'Bearer '+uid,'Content-Type':'application/json'},
+    body:JSON.stringify({...proof,...patch}),
+  }))
+  try {
+    await legacyRef.set(legacy)
+    assert.equal((await approve({},'staff-proof')).status,403)
+    for (const patch of [
+      {checkedReceipt:false}, {receiptRef:''}, {form:'wordpress_mc_popup'}, {form:'generic-website-signup'},
+      {form:'purchase'}, {form:'account'}, {form:'enquiry'}, {form:'67-footer'}, {form:'65278-footer'},
+    ]) assert.equal((await approve(patch)).status,409,JSON.stringify(patch))
+    assert.equal(await state(),undefined)
+    await legacyRef.update({signup_page:'https://www.crystocraft.com/fr/my-account/',source_import:'account_registration'})
+    assert.equal((await approve()).status,409)
+    await legacyRef.set(legacy)
+    await db.doc(path).set({status:'pending',email,nonce:'awaiting'})
+    assert.equal((await approve()).status,409)
+    assert.equal((await state()).nonce,'awaiting')
+    await db.doc(path).set({status:'verified',email,verifiedAt:past})
+    assert.equal((await approve()).status,409)
+    assert.ok((await state()).verifiedAt)
+    await db.doc(path).delete()
+    await db.doc('contacts/'+email).set({status:'unsubscribed'})
+    assert.equal((await approve()).status,409)
+    await db.doc('contacts/'+email).delete()
+    await db.doc('customers/flagged').set({contacts:[{email:email.toUpperCase()}],email_bounced:true})
+    assert.equal((await approve()).status,409)
+    await db.doc('customers/flagged').update({email_bounced:false,email_complained:true})
+    assert.equal((await approve()).status,409)
+    await db.doc('customers/flagged').delete()
+    await db.doc(path).set({status:'suppressed',email})
+    assert.equal((await approve()).status,409)
+    await db.doc(path).delete()
+    await legacyRef.update({status:'unsubscribed',emailable:false})
+    assert.equal((await approve()).status,409)
+    await legacyRef.set(legacy)
+    const responses = await Promise.all([approve(),approve({email:' '+email.toUpperCase()+' '})])
+    for (const r of responses) assert.deepEqual(await r.json(),{status:'documented'})
+    const row=await state()
+    assert.equal(row.status,'documented'); assert.equal(row.legacyConsent.locale,'en');assert.equal(row.legacyConsent.pageLocale,'fr')
+    assert.equal(row.legacyConsent.page,'https://www.crystocraft.com/fr/roses/')
+    assert.equal(row.legacyConsent.receiptRef,proof.receiptRef); assert.equal(row.legacyConsent.reviewedBy,'admin-proof')
+    assert.ok(row.legacyConsent.reviewedAt.toMillis())
+    assert.equal(row.verifiedAt,undefined); assert.equal(row.welcome,undefined); assert.equal(row.nonce,undefined)
+    assert.equal((await db.collection('website_newsletter').get()).size,1)
+    assert.equal((await approve({receiptRef:'capture:other-123'})).status,409)
+    assert.deepEqual((await state()).legacyConsent,row.legacyConsent)
+    assert.equal((await legacyRef.get()).get('status'),'subscribed')
+    await submit();assert.equal((await state()).status,'documented');assert.equal(attempts,0)
+    assert.equal((await state()).verifiedAt,undefined)
+    await db.doc(path).update({status:'unsubscribed'});assert.equal((await approve()).status,409)
+    await db.doc(path).delete()
+    assert.equal((await approve({form:'65275-footer',receiptRef:'widget:fr-e8ee6db:fixture-001'})).status,200)
+    assert.equal((await state()).legacyConsent.capture,'wordpress_mc_popup')
+    assert.equal((await state()).legacyConsent.locale,'fr')
+  } finally { auth.verifyIdToken=verify }
+})

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { doc, getDoc } from 'firebase/firestore'
 import { db, authedUser } from '../firebase'
+import { useRole } from '../access'
+import LegacyNewsletterReview from '../components/LegacyNewsletterReview'
 import { ArrowLeft, AlertCircle, Trash2, Users } from 'lucide-react'
 import {
   normalizeContact, saveContact, deleteContact, contactName,
@@ -26,6 +28,7 @@ import { InteractionLog } from '../components/crm/ContactInteractionLog'
 // to be cross-checked against it.
 export default function MarketingContactDetail() {
   const { id } = useParams()
+  const role = useRole()
   const navigate = useNavigate()
   const { customers } = useCustomers()
 
@@ -72,11 +75,14 @@ export default function MarketingContactDetail() {
       onPatched={(patch) => setContact(prev => ({ ...prev, ...patch }))}
       onDeleted={() => navigate(contactsUrl)}
       contactsUrl={contactsUrl}
+      newsletterReview={role === 'admin' && contact.source_import === 'wordpress_signup' && contact.audiences.includes('website')
+        ? <LegacyNewsletterReview key={id} id={id} /> : null}
     />
+
   )
 }
 
-function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsUrl }) {
+function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsUrl, newsletterReview }) {
   const [f, setF] = useState({
     first_name: contact.first_name, last_name: contact.last_name, email: contact.email,
     company: contact.company, country: contact.country, phone: contact.phone,
@@ -180,6 +186,8 @@ function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsU
           <Trash2 size={15} /> Delete
         </button>
       </div>
+
+      {newsletterReview}
 
       {error && (
         <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-none px-3 py-2 mb-3">

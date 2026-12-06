@@ -6,7 +6,7 @@ import { formatOcDateTime } from '../ocTime.js'
 import { monthlyHtml, renderNewsletterEmail, roseIntro, roseSubject } from '../../newsletter/content.js'
 import { createCampaign } from '../domain/campaigns'
 
-const states = { pending: 'Awaiting email confirmation', verified: 'Verified', review: 'Review only', suppressed: 'Suppressed', unsubscribed: 'Unsubscribed' }
+const states = { pending: 'Awaiting email confirmation', verified: 'Email confirmed', documented: 'Documented form consent', review: 'Review only', suppressed: 'Suppressed', unsubscribed: 'Unsubscribed' }
 
 export function NewsletterContacts() {
   const [rows, setRows] = useState(null), [next, setNext] = useState(null)
@@ -35,11 +35,18 @@ export function NewsletterContacts() {
     {busy && <p role="status">Loading subscriptions…</p>}
     {rows?.length === 0 && <p>No newsletter requests yet.</p>}
     {rows?.map(row => <details key={row.email} className="py-2 border-t border-ivory-dark text-sm">
-      <summary className="cursor-pointer break-words">{row.email} · {states[row.status] || 'Review only'}</summary>
+      <summary className="cursor-pointer break-words">{row.email} · {states[row.status === 'documented' && row.consentBasis !== 'documented-form' ? 'review' : row.status] || 'Review only'}</summary>
       <dl className="mt-2 grid gap-1">
         <div><dt className="inline font-medium">Signup </dt><dd className="inline">{row.sources.join(', ')} {row.evidence?.locale} · {row.requestedAt && formatOcDateTime(row.requestedAt)}</dd></div>
         {row.evidence && <><div className="break-all">{row.evidence.page}</div><div>{row.evidence.wording} ({row.evidence.version})</div>
           <div>Email interests · {row.evidence.interests.join(', ') || 'None selected'}</div></>}
+        {row.legacyConsent && <div className="break-words">
+          <div>{row.legacyConsent.reason}</div>
+          <div>Elementor {row.legacyConsent.template} · {row.legacyConsent.placement} · {row.legacyConsent.locale}</div>
+          <div>{row.legacyConsent.wording}</div>
+          <div>{row.legacyConsent.page}</div>
+          <div>Receipt {row.legacyConsent.receiptRef}</div>
+        </div>}
         {row.verifiedAt && <div>Confirmed · {formatOcDateTime(row.verifiedAt)}</div>}
         {row.welcome && <div>Welcome email · {row.welcome === 'sending' ? 'Delivery awaiting confirmation' : row.welcome}</div>}
       </dl>

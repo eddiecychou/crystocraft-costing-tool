@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { copy, language, renderNewsletterEmail, shop, trade, version } from '../../../newsletter/content.js'
+import { reviewLegacyConsent } from './legacyConsent.js'
+import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
 import { sendPortalMail } from './portalMail.js'
 
 const DAY = 86400000
@@ -68,7 +70,7 @@ function message(kind, row, config) {
     tags: [{ name: 'stream', value: 'website_newsletter' }] })
 }
 
-export function newsletterHandler({ db, config, authorized, now = Date.now, send = sendPortalMail }) {
+export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail }) {
   const refFor = email => db.collection(collection).doc(email)
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
@@ -178,6 +180,16 @@ export function newsletterHandler({ db, config, authorized, now = Date.now, send
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
       }
+      if (url.pathname === '/api/newsletter-review' && req.method === 'POST') {
+        const reviewer = await reviewerFor(req)
+        if (!reviewer) throw problem(403, 'Administrator access required.')
+        if (!req.headers.get('content-type')?.includes('application/json')) throw bad()
+        const data = await req.json().catch(() => { throw bad() })
+        const email = emailOf(data?.email)
+        if (!validEmail(email)) throw bad()
+        const result = await reviewLegacyConsent({ db, ref: refFor(email), email, data, reviewer, history, isSuppressed })
+        return json(result, result.error ? 409 : 200)
+      }
       if (url.pathname === '/api/newsletter-review' && req.method === 'GET') {
         if (!await authorized(req)) throw problem(403, 'Marketing access required.')
         const after = url.searchParams.get('after')
@@ -186,7 +198,7 @@ export function newsletterHandler({ db, config, authorized, now = Date.now, send
         const docs = (await query.get()).docs
         const rows = docs.slice(0,50).map(s => {
           const r = s.data()
-          return { email: s.id, status: r.status, evidence: r.evidence, sources: r.sources || [], requestedAt: r.requestedAt?.toDate(), verifiedAt: r.verifiedAt?.toDate(), welcome: r.welcome?.state || '' }
+          return { email: s.id, status: r.status, consentBasis: newsletterConsentBasis(r), legacyConsent: r.legacyConsent, evidence: r.evidence, sources: r.sources || [], requestedAt: r.requestedAt?.toDate(), verifiedAt: r.verifiedAt?.toDate(), welcome: r.welcome?.state || '' }
         })
         return json({ rows, next: docs.length > 50 ? rows.at(-1).email : null })
       }

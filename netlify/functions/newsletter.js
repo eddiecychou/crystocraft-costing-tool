@@ -12,14 +12,24 @@ export default async function handler(req) {
     const config = { base: env.NEWSLETTER_PUBLIC_URL, secret: env.NEWSLETTER_LINK_SECRET, apiKey: mock ? 'mock-only' : env.RESEND_API_KEY, acceptsEmail: mock ? syntheticAddress : undefined,
       confirmation: env.NEWSLETTER_CONFIRMATION_ENABLED === 'true', welcome: env.NEWSLETTER_WELCOME_ENABLED === 'true',
       origins: (env.SUBSCRIBE_ALLOWED_ORIGINS || 'https://www.crystocraft.com,https://crystocraft.com').split(',').map(s => s.trim()) }
-    return newsletterHandler({ db, config, send: mock || undefined, authorized: async request => {
+    const principal = async request => {
       const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
-      if (!token) return false
+      if (!token) return null
       const identity = await getAuth().verifyIdToken(token, true).catch(() => null)
-      if (!identity || identity.uid === 'mcp-range-upload-service') return false
+      if (!identity || identity.uid === 'mcp-range-upload-service') return null
       const profile = (await db.doc('users/' + identity.uid).get()).data()
-      return profile?.role === 'admin' || (profile?.role === 'staff' && Array.isArray(profile.modules) && profile.modules.includes('marketing'))
-    } })(req)
+      return { uid: identity.uid, profile }
+    }
+    return newsletterHandler({ db, config, send: mock || undefined,
+      authorized: async request => {
+        const { profile } = await principal(request) || {}
+        return profile?.role === 'admin' || (profile?.role === 'staff' && Array.isArray(profile.modules) && profile.modules.includes('marketing'))
+      },
+      reviewerFor: async request => {
+        const actor = await principal(request)
+        return actor?.profile?.role === 'admin' ? actor.uid : null
+      },
+    })(req)
   } catch {
     return Response.json({ error: 'Newsletter service unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
