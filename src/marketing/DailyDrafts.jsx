@@ -915,7 +915,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         customerEmail: d.customerEmail, subject, body, draftId: d.id, imageUrls, links,
         recipientKind: d.source === 'contact' ? 'contact' : 'customer', recipientId: d.customerId,
       })
-      if (result.queued) {
+      if (result?.queued) {
         setDrafts(prev => prev.filter(row=>row.id !== d.id))
         setScheduledDrafts(prev => [...prev.filter(row=>row.id!==d.id),{...d,queuedSubject:subject}])
         return
