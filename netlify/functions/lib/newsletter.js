@@ -1,0 +1,202 @@
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
+import { copy, escapeHtml, language, version, welcomeHtml } from '../../../newsletter/content.js'
+import { sendPortalMail } from './portalMail.js'
+
+const DAY = 86400000
+const collection = 'website_newsletter'
+const stamp = () => FieldValue.serverTimestamp()
+const emailOf = value => typeof value === 'string' ? value.trim().toLowerCase() : ''
+const validEmail = email => email.length <= 254 && /^[^@\s/\x00-\x1f]+@[^@\s/\x00-\x1f]+\.[^@\s/\x00-\x1f]+$/.test(email)
+const problem = (status, message) => Object.assign(Error(message), { status })
+const bad = () => problem(400, 'Invalid newsletter request.')
+const noStore = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }
+const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { ...noStore, ...headers } })
+const html = (lang, title, body) => new Response(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="max-width:32rem;margin:10vh auto;padding:1.5rem;font:1.1rem/1.5 system-ui"><p>CRYSTOCRAFT</p><h1>${title}</h1>${body}</body></html>`, {
+  headers: { ...noStore, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
+})
+
+function evidence(data, origin) {
+  let page
+  try { page = new URL(data.page) } catch { throw bad() }
+  const locale = data.locale || ''
+  const t = copy[language(locale)]
+  if (page.origin !== origin || page.username || page.password || page.pathname.length > 1200 ||
+      !['footer', 'popup'].includes(data.source) || data.version !== version || data.consent !== t.consent ||
+      typeof locale !== 'string' || !/^[a-z\d-]{0,35}$/i.test(locale) || !Array.isArray(data.interests) ||
+      data.interests.length > 2 || data.interests.some(v => !['trade','retail'].includes(v))) throw bad()
+  return { page: origin + page.pathname, source: data.source, locale, version, wording: t.consent, interests: [...new Set(data.interests)] }
+}
+
+function isSuppressed(row) {
+  return !!row && (['cleaned', 'unsubscribed', 'bounced', 'complained', 'suppressed'].includes(row.status) ||
+    !!(row.unsubscribed || row.unsubscribed_at || row.email_bounced || row.email_complained))
+}
+
+async function history(db, tx, email) {
+  // Older unsubscribe links wrote contacts/{email}. Its tombstones still count.
+  const [legacy, oldOptOut] = await tx.getAll(db.doc('marketing_contacts/' + email), db.doc('contacts/' + email))
+  if (isSuppressed(legacy.data()) || isSuppressed(oldOptOut.data())) return 'suppressed'
+  // CRM retains original casing and may store secondary addresses in contacts[].
+  // Scan only flagged records and project only their address fields.
+  for (const field of ['unsubscribed', 'email_bounced', 'email_complained']) {
+    const flagged = await tx.get(db.collection('customers').where(field, '==', true).select('contact_email','contact_emails','contacts'))
+    if (flagged.docs.some(doc => {
+      const r = doc.data()
+      return [r.contact_email, ...(r.contact_emails || []), ...(r.contacts || []).map(c => c.email)].some(v => emailOf(v) === email)
+    })) return 'suppressed'
+  }
+  return legacy.exists ? 'review' : ''
+}
+
+function token(secret, action, email, nonce) {
+  return createHmac('sha256', secret).update(JSON.stringify([action, email, nonce])).digest('hex')
+}
+function link(config, action, email, nonce) {
+  const url = new URL('/api/newsletter-' + action, config.base)
+  url.search = new URLSearchParams({ email, t: token(config.secret, action, email, nonce) }).toString()
+  return url.href
+}
+function message(kind, row, config) {
+  const t = copy[language(row.evidence.locale)]
+  const unsubscribe = link(config, 'unsubscribe', row.email, '')
+  const confirm = link(config, 'confirm', row.email, row.nonce)
+  const isWelcome = kind === 'welcome'
+  return JSON.stringify({ from: 'Crystocraft <news@crystocraft.com>', to: [row.email], subject: isWelcome ? t.welcome : t.confirm,
+    html: isWelcome ? welcomeHtml(row.evidence.locale, unsubscribe) :
+      `<p>${t.verify}</p><p><a href="${escapeHtml(confirm)}">${t.confirm}</a></p><p><a href="${escapeHtml(unsubscribe)}">${t.unsubscribe}</a></p>`,
+    headers: { 'List-Unsubscribe': '<' + unsubscribe + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    tags: [{ name: 'stream', value: 'website_newsletter' }] })
+}
+
+export function newsletterHandler({ db, config, authorized, now = Date.now, send = sendPortalMail }) {
+  const refFor = email => db.collection(collection).doc(email)
+  // Store the first exact request bytes and key. Ambiguous deliveries can be
+  // retried inside the provider's deduplication window, never beyond it.
+  async function deliver(kind, email, nonce) {
+    if (!config[kind]) return
+    if (!config.apiKey || !config.secret || !config.base?.startsWith('https://')) {
+      throw problem(503, 'Email delivery is temporarily unavailable.')
+    }
+    const ref = refFor(email)
+    const job = await db.runTransaction(async tx => {
+      const row = (await tx.get(ref)).data()
+      const expected = kind === 'welcome' ? 'verified' : 'pending'
+      if (row?.status !== expected || row.nonce !== nonce || row[kind]?.state === 'sent') return
+      const prior = await history(db, tx, email)
+      if (prior === 'suppressed' || (prior === 'review' && expected === 'pending')) {
+        tx.update(ref, { status: prior, updatedAt: stamp() })
+        return
+      }
+      const existing = row[kind]
+      if (existing && existing.nonce === nonce) {
+        if (existing.state !== 'sending' || now() - existing.started >= 23 * 3600000) return
+        return existing
+      }
+      const claim = { state: 'sending', nonce, started: now(), payload: message(kind, row, config),
+        key: 'newsletter-' + kind + '-' + createHash('sha256').update(email + '/' + nonce).digest('hex') }
+      tx.update(ref, { [kind]: claim })
+      return claim
+    })
+    if (!job) return
+    const result = await send(job.payload, job.key, { apiKey: config.apiKey, timeoutMs: 6000 })
+    if (result.status !== 'sent') throw problem(503, 'Please try again.')
+    await db.runTransaction(async tx => {
+      const current = (await tx.get(ref)).data()?.[kind]
+      if (current?.key === job.key && current.state !== 'sent') tx.update(ref, {
+        [kind]: { state: 'sent', nonce, providerId: result.provider_id, at: stamp() },
+      })
+    })
+  }
+
+  async function signup(req, origin) {
+    if (!req.headers.get('content-type')?.includes('application/json')) throw bad()
+    const data = await req.json().catch(() => { throw bad() })
+    if (!data || data.hp || !validEmail(emailOf(data.email)) || (config.acceptsEmail && !config.acceptsEmail(emailOf(data.email)))) throw bad()
+    const first = evidence(data, origin), email = emailOf(data.email), ref = refFor(email)
+    const nonce = await db.runTransaction(async tx => {
+      const row = (await tx.get(ref)).data()
+      const previous = await history(db, tx, email)
+      const status = previous === 'suppressed' ? previous : row?.status || previous || 'pending'
+      const patch = { updatedAt: stamp(), sources: FieldValue.arrayUnion(first.source), lastRequest: first, lastRequestAt: stamp() }
+      if (!row?.evidence) Object.assign(patch, { email, evidence: first, requestedAt: stamp() })
+      if (status === 'pending' && previous !== 'review') {
+        if (!row?.nonce || row.expires.toMillis() <= now()) {
+          const fresh = randomUUID()
+          Object.assign(patch, { status, nonce: fresh, expires: Timestamp.fromMillis(now() + DAY), evidence: first, requestedAt: stamp(), confirmation: FieldValue.delete() })
+          tx.set(ref, patch, { merge: true })
+          return fresh
+        }
+        tx.update(ref, patch)
+        return row.nonce
+      }
+      tx.set(ref, { ...patch, status: status === 'pending' ? 'review' : status }, { merge: true })
+    })
+    if (nonce) await deliver('confirmation', email, nonce)
+  }
+
+  async function action(req, url, kind) {
+    const email = emailOf(url.searchParams.get('email')), signature = url.searchParams.get('t') || ''
+    if (!validEmail(email) || !/^[0-9a-f]{64}$/.test(signature) || !config.secret) throw bad()
+    const ref = refFor(email)
+    const { lang, nonce, welcome } = await db.runTransaction(async tx => {
+      const row = (await tx.get(ref)).data()
+      if (!row || (kind === 'confirm' && (!row.nonce || row.expires.toMillis() <= now()))) throw bad()
+      const expected = token(config.secret, kind, email, kind === 'confirm' ? row.nonce : '')
+      if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw bad()
+      const result = { lang: language(row.evidence?.locale), nonce: row.nonce }
+      if (req.method === 'GET') return result // Link scanners cannot confirm a mailbox.
+      if (kind === 'unsubscribe') {
+        tx.update(ref, { status: 'unsubscribed', unsubscribedAt: stamp(), updatedAt: stamp() })
+      } else if (['pending','verified'].includes(row.status)) {
+        const previous = await history(db, tx, email)
+        if (previous === 'suppressed' || (previous === 'review' && row.status === 'pending')) {
+          tx.update(ref, { status: previous, updatedAt: stamp() })
+        } else if (row.status === 'pending') {
+          tx.update(ref, { status: 'verified', verifiedAt: stamp(), updatedAt: stamp(),
+            welcome: config.welcome ? FieldValue.delete() : { state: 'disabled' }, welcomeEligible: config.welcome })
+          result.welcome = config.welcome
+        } else result.welcome = row.welcomeEligible === true
+      }
+      return result
+    })
+    if (welcome) await deliver('welcome', email, nonce)
+    const t = copy[lang], label = kind === 'confirm' ? t.confirm : t.unsubscribe
+    return req.method === 'GET'
+      ? html(lang, label, `<form method="post"><button>${label}</button></form>`)
+      : html(lang, kind === 'confirm' ? t.confirmed : t.stopped, '')
+  }
+
+  return async req => {
+    const url = new URL(req.url), origin = req.headers.get('origin')
+    const headers = { Vary: 'Origin' }
+    try {
+      if (url.pathname === '/api/subscribe') {
+        if (!config.origins.includes(origin)) return json({ error: 'Origin not allowed.' }, 403, headers)
+        Object.assign(headers, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' })
+        if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+        if (req.method !== 'POST') throw problem(405, 'POST required.')
+        await signup(req, origin)
+        return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/newsletter-review' && req.method === 'GET') {
+        if (!await authorized(req)) throw problem(403, 'Marketing access required.')
+        const after = url.searchParams.get('after')
+        let query = db.collection(collection).orderBy(FieldPath.documentId()).limit(51)
+        if (after) query = query.startAfter(after)
+        const docs = (await query.get()).docs
+        const rows = docs.slice(0,50).map(s => {
+          const r = s.data()
+          return { email: s.id, status: r.status, evidence: r.evidence, sources: r.sources || [], requestedAt: r.requestedAt?.toDate(), verifiedAt: r.verifiedAt?.toDate(), welcome: r.welcome?.state || '' }
+        })
+        return json({ rows, next: docs.length > 50 ? rows.at(-1).email : null })
+      }
+      if (['/api/newsletter-confirm','/api/newsletter-unsubscribe'].includes(url.pathname) && ['GET','POST'].includes(req.method)) {
+        return await action(req, url, url.pathname.split('-').at(-1))
+      }
+      throw problem(405, 'Method not allowed.')
+    } catch (err) {
+      return json({ error: err.status ? err.message : 'Newsletter service unavailable.' }, err.status || 503, headers)
+    }
+  }
+}

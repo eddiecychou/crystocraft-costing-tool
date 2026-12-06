@@ -23,7 +23,7 @@
 //   FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY — service-account (shared with subscribe.js)
 //   MAIL_FROM / MAIL_ADMIN   — optional; if set, fires a best-effort admin
 //     alert to the same destination as subscribe.js's/send-email.js's alerts.
-import { SignJWT, importPKCS8 } from 'https://esm.sh/jose@5.9.6'
+import { getAccessToken } from './lib/firestoreService.js'
 
 const notifyEsc = s => String(s ?? '').replace(/[&<>"]/g, c => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
@@ -40,36 +40,6 @@ async function notifyAdmin(apiKey, subject, bodyHtml) {
       body: JSON.stringify({ from: FROM, to: ADMIN, subject, html: bodyHtml }),
     })
   } catch { /* best-effort — never fails the unsubscribe itself */ }
-}
-
-function normalizePkcs8(input) {
-  let s = String(input || '').trim()
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) s = s.slice(1, -1)
-  s = s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\r/g, '')
-  const inner = s
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----/, '')
-    .replace(/-----END [A-Z ]*PRIVATE KEY-----/, '')
-  const body = inner.replace(/[^A-Za-z0-9+/=]/g, '')
-  const wrapped = body.match(/.{1,64}/g)?.join('\n') || body
-  return `-----BEGIN PRIVATE KEY-----\n${wrapped}\n-----END PRIVATE KEY-----\n`
-}
-
-async function getAccessToken(clientEmail, privateKeyPem) {
-  const key = await importPKCS8(normalizePkcs8(privateKeyPem), 'RS256')
-  const now = Math.floor(Date.now() / 1000)
-  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/datastore' })
-    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
-    .setIssuer(clientEmail).setSubject(clientEmail)
-    .setAudience('https://oauth2.googleapis.com/token')
-    .setIssuedAt(now).setExpirationTime(now + 3600)
-    .sign(key)
-  const r = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
-  })
-  if (!r.ok) throw new Error(`token ${r.status}: ${(await r.text()).slice(0, 200)}`)
-  return (await r.json()).access_token
 }
 
 async function unsubToken(id, secret) {
@@ -105,7 +75,7 @@ export default async function handler(req) {
   const url = new URL(req.url)
   const id = (url.searchParams.get('id') || '').trim()
   const t = (url.searchParams.get('t') || '').trim()
-  const col = url.searchParams.get('col') === 'customers' ? 'customers' : 'contacts'
+  const col = url.searchParams.get('col') === 'customers' ? 'customers' : 'marketing_contacts'
   if (!id || !t) return html('Invalid link', 'This unsubscribe link is missing information.', 400)
 
   const RESEND_KEY = Deno.env.get('RESEND_API_KEY')
@@ -122,22 +92,25 @@ export default async function handler(req) {
   try {
     const token = await getAccessToken(CLIENT_EMAIL, PRIVATE_KEY)
     const nowIso = new Date().toISOString()
-    const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/${col}/${encodeURIComponent(id)}`
     // customers/{id} has no status/emailable concept (that's marketing_contacts-
     // only) — `unsubscribed` is its own dedicated flag (customer.js), checked
     // by eligibleRetailCustomers before any future campaign batch.
     const fields = col === 'customers'
       ? { unsubscribed: true, unsubscribed_at: { __ts: nowIso }, updatedAt: { __ts: nowIso } }
       : { status: 'unsubscribed', emailable: false, unsubscribed_at: { __ts: nowIso }, updatedAt: { __ts: nowIso } }
-    const masks = Object.keys(fields).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')
-    const patchR = await fetch(`${base}?${masks}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields: encodeFields(fields) }),
-    })
-    if (!patchR.ok && patchR.status !== 404) {
-      throw new Error(`patch ${patchR.status}: ${(await patchR.text()).slice(0, 200)}`)
+    const root = `projects/${PROJECT}/databases/(default)/documents`
+    const write = (name, data) => ({ update: { name, fields: encodeFields(data) }, updateMask: { fieldPaths: Object.keys(data) } })
+    const writes = [write(`${root}/${col}/${id}`, fields)]
+    if (col === 'marketing_contacts' && id.includes('@') && !id.includes('/')) {
+      writes.push(write(`${root}/website_newsletter/${id.trim().toLowerCase()}`, {
+        status: 'unsubscribed', email: id.trim().toLowerCase(), unsubscribedAt: { __ts: nowIso }, updatedAt: { __ts: nowIso },
+      }))
     }
+    const saved = await fetch(`https://firestore.googleapis.com/v1/${root}:commit`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ writes }),
+    })
+    if (!saved.ok) throw Error('Unsubscribe could not be recorded')
     // Awaited (not fire-and-forget) for the same reason as subscribe.js: an
     // edge function's isolate can be torn down right after the response is
     // sent. For a contacts unsubscribe, `id` doubles as the email — it IS

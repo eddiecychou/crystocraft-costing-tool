@@ -1,3 +1,4 @@
+import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import {
   collection, doc, addDoc, updateDoc, deleteDoc, getDocs, orderBy, query, serverTimestamp,
 } from 'firebase/firestore'
@@ -29,7 +30,7 @@ const stripUndefined = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)))
 export async function createCampaign({ name, subject, bodyHtml, design, segment }) {
   const ref = await addDoc(COL(), {
     name, subject, bodyHtml, design: stripUndefined(design), segment,
-    status: 'active',
+    status: segment?.source === 'newsletter' ? 'draft' : 'active',
     sent: {}, failed: {},
     created_at: serverTimestamp(),
     updated_at: serverTimestamp(),
@@ -61,7 +62,7 @@ export async function setCampaignStatus(campaignId, status) {
 // template email"), set from the Contacts tab's row checkboxes rather than a
 // tag/audience filter.
 export function matchesSegment(contact, segment) {
-  if (!segment) return false
+  if (!segment || segment.source === 'newsletter') return false
   if (segment.all) return true
   if (segment.tag) return contact.tags.includes(segment.tag)
   if (segment.audience) return contact.audiences.includes(segment.audience)
@@ -78,7 +79,7 @@ export function eligibleContacts(campaign, allContacts, batchSize = 80) {
   const sent = campaign.sent || {}
   const failed = campaign.failed || {}
   const pool = allContacts.filter(c =>
-    c.status === 'subscribed' && c.emailable &&
+    legacyCampaignEligible(c) &&
     matchesSegment(c, campaign.segment) &&
     !sent[c.id] && !failed[c.id]
   )

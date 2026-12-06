@@ -149,6 +149,7 @@ function customerToEntity(c) {
 // tracking; including them again here would double-message the same real
 // inbox from two records with no shared suppression state.
 function contactToEntity(c) {
+  if (c.source_import === 'wordpress_signup') return null
   if (c.status !== 'subscribed' || !c.emailable) return null
   if (!c.audiences.includes('trade')) return null
   if (c.possible_customer_match) return null

@@ -8,7 +8,7 @@
 // deliberately NOT a fresh subdomain, since the free Resend plan caps at one
 // verified domain and a second would need Pro.
 //
-// POST { contacts: [{ id, email, first_name?, last_name? }], subject, bodyHtml }
+// POST { campaignId, contacts: [{ id, email, first_name?, last_name? }] }
 //   -> { ok, results: [{ id, ok, error? }] }
 // bodyHtml is a full HTML document exported by the Unlayer drag-and-drop
 // editor (src/pages/Campaigns.jsx) — already mobile-responsive/Outlook-safe.
@@ -27,6 +27,8 @@
 //   APP_URL                — this app's own origin, for the unsubscribe link
 //     (default https://portal.crystocraft.com — matches PORTAL_URL elsewhere)
 import { jwtVerify, createRemoteJWKSet } from 'https://esm.sh/jose@5.9.6'
+import { campaignEligible, sendableCampaign } from './lib/campaignEligibility.js'
+import { getAccessToken } from './lib/firestoreService.js'
 import { buildResendTags } from './lib/resendTags.js'
 
 const JWKS = createRemoteJWKSet(
@@ -119,14 +121,22 @@ export default async function handler(req) {
 
   let body
   try { body = await req.json() } catch { return json({ error: 'Bad JSON' }, 400) }
-  const { subject, bodyHtml } = body || {}
+  const campaignId = body?.campaignId
   const contacts = Array.isArray(body?.contacts) ? body.contacts.slice(0, MAX_BATCH) : []
-  if (!subject || !bodyHtml) return json({ error: 'subject and bodyHtml are required' }, 400)
+  if (!campaignId) return json({ error: 'Reload Campaigns and select a saved campaign.' }, 400)
   if (!contacts.length) return json({ error: 'No contacts in this batch' }, 400)
 
   const FROM = 'Crystocraft <news@crystocraft.com>'
   const REPLY_TO = Deno.env.get('MAIL_REPLY_TO') || Deno.env.get('MAIL_ADMIN') || ''
   const APP_URL = Deno.env.get('APP_URL') || 'https://portal.crystocraft.com'
+
+  let serviceToken, campaign
+  try {
+    serviceToken = await getAccessToken(Deno.env.get('FIREBASE_CLIENT_EMAIL'), Deno.env.get('FIREBASE_PRIVATE_KEY'))
+    campaign = await sendableCampaign(PROJECT_ID, serviceToken, campaignId)
+  } catch { return json({ error: 'Cannot verify recipient eligibility' }, 503) }
+  if (!campaign) return json({ error: 'This campaign is unavailable for sending.' }, 409)
+  const { subject, bodyHtml } = campaign
 
   const results = await Promise.all(contacts.map(async (c) => {
     const id = String(c.id || '').trim()
@@ -142,8 +152,12 @@ export default async function handler(req) {
     // have resend-webhook.js patching a marketing_contacts doc that doesn't
     // exist for this person).
     const isCustomer = c.recipientKind === 'customer'
+    if (isCustomer !== (campaign.segment.source === 'customers')) return { id, ok: false, error: 'Incorrect recipient source' }
     if (!id || !email) return { id, ok: false, error: 'Missing id/email' }
     try {
+      if (!await campaignEligible({ project: PROJECT_ID, token: serviceToken, id, email, isCustomer })) {
+        return { id, ok: false, error: 'Recipient is ineligible or requires consent review' }
+      }
       const t = await unsubToken(id, API_KEY)
       const unsubUrl = `${APP_URL}/api/unsubscribe?id=${encodeURIComponent(id)}&t=${t}${isCustomer ? '&col=customers' : ''}`
       const r = await fetch('https://api.resend.com/emails', {

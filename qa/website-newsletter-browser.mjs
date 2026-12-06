@@ -1,0 +1,172 @@
+// Browser preview of the Elementor cutover + the OC Marketing entry points.
+// With WP_NEWSLETTER_SNAPSHOTS set, read downloaded public HTML for the five
+// homepages (en.html, fr.html, es.html, ja.html, zh-hant.html).
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { resolve, join } from 'node:path'
+import { build } from 'esbuild'
+import { JSDOM } from 'jsdom'
+import { initializeApp, deleteApp } from 'firebase-admin/app'
+import { getFirestore } from 'firebase-admin/firestore'
+import { chromium } from '../.qa-playwright/node_modules/playwright-core/index.mjs'
+import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
+import { copy } from '../newsletter/content.js'
+
+const host = process.env.FIRESTORE_EMULATOR_HOST
+assert.match(host || '', /^127\.0\.0\.1:\d+$/)
+const projectId = 'demo-newsletter-browser', app = initializeApp({ projectId }), db = getFirestore(app)
+const reset = await fetch(`http://${host}/emulator/v1/projects/${projectId}/databases/(default)/documents`, {method:'DELETE'})
+assert.equal(reset.status,200)
+const wp = 'https://wp.example.invalid', oc = 'http://' + host
+const liveSnippet = await readFile('newsletter/elementor-newsletter.html', 'utf8')
+const buildSnippet = endpoint => execFileSync(process.execPath,['newsletter/build-wordpress.mjs',endpoint],{encoding:'utf8'})
+assert.equal(liveSnippet,buildSnippet('https://ua-product-manager.netlify.app/api/subscribe'))
+const endpoint = 'https://oc.example.invalid/api/subscribe', snippet = buildSnippet(endpoint)
+const snapshots = process.env.WP_NEWSLETTER_SNAPSHOTS
+async function website(path) {
+  const lang = path.split('/')[1] || 'en'
+  const supported = Object.hasOwn(copy,lang)
+  const title = supported ? copy[lang].title : 'Checkout'
+  const markup = snapshots && supported ? await readFile(join(snapshots,lang+'.html'),'utf8') :
+    `<!doctype html><html lang="${supported ? lang : 'en'}"><title>${title}</title><body><form id="order"><input name="order"></form><footer></footer></body></html>`
+  const dom = new JSDOM(markup), doc = dom.window.document
+  // Preserve published markup and inline styles, strip executable legacy code
+  // and remote embeds. The old widget's entire HTML is replaced as at cutover.
+  doc.querySelectorAll('script,iframe,object,embed,link[rel=preload],link[rel=stylesheet]').forEach(node => node.remove())
+  const footer = doc.querySelector('footer.elementor-location-footer') || doc.querySelector('footer')
+  const widget = footer.querySelector('.mc-footer[data-id="e8ee6db"]')
+  if (supported && snapshots) {
+    assert.ok(widget)
+    assert.equal(!!widget.querySelector('form[action*="list-manage.com"]'),lang !== 'es')
+  }
+  const slot = doc.createElement('div'); slot.dataset.ccNewsletterFooter = ''
+  if (widget) widget.replaceChildren(slot)
+  else footer.append(slot)
+  doc.head.insertAdjacentHTML('beforeend',snippet)
+  const page = dom.serialize(); dom.window.close(); return page
+}
+
+const sdk = `import {initializeApp} from 'firebase/app'
+import {connectFirestoreEmulator,initializeFirestore} from 'firebase/firestore'
+const app=initializeApp({projectId:'${projectId}',apiKey:'fictional',appId:'fictional'})
+export const db=initializeFirestore(app,{experimentalForceLongPolling:true})
+connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]})
+export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fixture-review'}), authHeader=async()=>({})`
+const {outputFiles} = await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import Marketing from './src/pages/Marketing';createRoot(document.getElementById('root')).render(<BrowserRouter><Marketing/></BrowserRouter>)`,resolveDir:process.cwd(),loader:'jsx'},
+  platform:'browser',format:'iife',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
+  plugins:[{ name:'local-services',setup(b) {
+    b.onResolve({filter:/(^|\/)firebase(\.js)?$/},a => a.path.startsWith('.') ? { path:'firebase',namespace:'fixture' } : undefined)
+    b.onResolve({filter:/react-email-editor|\.\/Catalogues$|\.\/BlogGenerator$|\.\/FrontPageConfig$|\/DailyDrafts$/},()=>({path:'unused',namespace:'fixture'}))
+    b.onResolve({filter:/^\.\.\/access$/},()=>({path:'access',namespace:'fixture'}))
+    b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path === 'firebase' ? sdk : a.path === 'access' ? 'export const useRole=()=>"admin";export const useAccess=()=>({});export const useCan=()=>true;' : 'export default function(){return null}',resolveDir:process.cwd()}))
+  }}]})
+const mail = [], inbox = 'confirm-ui@example.invalid'
+const config = { origins:[wp], base:new URL(endpoint).origin, secret:'preview-only', apiKey:'fictional', confirmation:false, welcome:false }
+const handler = newsletterHandler({db,config,authorized:async r=>r.headers.get('authorization')==='Bearer fixture-review',
+  send:async bytes => {
+    const payload = JSON.parse(bytes)
+    assert.deepEqual(payload.to,[inbox])
+    mail.push(payload)
+    return {status:'sent',provider_id:'preview-message-' + mail.length}
+  }})
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true,args:['--disable-background-networking']})
+let requests = 0, failNext = false
+try {
+  const ctx = await browser.newContext()
+  await ctx.grantPermissions(['local-network-access'], {origin:oc})
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', e=>{errors.push(e.message);console.error('Preview error:',e.message)})
+  page.on('console', msg=>{if (msg.text().includes('Firestore')) console.error(msg.text().slice(0,450))})
+  await ctx.route('**/*', async route => {
+    const r=route.request(), u=new URL(r.url())
+    if (u.origin === oc && u.pathname.startsWith('/google.firestore.v1.Firestore/')) return route.continue()
+    if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
+    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe'].includes(u.pathname)) {
+      if (u.href === endpoint && r.method()==='POST') {
+        requests++
+        if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
+      }
+      const headers = await r.allHeaders()
+      const response = await handler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
+      return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()})
+    }
+    if (u.origin === oc && u.pathname === '/marketing') return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="root"></div><script src="/qa.js"></script>'})
+    if (u.origin === oc && u.pathname === '/qa.js') return route.fulfill({contentType:'text/javascript',body:outputFiles.find(f=>f.path.endsWith('.js'))?.text || outputFiles[0].text})
+    assert.ok(['GET','HEAD'].includes(r.method()),'unexpected outbound request: '+r.method()+' '+u.origin+u.pathname)
+    return route.abort()
+  })
+  for (const [i,lang] of Object.keys(copy).entries()) {
+    const size = i % 2 === 0 ? {width:390,height:844} : {width:1280,height:800}
+    await page.setViewportSize(size)
+    await page.goto(wp + (lang==='en' ? '/' : '/'+lang+'/'))
+    assert.equal(await page.locator('form[action*="list-manage"]').count(),0)
+    for (const source of ['footer','popup']) {
+      if (source==='popup') await page.getByRole('button',{name:copy[lang].title,exact:true}).click()
+      const form = page.locator(source==='popup' ? '#cc-news-dialog form' : '[data-cc-newsletter-footer] form')
+      const email = lang + '-' + source + '@example.invalid'
+      await form.locator('[name=email]').fill(email)
+      assert.equal(await form.locator('a').getAttribute('href'),'https://www.crystocraft.com'+copy[lang].privacyPath)
+      const start = requests
+      failNext = true
+      await form.locator('[type=submit]').click()
+      await form.getByRole('status').filter({hasText:copy[lang].error}).waitFor()
+      assert.equal((await db.doc('website_newsletter/'+email).get()).exists,false)
+      await form.locator('[type=submit]').click()
+      await form.getByRole('status').filter({hasText:copy[lang].received}).waitFor()
+      assert.equal(requests-start,2)
+      const saved=(await db.doc('website_newsletter/'+email).get()).data()
+      assert.equal(saved.evidence.source,source); assert.equal(saved.evidence.wording,copy[lang].consent)
+      assert.equal(saved.status,'pending')
+      if (source==='popup') await page.keyboard.press('Escape')
+    }
+    console.log('PASS preview',lang,size.width,'footer and popup failure, retry, one request per click, recorded consent')
+  }
+  for (const path of ['/checkout/','/contact/','/wholesale/']) {
+    await page.goto(wp+path)
+    assert.equal(await page.locator('#cc-news-dialog,.cc-news-launch').count(),0)
+    assert.equal(await page.locator('form#order').count(),1)
+  }
+  assert.equal(mail.length,0)
+  config.confirmation = true; config.welcome = true
+  await page.goto(wp+'/')
+  const signup = page.locator('[data-cc-newsletter-footer] form')
+  await signup.locator('[name=email]').fill(inbox)
+  await signup.locator('[type=submit]').click()
+  await signup.getByText(copy.en.received).waitFor()
+  const confirmation = new JSDOM(mail[0].html).window.document.querySelector('a').href
+  await page.goto(confirmation)
+  assert.equal((await db.doc('website_newsletter/'+inbox).get()).get('status'),'pending')
+  await page.getByRole('button',{name:copy.en.confirm}).click()
+  await page.getByRole('heading',{name:copy.en.confirmed}).waitFor()
+  assert.equal(mail.length,2)
+  const opts = new JSDOM(mail[1].html).window.document.querySelector('a[href*="newsletter-unsubscribe"]').href
+  await page.goto(opts)
+  await page.getByRole('button',{name:copy.en.unsubscribe}).click()
+  await page.getByRole('heading',{name:copy.en.stopped}).waitFor()
+  assert.equal((await db.doc('website_newsletter/'+inbox).get()).get('status'),'unsubscribed')
+  config.confirmation = false; config.welcome = false
+  console.log('PASS fictional inbox confirmation, welcome, and unsubscribe links through Chrome')
+  await page.goto(oc+'/marketing?tab=contacts')
+  await page.getByText('Website newsletter subscriptions',{exact:true}).click()
+  await page.getByText('en-footer@example.invalid · Awaiting email confirmation').click()
+  await page.locator('details[open] > dl').getByText(copy.en.consent,{exact:false}).waitFor()
+  await page.getByRole('button',{name:'Campaigns',exact:true}).click()
+  await page.getByRole('button',{name:'Preview welcome email'}).click()
+  await page.frameLocator('iframe[title="Newsletter email preview"]').getByRole('link',{name:'Shop Crystal Gifts'}).waitFor()
+  await page.getByRole('button',{name:'Draft monthly product update'}).click()
+  await page.getByLabel('Monthly subject').fill('December rose preview')
+  await page.getByRole('button',{name:'Save monthly draft'}).click()
+  await page.getByRole('status').filter({hasText:/Monthly draft saved|Could not save/}).waitFor({timeout:15000}).catch(async e=>{console.error((await page.locator('body').innerText()).slice(0,1200));throw e})
+  assert.equal(await page.getByRole('status').innerText(),'Monthly draft saved.')
+  await page.getByText('Preview saved draft').click()
+  await page.frameLocator('iframe[title="Saved monthly draft"]').getByRole('heading',{name:'December rose preview'}).waitFor()
+  assert.equal(await page.getByRole('button',{name:/Send next batch|Nothing left to send/}).count(),0)
+  const drafts = await db.collection('marketing_campaigns').get()
+  assert.equal(drafts.size,1); assert.equal(drafts.docs[0].get('status'),'draft')
+  assert.equal(drafts.docs[0].get('segment.source'),'newsletter')
+  assert.ok((await db.collection('customers').get()).empty); assert.ok((await db.collection('outreach_drafts').get()).empty)
+  assert.deepEqual(errors,[])
+  console.log('PASS transaction page isolation, OC Contacts evidence, Campaigns welcome preview and saved monthly draft')
+} finally { await browser.close(); await deleteApp(app) }

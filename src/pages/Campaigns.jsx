@@ -1,3 +1,5 @@
+import { NewsletterDrafts } from '../components/WebsiteNewsletter'
+import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
@@ -46,6 +48,7 @@ function segmentFromValue(v, presetIds) {
 
 function segmentLabel(segment) {
   if (!segment) return '—'
+  if (segment.source === 'newsletter') return 'Verified website newsletter subscribers'
   // Retail Customer Campaigns (2026-08-22) — a separate audience source,
   // never mixed with the marketing_contacts segments below. v1 has no
   // sub-segmentation within it (see eligibleRetailCustomers's own comment).
@@ -131,7 +134,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (audienceSource === 'customers') {
       return retailCustomers.filter(c => !c.unsubscribed && !c.email_bounced && !c.email_complained && c.contact_emails?.[0]).length
     }
-    return contacts.filter(c => c.status === 'subscribed' && c.emailable && matchesSegment(c, segment)).length
+    return contacts.filter(c => legacyCampaignEligible(c) && matchesSegment(c, segment)).length
   }, [contacts, segValue, localPresetIds, audienceSource, retailCustomers])
 
   function applyTemplate(id) {
@@ -232,6 +235,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   }
 
   async function handleSendBatch(campaign) {
+    if (campaign.status === 'draft' || campaign.segment?.source === 'newsletter') return
     const isCustomerCampaign = campaign.segment?.source === 'customers'
     const { batch, remaining } = isCustomerCampaign
       ? eligibleRetailCustomers(campaign, allCustomers, BATCH_SIZE)
@@ -240,8 +244,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     setSendingId(campaign.id); setError('')
     try {
       const results = await sendCampaignBatch({
-        subject: campaign.subject,
-        bodyHtml: campaign.bodyHtml,
+        campaignId: campaign.id,
         contacts: isCustomerCampaign
           // Retail customer recipient — `id` IS the customer's own doc id
           // (see eligibleRetailCustomers/customer.js), not a marketing_contacts
@@ -281,6 +284,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
 
   return (
     <div className="p-4 md:p-6 max-w-5xl space-y-8">
+      <NewsletterDrafts reload={reload} />
       <div className="card p-5 space-y-4">
         <h2 className="text-sm text-ink">New campaign</h2>
         {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-none px-3 py-2">{error}</div>}
@@ -393,7 +397,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
           const failedCount = Object.keys(c.failed || {}).length
           const isSending = sendingId === c.id
           return (
-            <div key={c.id} className="card p-4 flex items-center justify-between gap-4">
+            <div key={c.id} className="card p-4 flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
                 <div className="font-medium text-ink truncate">{c.name}</div>
                 <div className="text-xs text-ink-60 mt-0.5">
@@ -401,7 +405,11 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
                   {c.status === 'completed' && <span className="ml-2 inline-flex items-center gap-1 text-green-700"><CheckCircle2 size={12} /> Completed</span>}
                 </div>
               </div>
-              {c.status !== 'completed' && (
+              {c.segment?.source === 'newsletter' && <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer text-sm">Preview saved draft</summary>
+                <iframe title="Saved monthly draft" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
+              </details>}
+              {c.status !== 'completed' && c.status !== 'draft' && c.segment?.source !== 'newsletter' && (
                 <button onClick={() => handleSendBatch(c)} disabled={isSending || remaining === 0} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
                   {isSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                   {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining, BATCH_SIZE)})`}

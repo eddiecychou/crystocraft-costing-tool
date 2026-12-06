@@ -46,7 +46,7 @@
 //     scoped variables aren't exposed to Edge Functions at all (a platform
 //     boundary, not a bug here), which is why the first attempt at setting
 //     these still 500'd after a fresh deploy.
-import { SignJWT, importPKCS8 } from 'https://esm.sh/jose@5.9.6'
+import { getAccessToken } from './lib/firestoreService.js'
 import { decodeResendTag } from './lib/resendTags.js'
 
 const EVENT_FIELD = {
@@ -71,37 +71,7 @@ const fv = (v) => {
 }
 const encodeFields = (obj) => Object.fromEntries(Object.entries(obj).map(([k, val]) => [k, fv(val)]))
 
-// Same PEM-repair + service-account OAuth token as subscribe.js — env UIs
-// mangle multi-line secrets in every possible way, this survives all of them.
-function normalizePkcs8(input) {
-  let s = String(input || '').trim()
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) s = s.slice(1, -1)
-  s = s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\r/g, '')
-  const inner = s
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----/, '')
-    .replace(/-----END [A-Z ]*PRIVATE KEY-----/, '')
-  const bodyB64 = inner.replace(/[^A-Za-z0-9+/=]/g, '')
-  const wrapped = bodyB64.match(/.{1,64}/g)?.join('\n') || bodyB64
-  return `-----BEGIN PRIVATE KEY-----\n${wrapped}\n-----END PRIVATE KEY-----\n`
-}
 
-async function getAccessToken(clientEmail, privateKeyPem) {
-  const key = await importPKCS8(normalizePkcs8(privateKeyPem), 'RS256')
-  const now = Math.floor(Date.now() / 1000)
-  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/datastore' })
-    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
-    .setIssuer(clientEmail).setSubject(clientEmail)
-    .setAudience('https://oauth2.googleapis.com/token')
-    .setIssuedAt(now).setExpirationTime(now + 3600)
-    .sign(key)
-  const r = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
-  })
-  if (!r.ok) throw new Error(`token ${r.status}: ${(await r.text()).slice(0, 200)}`)
-  return (await r.json()).access_token
-}
 
 // ── Svix signature verification ─────────────────────────────────────────────
 function base64ToBytes(b64) {
@@ -198,7 +168,10 @@ export default async function handler(req) {
   // record or its Interaction Log, so nothing surfaced it as something to
   // check on).
   const customerId = decodeResendTag(tags.customer_id, 'customer')
-  if (!draftId && !mcId && !customerId) return new Response('ok', { status: 200 }) // untagged send — nothing to correlate
+  const newsletter = tags.stream === 'website_newsletter'
+  const suppress = field === 'bounced' || field === 'complained'
+  if (newsletter && !suppress) return new Response('ok')
+  if (!newsletter && !draftId && !mcId && !customerId) return new Response('ok', { status: 200 }) // untagged send — nothing to correlate
 
   // Best-effort human-readable bounce/complaint reason for the Interaction
   // Log entry below — Resend's payload shape for this isn't consistently
@@ -213,6 +186,23 @@ export default async function handler(req) {
     const token = await getAccessToken(CLIENT_EMAIL, PRIVATE_KEY)
     const nowIso = new Date().toISOString()
     const writes = []
+
+    if (suppress) {
+      const recipients = payload.data?.to
+      // These senders address one mailbox per message. The signed recipient
+      // field retains the exact address, including long or non-ASCII emails.
+      const email = Array.isArray(recipients) && recipients.length === 1 ? String(recipients[0]).trim().toLowerCase() : ''
+      if (newsletter && (!email || email.includes('/'))) return new Response('Missing newsletter recipient', { status: 400 })
+      if (email && !email.includes('/')) {
+        const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/website_newsletter/${encodeURIComponent(email)}`
+        const fields = { email, status: 'suppressed', suppressionReason: field, updatedAt: { __ts: nowIso } }
+        const masks = Object.keys(fields).map(k => 'updateMask.fieldPaths=' + k).join('&')
+        writes.push({ kind: 'suppression', promise: fetch(`${base}?${masks}`, {
+          method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: encodeFields(fields) }),
+        }) })
+      }
+    }
 
     if (draftId) {
       const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/outreach_drafts/${encodeURIComponent(draftId)}`
@@ -321,7 +311,7 @@ export default async function handler(req) {
     const settled = await Promise.all(writes.map(async w => ({ kind: w.kind, r: await w.promise })))
     for (const { kind, r } of settled) {
       if (r.ok) continue
-      if (r.status === 404) continue // record since deleted — fine, same posture as unsubscribe.js
+      if (r.status === 404 && kind !== 'suppression') continue // record since deleted — fine, same posture as unsubscribe.js
       const text = await r.text()
       // A failed currentDocument.exists=false precondition (this exact
       // webhook delivery was already processed) is an expected, successful

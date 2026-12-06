@@ -1,0 +1,214 @@
+<style>
+.mc-modal,.mc-modal-bg{display:none!important}
+.cc-news-form{display:grid;gap:.65rem;text-align:start}
+.cc-news-form label{display:block}.cc-news-form input[type=email]{display:block;width:100%;box-sizing:border-box}
+.cc-news-form p{margin:0;font-size:.9rem}.cc-news-form a{text-decoration:underline;color:inherit}
+.cc-news-form summary,.cc-news-form button,.cc-news-launch,.cc-news-close{cursor:pointer}
+.cc-news-form button,.cc-news-launch{background:#702639;color:white;border:0;padding:.65rem 1rem}
+.cc-news-form button:disabled{opacity:.65}.cc-news-launch{position:fixed;bottom:1rem;left:1rem;z-index:100}
+#cc-news-dialog{color:#27221e;background:white;border:1px solid #dad2c7;padding:1.5rem;box-sizing:border-box;width:min(27rem,calc(100% - 2rem));max-height:90vh;overflow:auto}
+#cc-news-dialog::backdrop{background:#18141080}#cc-news-dialog h2{margin:.5rem 2rem 1rem 0;font:1.55rem Georgia,serif}
+.cc-news-close{float:right;background:white;border:0;color:#27221e;font-size:1.5rem}
+</style>
+<script>
+(() => {
+  // newsletter/content.js
+  var version = "website-newsletter-v1";
+  var site = "https://www.crystocraft.com";
+  var shop = site + "/products/";
+  var trade = site + "/wholesale/";
+  var roses = site + "/blog/crystal-fabric-rose-figurine/";
+  var photos = site + "/wp-content/uploads/2026/05/CrystalFabricRose";
+  var copy = {
+    en: {
+      title: "Crystocraft email updates",
+      consent: "I would like to receive Crystocraft email updates about designs, gifts and offers. I can unsubscribe at any time.",
+      privacy: "Privacy policy",
+      privacyPath: "/privacy/",
+      email: "Email address",
+      subscribe: "Sign up",
+      close: "Close",
+      interests: "Email interests (optional)",
+      retail: "Retail gifts",
+      trade: "Wholesale and corporate gifts",
+      received: "Thank you. Your request has been received.",
+      error: "We couldn\u2019t record your request. Please try again.",
+      confirm: "Confirm my subscription",
+      verify: "Please confirm that you requested Crystocraft email updates. If you didn\u2019t, you can ignore this email.",
+      confirmed: "Your confirmation has been received.",
+      unsubscribe: "Unsubscribe",
+      stopped: "You have unsubscribed from Crystocraft email updates.",
+      welcome: "Welcome to Crystocraft",
+      intro: "Thank you for joining us. Our emails share new crystal designs, gift ideas and news from our workshop.",
+      shop: "Shop Crystal Gifts",
+      tradeLink: "Explore Wholesale & Corporate Gifts"
+    },
+    "zh-hant": {
+      title: "Crystocraft \u96FB\u90F5\u901A\u8A0A",
+      consent: "\u6211\u5E0C\u671B\u900F\u904E\u96FB\u90F5\u63A5\u6536 Crystocraft \u7684\u8A2D\u8A08\u3001\u79AE\u54C1\u53CA\u512A\u60E0\u6D88\u606F\uFF0C\u4E26\u53EF\u96A8\u6642\u53D6\u6D88\u8A02\u95B1\u3002",
+      privacy: "\u79C1\u96B1\u653F\u7B56",
+      privacyPath: "/zh-hant/\u79C1\u96B1\u653F\u7B56/",
+      email: "\u96FB\u90F5\u5730\u5740",
+      subscribe: "\u8A02\u95B1",
+      close: "\u95DC\u9589",
+      interests: "\u611F\u8208\u8DA3\u7684\u5167\u5BB9\uFF08\u9078\u586B\uFF09",
+      retail: "\u96F6\u552E\u79AE\u54C1",
+      trade: "\u6279\u767C\u53CA\u4F01\u696D\u79AE\u54C1",
+      received: "\u8B1D\u8B1D\uFF0C\u5DF2\u6536\u5230\u4F60\u7684\u7533\u8ACB\u3002",
+      error: "\u672A\u80FD\u8A18\u9304\u4F60\u7684\u7533\u8ACB\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21\u3002",
+      confirm: "\u78BA\u8A8D\u8A02\u95B1",
+      verify: "\u8ACB\u78BA\u8A8D\u4F60\u5E0C\u671B\u8A02\u95B1 Crystocraft \u96FB\u90F5\u901A\u8A0A\u3002\u5982\u975E\u672C\u4EBA\u7533\u8ACB\uFF0C\u53EF\u5FFD\u7565\u6B64\u96FB\u90F5\u3002",
+      confirmed: "\u5DF2\u6536\u5230\u4F60\u7684\u78BA\u8A8D\u3002",
+      unsubscribe: "\u53D6\u6D88\u8A02\u95B1",
+      stopped: "\u4F60\u5DF2\u53D6\u6D88\u8A02\u95B1 Crystocraft \u96FB\u90F5\u901A\u8A0A\u3002",
+      welcome: "\u6B61\u8FCE\u8A02\u95B1 Crystocraft",
+      intro: "\u611F\u8B1D\u8A02\u95B1\uFF01\u6211\u5011\u6703\u5206\u4EAB\u6700\u65B0\u6C34\u6676\u8A2D\u8A08\u3001\u9001\u79AE\u9748\u611F\u53CA\u5DE5\u4F5C\u5BA4\u6D88\u606F\u3002",
+      shop: "\u9078\u8CFC\u6C34\u6676\u79AE\u54C1",
+      tradeLink: "\u63A2\u7D22\u6279\u767C\u53CA\u4F01\u696D\u79AE\u54C1"
+    },
+    ja: {
+      title: "Crystocraft \u30E1\u30FC\u30EB\u30CB\u30E5\u30FC\u30B9",
+      consent: "Crystocraft \u306E\u65B0\u4F5C\u3001\u30AE\u30D5\u30C8\u3001\u304A\u5F97\u306A\u60C5\u5831\u3092\u30E1\u30FC\u30EB\u3067\u53D7\u3051\u53D6\u308B\u3053\u3068\u306B\u540C\u610F\u3057\u307E\u3059\u3002\u914D\u4FE1\u306F\u3044\u3064\u3067\u3082\u89E3\u9664\u3067\u304D\u307E\u3059\u3002",
+      privacy: "\u30D7\u30E9\u30A4\u30D0\u30B7\u30FC\u30DD\u30EA\u30B7\u30FC",
+      privacyPath: "/ja/privacy/",
+      email: "\u30E1\u30FC\u30EB\u30A2\u30C9\u30EC\u30B9",
+      subscribe: "\u767B\u9332\u3059\u308B",
+      close: "\u9589\u3058\u308B",
+      interests: "\u95A2\u5FC3\u306E\u3042\u308B\u5206\u91CE\uFF08\u4EFB\u610F\uFF09",
+      retail: "\u500B\u4EBA\u5411\u3051\u30AE\u30D5\u30C8",
+      trade: "\u5378\u58F2\u30FB\u6CD5\u4EBA\u5411\u3051\u30AE\u30D5\u30C8",
+      received: "\u304A\u7533\u3057\u8FBC\u307F\u3092\u53D7\u3051\u4ED8\u3051\u307E\u3057\u305F\u3002",
+      error: "\u767B\u9332\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
+      confirm: "\u8CFC\u8AAD\u3092\u78BA\u8A8D\u3059\u308B",
+      verify: "Crystocraft \u30E1\u30FC\u30EB\u30CB\u30E5\u30FC\u30B9\u306E\u8CFC\u8AAD\u3092\u3054\u78BA\u8A8D\u304F\u3060\u3055\u3044\u3002\u304A\u5FC3\u5F53\u305F\u308A\u304C\u306A\u3044\u5834\u5408\u306F\u3001\u3053\u306E\u30E1\u30FC\u30EB\u3092\u7834\u68C4\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+      confirmed: "\u78BA\u8A8D\u3092\u53D7\u3051\u4ED8\u3051\u307E\u3057\u305F\u3002",
+      unsubscribe: "\u914D\u4FE1\u3092\u89E3\u9664\u3059\u308B",
+      stopped: "\u30E1\u30FC\u30EB\u30CB\u30E5\u30FC\u30B9\u306E\u914D\u4FE1\u3092\u89E3\u9664\u3057\u307E\u3057\u305F\u3002",
+      welcome: "Crystocraft \u3078\u3088\u3046\u3053\u305D",
+      intro: "\u3054\u767B\u9332\u3042\u308A\u304C\u3068\u3046\u3054\u3056\u3044\u307E\u3059\u3002\u30AF\u30EA\u30B9\u30BF\u30EB\u306E\u65B0\u4F5C\u3084\u30AE\u30D5\u30C8\u306E\u30A2\u30A4\u30C7\u30A2\u3001\u5DE5\u623F\u306E\u30CB\u30E5\u30FC\u30B9\u3092\u304A\u5C4A\u3051\u3057\u307E\u3059\u3002",
+      shop: "\u30AF\u30EA\u30B9\u30BF\u30EB\u30AE\u30D5\u30C8\u3092\u898B\u308B",
+      tradeLink: "\u5378\u58F2\u30FB\u6CD5\u4EBA\u5411\u3051\u30AE\u30D5\u30C8\u3092\u898B\u308B"
+    },
+    es: {
+      title: "Novedades de Crystocraft",
+      consent: "Quiero recibir por correo electr\xF3nico novedades de Crystocraft sobre dise\xF1os, regalos y ofertas. Puedo darme de baja en cualquier momento.",
+      privacy: "Pol\xEDtica de privacidad",
+      privacyPath: "/es/privacidad/",
+      email: "Correo electr\xF3nico",
+      subscribe: "Suscribirme",
+      close: "Cerrar",
+      interests: "Temas de inter\xE9s (opcional)",
+      retail: "Regalos para particulares",
+      trade: "Regalos corporativos y al por mayor",
+      received: "Gracias. Hemos recibido tu solicitud.",
+      error: "No hemos podido registrar tu solicitud. Vuelve a intentarlo.",
+      confirm: "Confirmar mi suscripci\xF3n",
+      verify: "Confirma que has solicitado recibir las novedades de Crystocraft. Si no lo has hecho, puedes ignorar este correo.",
+      confirmed: "Hemos recibido tu confirmaci\xF3n.",
+      unsubscribe: "Darme de baja",
+      stopped: "Te has dado de baja de las novedades de Crystocraft.",
+      welcome: "Te damos la bienvenida a Crystocraft",
+      intro: "Gracias por suscribirte. Compartiremos nuevos dise\xF1os de cristal, ideas para regalar y noticias de nuestro taller.",
+      shop: "Comprar regalos de cristal",
+      tradeLink: "Explorar regalos corporativos y al por mayor"
+    },
+    fr: {
+      title: "Les nouvelles de Crystocraft",
+      consent: "Je souhaite recevoir par e-mail les nouveaut\xE9s, id\xE9es cadeaux et offres de Crystocraft. Je peux me d\xE9sabonner \xE0 tout moment.",
+      privacy: "Politique de confidentialit\xE9",
+      privacyPath: "/fr/privacy/",
+      email: "Adresse e-mail",
+      subscribe: "M\u2019inscrire",
+      close: "Fermer",
+      interests: "Centres d\u2019int\xE9r\xEAt (facultatif)",
+      retail: "Cadeaux pour particuliers",
+      trade: "Vente en gros et cadeaux d\u2019entreprise",
+      received: "Merci. Votre demande a \xE9t\xE9 re\xE7ue.",
+      error: "Impossible d\u2019enregistrer votre demande. Veuillez r\xE9essayer.",
+      confirm: "Confirmer mon inscription",
+      verify: "Veuillez confirmer votre demande d\u2019inscription aux nouvelles de Crystocraft. Si vous n\u2019en \xEAtes pas \xE0 l\u2019origine, vous pouvez ignorer cet e-mail.",
+      confirmed: "Votre confirmation a \xE9t\xE9 re\xE7ue.",
+      unsubscribe: "Me d\xE9sabonner",
+      stopped: "Vous \xEAtes d\xE9sabonn\xE9 des nouvelles de Crystocraft.",
+      welcome: "Bienvenue chez Crystocraft",
+      intro: "Merci pour votre inscription. D\xE9couvrez nos cr\xE9ations en cristal, nos id\xE9es cadeaux et les nouvelles de notre atelier.",
+      shop: "D\xE9couvrir les cadeaux en cristal",
+      tradeLink: "Explorer la vente en gros et les cadeaux d\u2019entreprise"
+    }
+  };
+  function language(locale) {
+    const prefix = String(locale || "").toLowerCase().split("-")[0];
+    return prefix === "zh" ? "zh-hant" : Object.hasOwn(copy, prefix) ? prefix : "en";
+  }
+
+  // newsletter/wordpress.js
+  function mountNewsletter() {
+    const locale = document.documentElement.lang || "";
+    const t = copy[language(locale)];
+    const endpoint = "https://ua-product-manager.netlify.app/api/subscribe";
+    function formFor(source) {
+      const form = document.createElement("form");
+      form.className = "cc-news-form";
+      form.innerHTML = `<label>${t.email}<input type="email" name="email" required maxlength="254" autocomplete="email"></label>
+      <input name="hp" type="text" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
+      <details><summary>${t.interests}</summary><label><input type="checkbox" name="interest" value="retail"> ${t.retail}</label><label><input type="checkbox" name="interest" value="trade"> ${t.trade}</label></details>
+      <p>${t.consent} <a href="${site + t.privacyPath}">${t.privacy}</a></p>
+      <button type="submit">${t.subscribe}</button><p role="status" aria-live="polite"></p>`;
+      const submit = form.querySelector("button"), status = form.querySelector("[role=status]");
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (submit.disabled || !form.reportValidity()) return;
+        const data = new FormData(form);
+        submit.disabled = true;
+        status.textContent = "";
+        try {
+          const response = await fetch(endpoint, {
+            method: "POST",
+            credentials: "omit",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: data.get("email"),
+              hp: data.get("hp"),
+              source,
+              page: location.origin + location.pathname,
+              locale,
+              version,
+              consent: t.consent,
+              interests: data.getAll("interest")
+            }),
+            signal: AbortSignal.timeout(18e3)
+          });
+          if (!response.ok || (await response.json()).ok !== true) throw Error();
+          status.textContent = t.received;
+          form.reset();
+        } catch {
+          status.textContent = t.error;
+        } finally {
+          submit.disabled = false;
+        }
+      });
+      return form;
+    }
+    for (const slot of document.querySelectorAll("[data-cc-newsletter-footer]")) {
+      if (!slot.querySelector("form")) slot.append(formFor("footer"));
+    }
+    if (!/^\/(?:zh-hant\/|fr\/|es\/|ja\/)?$/.test(location.pathname) || document.querySelector("#cc-news-dialog, .woocommerce-checkout, .woocommerce-cart")) return;
+    const launcher = document.createElement("button");
+    launcher.type = "button";
+    launcher.className = "cc-news-launch";
+    launcher.textContent = t.title;
+    launcher.setAttribute("aria-haspopup", "dialog");
+    const dialog = document.createElement("dialog");
+    dialog.id = "cc-news-dialog";
+    dialog.setAttribute("aria-labelledby", "cc-news-heading");
+    dialog.innerHTML = `<button type="button" class="cc-news-close" aria-label="${t.close}">\xD7</button><h2 id="cc-news-heading">${t.title}</h2>`;
+    dialog.append(formFor("popup"));
+    launcher.onclick = () => dialog.showModal();
+    dialog.querySelector("button").onclick = () => dialog.close();
+    dialog.addEventListener("close", () => launcher.focus());
+    document.body.append(launcher, dialog);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountNewsletter, { once: true });
+  else mountNewsletter();
+})();
+</script>

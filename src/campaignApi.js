@@ -4,14 +4,14 @@
 // reaches the browser).
 import { authedUser } from './firebase'
 
-export async function sendCampaignBatch({ subject, bodyHtml, contacts }) {
+export async function sendCampaignBatch({ campaignId, contacts }) {
   const user = await authedUser()
   if (!user) throw new Error('Please sign in.')
   const token = await user.getIdToken()
   const res = await fetch('/api/send-campaign', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ subject, bodyHtml, contacts }),
+    body: JSON.stringify({ campaignId, contacts }),
   })
   let data = {}
   try { data = await res.json() } catch { /* non-JSON error body */ }

@@ -62,6 +62,7 @@ export function normalizeContact(id, raw) {
     role_address:  !!r.role_address,
     member_rating: str(r.member_rating),
     optin_time:    str(r.optin_time),
+    source_import: str(r.source_import),
     last_changed:  str(r.last_changed),
     possible_customer_match: r.possible_customer_match || null,
     mailchimp_notes:    str(r.mailchimp_notes),

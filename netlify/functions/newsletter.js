@@ -1,0 +1,27 @@
+import { getFirestore } from 'firebase-admin/firestore'
+import { getAuth } from 'firebase-admin/auth'
+import { initAdminApp } from './lib/firebaseAdmin.js'
+import { stagingNewsletterMail, syntheticAddress } from './lib/newsletterStaging.js'
+import { newsletterHandler } from './lib/newsletter.js'
+
+export default async function handler(req) {
+  try {
+    initAdminApp()
+    const db = getFirestore(), env = process.env
+    const mock = stagingNewsletterMail(db, env)
+    const config = { base: env.NEWSLETTER_PUBLIC_URL, secret: env.NEWSLETTER_LINK_SECRET, apiKey: mock ? 'mock-only' : env.RESEND_API_KEY, acceptsEmail: mock ? syntheticAddress : undefined,
+      confirmation: env.NEWSLETTER_CONFIRMATION_ENABLED === 'true', welcome: env.NEWSLETTER_WELCOME_ENABLED === 'true',
+      origins: (env.SUBSCRIBE_ALLOWED_ORIGINS || 'https://www.crystocraft.com,https://crystocraft.com').split(',').map(s => s.trim()) }
+    return newsletterHandler({ db, config, send: mock || undefined, authorized: async request => {
+      const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+      if (!token) return false
+      const identity = await getAuth().verifyIdToken(token, true).catch(() => null)
+      if (!identity || identity.uid === 'mcp-range-upload-service') return false
+      const profile = (await db.doc('users/' + identity.uid).get()).data()
+      return profile?.role === 'admin' || (profile?.role === 'staff' && Array.isArray(profile.modules) && profile.modules.includes('marketing'))
+    } })(req)
+  } catch {
+    return Response.json({ error: 'Newsletter service unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  }
+}
+export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review'] }

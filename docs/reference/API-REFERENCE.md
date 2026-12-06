@@ -67,7 +67,7 @@ functions/customer-workbench.js and functions/lib/customerWorkbench.js. See
 - `rewrite-section.js` (`/api/rewrite-section`) — AI rewrite of one section of product/range/blog text on request. Auth: module `products` / `figurine` / `marketing` (any-match). Called from `src/pages/ProductForm.jsx`, `src/pages/BlogGenerator.jsx`, `src/pages/RangeForm.jsx`.
 - `publish-to-wordpress.js` (`/api/publish-to-wordpress`) — Publishes a generated blog post to crystocraft.com's WordPress via its REST API. Auth: module `marketing`. Called from `src/pages/BlogGenerator.jsx`.
 - `send-campaign.js` (`/api/send-campaign`) — Sends the next batch of a marketing campaign's emails via Resend; a user clicks "Send next batch", no cron. Auth: module `marketing`. Called from `src/campaignApi.js`.
-- `subscribe.js` (`/api/subscribe`) — Public newsletter-signup capture; WordPress posts here into `marketing_contacts` (replaces Mailchimp). Auth: public (service-account write). Called from `src/domain/marketingContact.js`.
+- `netlify/functions/newsletter.js` handles WordPress `POST /api/subscribe`, signed `/api/newsletter-confirm` and `/api/newsletter-unsubscribe` (GET form, POST action), and paginated `GET /api/newsletter-review` for the marketing module. See the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md).
 - `unsubscribe.js` (`/api/unsubscribe`) — One-click unsubscribe link, HMAC-token verified, shows a confirmation page. Auth: public (HMAC token, not session). Called from `src/domain/campaigns.js`, `src/domain/customer.js`.
 
 ## Quotes & Documents

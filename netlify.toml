@@ -24,6 +24,10 @@
 [functions]
   directory = "netlify/functions"
 
+[functions."newsletter"]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]
+
 [functions."invoice-allocation"]
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]
@@ -186,10 +190,6 @@ path = "/api/mcp-catalogue"
 [[edge_functions]]
   function = "send-email"
   path = "/api/send-email"
-
-[[edge_functions]]
-  function = "subscribe"
-  path = "/api/subscribe"
 
 [[edge_functions]]
   function = "send-campaign"

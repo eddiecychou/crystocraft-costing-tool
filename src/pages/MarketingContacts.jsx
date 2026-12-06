@@ -1,3 +1,5 @@
+import { NewsletterContacts } from '../components/WebsiteNewsletter'
+import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 // Compatibility exports; page consumers import the CRM viewers directly.
 export { EmailThreads } from '../components/crm/ContactEmailThreads'
 export { WhatsAppThreads } from '../components/crm/ContactWhatsAppThreads'
@@ -502,7 +504,7 @@ export default function MarketingContacts({ onSendEmail }) {
 
   const stats = useMemo(() => ({
     total: contacts.length,
-    emailable: contacts.filter(c => c.emailable).length,
+    emailable: contacts.filter(legacyCampaignEligible).length,
     suppressed: contacts.filter(c => c.status === 'unsubscribed' || c.status === 'cleaned').length,
     matched: contacts.filter(c => c.possible_customer_match).length,
     b2b: contacts.filter(c => c.audiences.includes('trade')).length,
@@ -643,6 +645,8 @@ export default function MarketingContacts({ onSendEmail }) {
         </div>
       </div>
 
+      <NewsletterContacts />
+
       {/* B2B/B2C group toggle — B2B (audience 'trade') is the default landing
           view; B2C (audiences 'retail'/'website') is mostly touched for
           seasonal campaigns. "All" is the escape hatch for a contact whose
@@ -670,7 +674,7 @@ export default function MarketingContacts({ onSendEmail }) {
       {/* Segment summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-5">
         <Stat Icon={Users}     label="Total contacts"          value={stats.total} />
-        <Stat Icon={Mail}      label="Emailable (subscribed)"  value={stats.emailable} tone="text-green-700" />
+        <Stat Icon={Mail}      label="Eligible for contact campaigns"  value={stats.emailable} tone="text-green-700" />
         <Stat Icon={MailX}     label="Suppressed — never email" value={stats.suppressed} tone="text-amber-700" />
         <Stat Icon={Link2}     label="In the app"              value={stats.matched}
               active={inApp === 'yes'} onClick={() => setInApp(v => v === 'yes' ? '' : 'yes')} />
@@ -822,7 +826,7 @@ export default function MarketingContacts({ onSendEmail }) {
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <span className={`inline-block px-1.5 py-0.5 rounded-none text-xs ${STATUS_STYLE[c.status] || 'bg-ivory-dark text-ink-60'}`}>{c.status}</span>
+                    <span className={`inline-block px-1.5 py-0.5 rounded-none text-xs ${STATUS_STYLE[c.status] || 'bg-ivory-dark text-ink-60'}`}>{c.status === 'subscribed' && !legacyCampaignEligible(c) ? 'Campaign consent review' : c.status}</span>
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Link to={`/marketing-contacts/${c.id}`} title="Edit contact"

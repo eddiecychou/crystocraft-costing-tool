@@ -150,6 +150,10 @@ Merge tags (`{{...}}`) resolve server-side per recipient.
 
 **MUST** route every Resend tag through `lib/resendTags.js` — see §5.
 
+### Website newsletter
+
+WordPress intake, verified email consent, suppression and draft-only monthly product updates follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and monthly draft. Website signup, email preferences and link clicks confer no permission for personal outreach.
+
 ## 3. Blog → WordPress publishing & SEO
 
 `BlogGenerator.jsx` + edge fns `generate-blog.js`, `rewrite-section.js`,

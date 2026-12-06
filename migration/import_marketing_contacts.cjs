@@ -16,6 +16,7 @@
  *   dry run:  node migration/import_marketing_contacts.cjs
  *   apply:    node migration/import_marketing_contacts.cjs --apply
  */
+const { importContact } = require('./merge_marketing_contact.cjs')
 const fs = require('fs')
 const path = require('path')
 
@@ -112,32 +113,12 @@ async function main() {
     return
   }
 
-  // Batched upsert (merge:false — this doc is fully owned by the import; the
-  // review_status/app_notes reset is intentional on a re-import, so guard
-  // against clobbering by only writing them if the doc is new).
-  const CHUNK = 400
   let written = 0
-  for (let i = 0; i < docs.length; i += CHUNK) {
-    const slice = docs.slice(i, i + CHUNK)
-    // Preserve any app-side edits already made: read existing app fields first.
-    const existing = await Promise.all(slice.map(d => db.collection('marketing_contacts').doc(d.id).get()))
-    const batch = db.batch()
-    slice.forEach((d, j) => {
-      const prev = existing[j].exists ? existing[j].data() : null
-      const data = { ...d.data, updatedAt: FieldValue.serverTimestamp() }
-      if (prev) {
-        // keep the owner's organising edits across a re-import
-        data.review_status = prev.review_status || ''
-        data.app_notes = prev.app_notes || ''
-        if (Array.isArray(prev.tags) && prev.app_tags) data.app_tags = prev.app_tags
-      } else {
-        data.createdAt = FieldValue.serverTimestamp()
-      }
-      batch.set(db.collection('marketing_contacts').doc(d.id), data, { merge: true })
-    })
-    await batch.commit()
+  for (let i = 0; i < docs.length; i += 12) {
+    const slice = docs.slice(i, i + 12)
+    await Promise.all(slice.map(d => importContact(db, d.id, d.data, () => FieldValue.serverTimestamp())))
     written += slice.length
-    process.stdout.write(`\r  written ${written}/${docs.length}`)
+    process.stdout.write(`\r  processed ${written}/${docs.length}`)
   }
   console.log(`\nDone. Upserted ${written} marketing contacts.`)
 }

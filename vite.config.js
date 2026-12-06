@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react-swc'
 
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') {
-    validateFirebaseBuildConfig({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env })
+    validateFirebaseBuildConfig({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }, mode)
   }
   return {
   plugins: [react()],
