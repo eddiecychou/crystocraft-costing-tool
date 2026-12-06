@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { validDraft, newsletterMessage } from './manualNewsletter.js'
+import { continuationIssueId as draftId } from '../../../newsletter/schedule.js'
 
-const draftId = 'pRqiMYo78C5wvsENqzVb'
 const subject = 'What would you like to see from Crystocraft?'
-const replyTo = 'eddie@uart.com.hk'
+export const continuationReplyTo = 'eddie@uart.com.hk'
 const maximum = 10
 const digest = value => createHash('sha256').update(value).digest('hex')
 const fail = (status, message) => Object.assign(Error(message), { status })
@@ -29,11 +29,11 @@ function parseGrant(value, now) {
   return grant
 }
 
-function approvedDraft(row, grant) {
-  if (!validDraft(row) || row.name !== 'Crystocraft welcome newsletter' || row.subject !== subject ||
+export function continuationMessage(row, messageHash) {
+  if (row?.segment?.source !== 'newsletter' || row.name !== 'Crystocraft welcome newsletter' || row.subject !== subject ||
       typeof row.bodyText !== 'string' || letters(row.bodyText) !== letters(text) ||
-      digest(JSON.stringify([row.subject, row.bodyHtml, row.bodyText])) !== grant.messageHash) {
-    throw fail(409, 'The approved unsent draft has changed.')
+      digest(JSON.stringify([row.subject, row.bodyHtml, row.bodyText])) !== messageHash) {
+    throw fail(409, 'The approved newsletter has changed.')
   }
   return { subject, html: row.bodyHtml, text }
 }
@@ -112,7 +112,8 @@ export function firstNewsletterBatch({
         return { previous: outcome(prior.data()) }
       }
       if (now() >= grant.expires) throw fail(503, 'One-time delivery is off.')
-      const message = approvedDraft(storedDraft.data(), grant)
+      if (!validDraft(storedDraft.data())) throw fail(409, 'The approved draft is no longer unsent.')
+      const message = continuationMessage(storedDraft.data(), grant.messageHash)
       const day = newsletterQuotaDay(now())
       const quota = db.doc('newsletter_send_quota/' + day)
       const reserved = (await tx.get(quota)).get('reserved') || 0
@@ -145,7 +146,7 @@ export function firstNewsletterBatch({
           monthly: { used: request.dashboardUsage.monthly.used, limit: request.dashboardUsage.monthly.limit },
         } } : {}) }
       tx.create(dispatch, job)
-      tx.set(quota, { reserved: reserved + chosen.length })
+      tx.set(quota, { reserved: reserved + chosen.length }, { merge:true })
       for (const row of chosen) tx.create(row.subscription, {
         email: row.email, status: 'documented', sources: ['legacy-website'],
         requestedAt: row.signedUpAt, updatedAt: FieldValue.serverTimestamp(),
@@ -159,7 +160,7 @@ export function firstNewsletterBatch({
     // Recheck suppression immediately before the provider call. Once claimed,
     // a lost response is held for reconciliation and never creates a second send.
     const rendered = new Map(claim.job.recipients.map(email => [email,
-      newsletterMessage(config, claim.message, email, replyTo)]))
+      newsletterMessage(config, claim.message, email, continuationReplyTo)]))
     const probes = await Promise.all([...rendered.values()].map(async message => {
       const url = message.headers['List-Unsubscribe'].slice(1,-1)
       const probe = await apiFetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) })

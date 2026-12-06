@@ -30,6 +30,8 @@ import { jwtVerify, createRemoteJWKSet } from 'https://esm.sh/jose@5.9.6'
 import { campaignEligible, sendableCampaign } from './lib/campaignEligibility.js'
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { getAccessToken } from './lib/firestoreService.js'
+import { reserveOcEmail, releaseOcEmail, rejectedWithoutSend } from './lib/ocEmailQuota.js'
+import { dailyEmailLimitMessage } from '../../newsletter/sharedQuota.js'
 import { buildResendTags } from './lib/resendTags.js'
 
 const JWKS = createRemoteJWKSet(
@@ -38,9 +40,6 @@ const JWKS = createRemoteJWKSet(
 const json = (b, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 
-// A hard ceiling independent of whatever the client sends — protects the
-// Resend free-plan daily cap (100/day) even if a bug ever asks for more than
-// one sane batch at a time.
 const MAX_BATCH = 100
 
 async function isFrontOffice(uid, idToken, projectId, moduleKey) {
@@ -141,7 +140,7 @@ export default async function handler(req) {
   const sent = campaignOutcomes(campaign.sent)
   const failed = campaignOutcomes(campaign.failed)
 
-  const results = await Promise.all(contacts.map(async (c) => {
+  const checked = await Promise.all(contacts.map(async (c) => {
     const id = String(c.id || '').trim()
     const email = String(c.email || '').trim()
     const customerId = String(c.customerId || '').trim()
@@ -162,6 +161,18 @@ export default async function handler(req) {
       if (!await campaignEligible({ project: PROJECT_ID, token: serviceToken, id, email, isCustomer })) {
         return { id, ok: false, error: 'Recipient is ineligible or requires consent review' }
       }
+      return { contact:c, id, email, customerId, isCustomer }
+    } catch { return { id, ok:false, error:'Cannot verify recipient eligibility' } }
+  }))
+  const safe = checked.filter(result => result.contact)
+  const failures = checked.filter(result => !result.contact)
+  if (!safe.length) return json({ ok:true, results:failures, deferred:0 })
+  let quota
+  try { quota = await reserveOcEmail(PROJECT_ID, serviceToken, safe.length) }
+  catch { return json({ error:'Could not check the OC email allowance. Try again shortly.' }, 503) }
+  if (!quota.slots) return json({ error:dailyEmailLimitMessage }, 429)
+  const results = await Promise.all(safe.slice(0,quota.slots).map(async ({contact:c,id,email,customerId,isCustomer}) => {
+    try {
       const t = await unsubToken(id, API_KEY)
       const unsubUrl = `${APP_URL}/api/unsubscribe?id=${encodeURIComponent(id)}&t=${t}${isCustomer ? '&col=customers' : ''}`
       const r = await fetch('https://api.resend.com/emails', {
@@ -199,12 +210,15 @@ export default async function handler(req) {
               ]),
         }),
       })
-      if (!r.ok) return { id, ok: false, error: (await r.text()).slice(0, 200) }
+      if (!r.ok) return { id, ok: false, release:rejectedWithoutSend(r.status), error: (await r.text()).slice(0, 200) }
       return { id, ok: true }
     } catch (e) {
       return { id, ok: false, error: String(e?.message || e) }
     }
   }))
 
-  return json({ ok: true, results })
+  const releases = results.filter(row=>row.release).length
+  await releaseOcEmail(PROJECT_ID,serviceToken,quota.day,releases).catch(() => {})
+  // A capacity-deferred address has no outcome and stays eligible.
+  return json({ ok:true, results:[...failures,...results.map(({ release, ...row })=>row)], deferred:safe.length-quota.slots })
 }

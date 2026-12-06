@@ -15,6 +15,7 @@ export default async function handler(req, context) {
         !!env.NEWSLETTER_LINK_SECRET && !!env.RESEND_API_KEY))
     const config = { base: env.NEWSLETTER_PUBLIC_URL, secret: env.NEWSLETTER_LINK_SECRET, apiKey: mock ? 'mock-only' : env.RESEND_API_KEY, acceptsEmail: mock ? syntheticAddress : undefined,
       formOptIn: env.NEWSLETTER_FORM_OPT_IN_ENABLED === 'true', newSignupWelcome, recipientPreview: true,
+      schedulingEnabled: live && !mock,
       firstBatchGrant: live && !mock ? env.NEWSLETTER_FIRST_BATCH_GRANT : undefined,
       confirmation: env.NEWSLETTER_CONFIRMATION_ENABLED === 'true', welcome: env.NEWSLETTER_WELCOME_ENABLED === 'true',
       origins: (env.SUBSCRIBE_ALLOWED_ORIGINS || 'https://www.crystocraft.com,https://crystocraft.com').split(',').map(s => s.trim()) }
@@ -41,4 +42,4 @@ export default async function handler(req, context) {
     return Response.json({ error: 'Newsletter service unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
 }
-export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review','/api/newsletter-introduction','/api/newsletter-introduction-once'] }
+export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review','/api/newsletter-introduction','/api/newsletter-introduction-once','/api/newsletter-schedule'] }

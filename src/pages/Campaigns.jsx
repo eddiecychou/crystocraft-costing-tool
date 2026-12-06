@@ -1,10 +1,12 @@
 import { AutomaticSignupEmail, AutomaticWelcomeHistory } from '../components/WebsiteNewsletter'
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
 import { formatOcDateTime } from '../ocTime'
 import NewsletterMockBatch from '../components/NewsletterMockBatch'
+import NewsletterSchedule from '../components/NewsletterSchedule'
+import { continuationIssueId } from '../../newsletter/schedule.js'
 import { Link, useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
@@ -153,8 +155,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     }
   }, [hash, navigationKey, campaigns, contactsLoading, customersLoading, loading])
 
-  const reload = () => listCampaigns().then(setCampaigns).finally(() => setLoading(false))
-  useEffect(() => { reload() }, [])
+  const reload = useCallback(() => listCampaigns().then(setCampaigns).finally(() => setLoading(false)), [])
+  useEffect(() => { reload() }, [reload])
 
   const [templates, setTemplates] = useState([])
   const [savingTemplate, setSavingTemplate] = useState(false)
@@ -314,7 +316,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (!batch.length) return
     setSendingId(campaign.id); setError('')
     try {
-      const results = await sendCampaignBatch({
+      const { results, deferred } = await sendCampaignBatch({
         campaignId: campaign.id,
         contacts: isCustomerCampaign
           // Retail customer recipient — `id` IS the customer's own doc id
@@ -342,7 +344,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
             })),
       })
       await recordBatchResults(campaign.id, results)
-      if (remaining - batch.length <= 0) await setCampaignStatus(campaign.id, 'completed')
+      if (remaining - results.length <= 0) await setCampaignStatus(campaign.id, 'completed')
+      if (deferred) setError(deferred + ' recipients are still waiting for the next daily allowance.')
       await reload()
     } catch (e) {
       setError(e.message || 'Send failed.')
@@ -524,6 +527,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
                   {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining, BATCH_SIZE)})`}
                 </button>
               )}
+              {canPreviewRecipients && c.id === continuationIssueId && <NewsletterSchedule id={c.id} onChange={reload} />}
               {(sentCount > 0 || failedCount > 0) && <CampaignRecipientHistory campaign={c} contacts={contacts} customers={allCustomers} sent={sent} failed={failed} />}
             </div>
           )

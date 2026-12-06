@@ -8,6 +8,9 @@ import { newsletterLink, newsletterToken } from './newsletterLinks.js'
 import { manualNewsletter } from './manualNewsletter.js'
 import { firstNewsletterBatch } from './newsletterFirstBatch.js'
 import { sendPortalMail } from './portalMail.js'
+import { isSuppressed, newsletterHistory as history } from './newsletterSuppression.js'
+import { scheduleNewsletter } from './newsletterSchedule.js'
+import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
 
 const DAY = 86400000
 const collection = 'website_newsletter'
@@ -34,27 +37,6 @@ function evidence(data, origin) {
   return { page: origin + page.pathname, source: data.source, locale, version, wording: t.consent, interests: [...new Set(data.interests)] }
 }
 
-function isSuppressed(row) {
-  return !!row && (['cleaned', 'unsubscribed', 'bounced', 'complained', 'suppressed'].includes(row.status) ||
-    !!(row.unsubscribed || row.unsubscribed_at || row.email_bounced || row.email_complained))
-}
-
-async function history(db, tx, email) {
-  // Older unsubscribe links wrote contacts/{email}. Its tombstones still count.
-  const [legacy, oldOptOut] = await tx.getAll(db.doc('marketing_contacts/' + email), db.doc('contacts/' + email))
-  if (isSuppressed(legacy.data()) || isSuppressed(oldOptOut.data())) return 'suppressed'
-  // CRM retains original casing and may store secondary addresses in contacts[].
-  // Scan only flagged records and project only their address fields.
-  for (const field of ['unsubscribed', 'email_bounced', 'email_complained']) {
-    const flagged = await tx.get(db.collection('customers').where(field, '==', true).select('contact_email','contact_emails','contacts'))
-    if (flagged.docs.some(doc => {
-      const r = doc.data()
-      return [r.contact_email, ...(r.contact_emails || []), ...(r.contacts || []).map(c => c.email)].some(v => emailOf(v) === email)
-    })) return 'suppressed'
-  }
-  return legacy.exists ? 'review' : ''
-}
-
 function message(kind, row, config) {
   const unsubscribe = newsletterLink(config, 'unsubscribe', row.email, '')
   const links = kind === 'confirmation'
@@ -69,6 +51,7 @@ function message(kind, row, config) {
 export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend, batchFetch }) {
   const refFor = email => db.collection(collection).doc(email)
   const firstBatch = firstNewsletterBatch({ db, config, reviewerFor, history, isSuppressed, now, validEmail, apiFetch: batchFetch })
+  const scheduling = scheduleNewsletter({ db, config, reviewerFor, now, validEmail })
   const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now, validEmail })
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
@@ -99,13 +82,13 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
       const claim = existing || { state: 'sending', nonce, started: arrival, payload: message(kind, row, config),
         key: 'newsletter-' + kind + '-' + createHash('sha256').update(email + '/' + nonce).digest('hex') }
       if (isWelcome && claim.quotaDay !== day) {
-        const quota = db.doc('newsletter_send_quota/' + day)
-        const reserved = (await tx.get(quota)).get('reserved') || 0
+        const { ref:quota, reserved } = await readEmailQuota(db,tx,day)
         if (reserved >= NEWSLETTER_DAILY_LIMIT) {
+          saveEmailQuota(tx, quota, reserved)
           if (!existing) tx.update(ref, { welcome: { state: 'daily-limit', nonce } })
           return
         }
-        tx.set(quota, { reserved: reserved + 1 })
+        saveEmailQuota(tx, quota, reserved + 1)
         tx.update(ref, { [kind]: { ...claim, quotaDay: day } })
         return { ...claim, quotaDay: day }
       }
@@ -208,6 +191,9 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         if (req.method !== 'POST') throw problem(405, 'POST required.')
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/newsletter-schedule' && ['GET', 'POST'].includes(req.method)) {
+        return json(await scheduling(req, url))
       }
       if (url.pathname === '/api/newsletter-introduction-once' && ['GET', 'POST'].includes(req.method)) {
         return json(await firstBatch(req, url))

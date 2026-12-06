@@ -797,3 +797,172 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   assert.equal((await quota.get()).get('reserved'),10)
   assert.equal((await db.doc('website_newsletter/'+cohort[10]).get()).exists,false)
 })
+
+test('the approved continuation schedules remaining recipients, obeys the daily cap and stops', async () => {
+  const { runNewsletterSchedule } = await import('../netlify/functions/lib/newsletterSchedule.js')
+  const { continuationIssueId } = await import('../newsletter/schedule.js')
+  const { createHash } = await import('node:crypto')
+  const subject = 'What would you like to see from Crystocraft?'
+  const bodyHtml = '<html><body>Reviewed newsletter fixture</body></html>'
+  const bodyText = [
+    'Hi there,',
+    'Thanks for subscribing to Crystocraft. We make crystal gifts and keepsakes, from figurines and music boxes to spinning whisky glasses. We also work with retailers and businesses on wholesale and custom gifts.',
+    'Are you shopping for yourself or for a gift, looking for products for your business, or a bit of both? Just reply and tell me what caught your eye. I’d be happy to point you to the right range.',
+    'Best regards,', 'Eddie', 'Crystocraft',
+  ].join('')
+  const messageHash = createHash('sha256').update(JSON.stringify([subject,bodyHtml,bodyText])).digest('hex')
+  const campaign = db.doc('marketing_campaigns/' + continuationIssueId)
+  const schedule = db.doc('newsletter_schedules/' + continuationIssueId)
+  now = Date.parse('2026-12-06T17:22:51Z')
+  const cohort = Array.from({length:37}, (_,i) => 'reader-' + (i+1) + '@fictional.example')
+  const initial = cohort.slice(0,10)
+  const seed = db.batch()
+  cohort.forEach((address,index) => seed.set(db.doc('marketing_contacts/' + address),{
+    email:address, status:'subscribed', emailable:true, source_import:'wordpress_signup',
+    audiences:['website'],wordpress_signup_at:new Date(Date.parse('2026-12-05T12:30:00Z')-index*1000),
+  }))
+  seed.set(campaign,{ name:'Crystocraft welcome newsletter', subject, bodyHtml, bodyText,
+    status:'completed', segment:{source:'newsletter'}, sent:Object.fromEntries(initial.map(address=>[address,new Date(now).toISOString()])) })
+  seed.set(db.doc('newsletter_manual_dispatches/' + continuationIssueId),{
+    kind:'website-first-ten', state:'complete', skipped:0, messageHash, accepted:Object.fromEntries(initial.map((address,i)=>[address,'past-'+i])),
+  })
+  const firstQuota = db.doc('newsletter_send_quota/2026-12-06')
+  seed.set(firstQuota,{ reserved:10 })
+  await seed.commit()
+
+  const settings = { ...config, base:'https://portal.crystocraft.com', schedulingEnabled:true }
+  const route = (id=continuationIssueId, request, role='schedule-admin') => newsletterHandler({
+    db, config:settings, now:()=>now, authorized:async()=>false,
+    reviewerFor:async req=>req.headers.get('Authorization')==='Bearer schedule-admin' ? 'schedule-admin' : null,
+  })(new Request(settings.base+'/api/newsletter-schedule?id='+id,{
+    method:request?'POST':'GET', headers:{Authorization:'Bearer '+role,'Content-Type':'application/json'},
+    ...(request ? {body:JSON.stringify(request)} : {}),
+  }))
+  assert.equal((await route('wrong')).status,404)
+  assert.equal((await route(continuationIssueId,undefined,'staff')).status,403)
+  const preview = await (await route()).json()
+  assert.equal(preview.remaining,27)
+  assert.equal(preview.availableToday,20)
+  assert.equal((await route(continuationIssueId,{action:'start', plan:'wrong'})).status,409)
+  settings.schedulingEnabled = false
+  assert.equal((await route()).status,503)
+  settings.schedulingEnabled = true
+  const start = await (await route(continuationIssueId,{action:'start',plan:preview.plan})).json()
+  assert.equal(start.state,'scheduled')
+  assert.equal(start.sent,10)
+  assert.equal((await campaign.get()).get('status'),'scheduled')
+  assert.equal((await route(continuationIssueId,{action:'start',plan:preview.plan})).status,200)
+
+  const receipts = new Map()
+  const calls = []
+  let replyMode = 'quota'
+  const run = () => runNewsletterSchedule({ db,config:settings,now:()=>now,apiFetch:async (url,init)=>{
+    assert.equal(url,'https://api.resend.com/emails/batch')
+    const messages = JSON.parse(init.body), key = init.headers['Idempotency-Key']
+    calls.push(key)
+    if (replyMode === 'quota') return Response.json({name:'daily_quota_exceeded'},{status:429})
+    if (receipts.has(key)) assert.equal(receipts.get(key).payload,init.body)
+    else receipts.set(key,{ payload:init.body, ids:messages.map((message,index)=>{
+      assert.equal(message.to.length,1)
+      assert.equal(message.subject, subject)
+      assert.equal(message.reply_to,'eddie@uart.com.hk')
+      assert.equal(message.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click')
+      assert.match(message.text,/Hi there,\n\nThanks for subscribing/)
+      assert.match(message.html,/Seabright Plaza/)
+      return {id:'record-'+receipts.size+'-'+index}
+    }) })
+    if (replyMode === 'uncertain') throw Error('Lost response')
+    return Response.json({data:receipts.get(key).ids})
+  } })
+  await run()
+  assert.equal(calls.length,0)
+  await route(continuationIssueId,{action:'pause'})
+  now = start.nextAt
+  await run()
+  assert.equal(calls.length,0)
+  await route(continuationIssueId,{action:'resume'})
+  await run()
+  assert.equal(calls.length,1)
+  assert.equal((await firstQuota.get()).get('reserved'),10)
+  assert.equal((await schedule.get()).get('nextAt'),Date.parse('2026-12-07T00:00:00Z'))
+
+  const secondQuota = db.doc('newsletter_send_quota/2026-12-07')
+  await secondQuota.set({reserved:10})
+  // The next run cannot duplicate the first ten and sees a new opt-out.
+  await db.doc('marketing_contacts/' + cohort[11]).update({status:'unsubscribed'})
+  now = Date.parse('2026-12-07T00:00:00Z')
+  replyMode = 'uncertain'
+  await run()
+  assert.equal(receipts.size,1)
+  const held = await schedule.get()
+  const uncertainKey = held.get('batch.key')
+  assert.equal((await secondQuota.get()).get('reserved'),20)
+  replyMode = 'accepted'
+  now = held.get('nextAt')
+  await Promise.all([run(),run()])
+  assert.equal(calls.filter(key=>key === uncertainKey).length,2)
+  assert.equal(Object.keys((await campaign.get()).get('sent')).length,20)
+  now = (await schedule.get()).get('nextAt')
+  await run()
+  assert.equal((await secondQuota.get()).get('reserved'),30)
+  assert.equal((await schedule.get()).get('nextAt'),Date.parse('2026-12-08T00:00:00Z'))
+  assert.equal((await schedule.get()).get('pending').length,6)
+
+  now = Date.parse('2026-12-08T00:00:00Z')
+  await run()
+  const final = (await schedule.get()).data()
+  assert.equal(final.state,'complete')
+  assert.equal(final.pending.length,0)
+  assert.equal(final.skipped,1)
+  assert.equal(final.nextAt,null)
+  assert.equal(Object.keys(final.accepted).length,26)
+  const saved = (await campaign.get()).data()
+  assert.equal(saved.status,'completed')
+  assert.equal(Object.keys(saved.sent).length,36)
+  assert.equal(saved.bodyText,bodyText)
+  assert.equal(saved.sent[cohort[11]],undefined)
+  const all = [...receipts.values()].flatMap(row=>JSON.parse(row.payload).map(message=>message.to[0]))
+  assert.equal(new Set(all).size,26)
+  assert(all.every(email=>!initial.includes(email)))
+  now += 300000
+  const count = calls.length
+  await run()
+  assert.equal(calls.length,count)
+})
+
+test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', async () => {
+  const { reserveOcEmail, releaseOcEmail, rejectedWithoutSend } = await import('../netlify/edge-functions/lib/ocEmailQuota.js')
+  const { readEmailQuota, saveEmailQuota } = await import('../netlify/functions/lib/newsletterQuota.js')
+  now = Date.parse('2026-12-06T17:22:51Z')
+  const day = new Date(now).toISOString().slice(0,10)
+  const ledger = db.doc('newsletter_send_quota/' + day)
+  await ledger.set({reserved:10})
+  await db.doc('outreach_drafts/legacy-personal-send').set({sentAt:new Date(now-1000)})
+  await db.doc('marketing_campaigns/legacy-campaign').set({updated_at:new Date(now-1000), sent:{
+    'legacy-recipient@fictional.example':new Date(now-1000).toISOString(),
+  }})
+  await db.doc('marketing_campaigns/newsletter-already-counted').set({updated_at:new Date(now-1000),
+    segment:{source:'newsletter'},sent:{'old-subscriber@fictional.example':new Date(now-1000).toISOString()}})
+  const request = (url,options) => originalFetch(url.replace('https://firestore.googleapis.com','http://' + host),options)
+  const clock = () => now
+  const [manual, marketing, newsletter] = await Promise.all([
+    reserveOcEmail(projectId,'owner',1,{now:clock,request}),
+    reserveOcEmail(projectId,'owner',20,{now:clock,request}),
+    db.runTransaction(async tx => {
+      const {ref,reserved}=await readEmailQuota(db,tx,day)
+      const available=Math.min(10,30-reserved)
+      saveEmailQuota(tx,ref,reserved+available)
+      return available
+    }),
+  ])
+  assert.equal(manual.slots+marketing.slots+newsletter,18)
+  const after = await ledger.get()
+  assert.equal(after.get('includesManualHistory'),true)
+  assert.equal(after.get('reserved'),30)
+  assert.equal((await reserveOcEmail(projectId,'owner',1,{now:clock,request})).slots,0)
+  assert.equal(rejectedWithoutSend(429),true)
+  assert.equal(rejectedWithoutSend(500),false)
+  await releaseOcEmail(projectId,'owner',day,2,request)
+  assert.equal((await reserveOcEmail(projectId,'owner',2,{now:clock,request})).slots,2)
+  assert.equal((await ledger.get()).get('reserved'),30)
+})

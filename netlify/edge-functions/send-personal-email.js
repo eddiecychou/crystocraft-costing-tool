@@ -2,8 +2,7 @@
 // draft as a real plain-text email, via the same Resend account send-campaign.js
 // and send-email.js already use. Admin-gated, same posture as send-campaign.js.
 //
-// Deliberately does NOT touch Firestore — this function only holds the secret
-// (RESEND_API_KEY) the browser can't have. On a successful response the caller
+// The server reserves a place in the shared OC email allowance. On success the caller
 // (DailyDrafts.jsx) marks the draft 'sent' and stamps the customer's
 // lastOutreachAt itself via domain/outreachDrafts.js / domain/customer.js,
 // same split as Campaigns.jsx (send-campaign.js sends; the page records).
@@ -46,6 +45,9 @@
 //   VITE_FIREBASE_PROJECT_ID / FIREBASE_PROJECT_ID — for admin-token verification
 import { jwtVerify, createRemoteJWKSet } from 'https://esm.sh/jose@5.9.6'
 import { buildResendTags } from './lib/resendTags.js'
+import { getAccessToken } from './lib/firestoreService.js'
+import { reserveOcEmail, releaseOcEmail, rejectedWithoutSend } from './lib/ocEmailQuota.js'
+import { dailyEmailLimitMessage } from '../../newsletter/sharedQuota.js'
 
 const JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
@@ -134,6 +136,13 @@ export default async function handler(req) {
   const recipientId = String(body?.recipientId || '').trim()
   if (!customerEmail || !subject || !text) return json({ error: 'customerEmail, subject and body are required' }, 400)
 
+  let serviceToken, quota
+  try {
+    serviceToken = await getAccessToken(Deno.env.get('FIREBASE_CLIENT_EMAIL'), Deno.env.get('FIREBASE_PRIVATE_KEY'))
+    quota = await reserveOcEmail(PROJECT_ID, serviceToken, 1)
+  } catch { return json({ error: 'Could not check the OC email allowance. Try again shortly.' }, 503) }
+  if (!quota.slots) return json({ error: dailyEmailLimitMessage }, 429)
+
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -156,7 +165,10 @@ export default async function handler(req) {
         })(),
       }),
     })
-    if (!r.ok) return json({ error: (await r.text()).slice(0, 300) }, 502)
+    if (!r.ok) {
+      if (rejectedWithoutSend(r.status)) await releaseOcEmail(PROJECT_ID,serviceToken,quota.day,1).catch(() => {})
+      return json({ error: (await r.text()).slice(0, 300) }, 502)
+    }
     return json({ ok: true })
   } catch (e) {
     return json({ error: String(e?.message || e) }, 500)
