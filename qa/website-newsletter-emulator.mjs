@@ -702,3 +702,87 @@ test('automatic welcome history paginates sent records and omits pending request
   assert.deepEqual(second.rows.map(row=>row.email),[emails[0]])
   assert.equal(second.next,null)
 })
+
+test('one authorized saved draft dispatches its frozen first ten at most once', async () => {
+  const { createHash } = await import('node:crypto')
+  const fingerprint = value => createHash('sha256').update(value).digest('hex')
+  const issueId = 'pRqiMYo78C5wvsENqzVb'
+  const subject = 'What would you like to see from Crystocraft?'
+  const sourceText = [
+    'Hi there,',
+    'Thanks for subscribing to Crystocraft. We make crystal gifts and keepsakes, from figurines and music boxes to spinning whisky glasses. We also work with retailers and businesses on wholesale and custom gifts.',
+    'Are you shopping for yourself or for a gift, looking for products for your business, or a bit of both? Just reply and tell me what caught your eye. I’d be happy to point you to the right range.',
+    'Best regards,', 'Eddie', 'Crystocraft',
+  ].join('')
+  const html = '<html><body>Reviewed draft</body></html>'
+  const campaign = db.doc('marketing_campaigns/' + issueId)
+  await campaign.set({ status:'draft', name:'Crystocraft welcome newsletter', subject, bodyHtml:html,
+    bodyText:sourceText, segment:{source:'newsletter'}, sent:{}, failed:{} })
+  const cohort = Array.from({length:11}, (_,i) => 'newsletter-' + i + '@fictional.example')
+  for (const address of cohort) {
+    await db.doc('marketing_contacts/' + address).set({email:address, status:'subscribed', emailable:true,
+      source_import:'wordpress_signup', audiences:['website'], wordpress_signup_at:new Date(now - 60000)})
+  }
+  const grant = { draftId:issueId, expires:now+60000, secretHash:fingerprint('approved-fixture'),
+    messageHash:fingerprint(JSON.stringify([subject,html,sourceText])), recipients:cohort.slice(0,10).map(fingerprint) }
+  const settings = { ...config, base:'https://portal.crystocraft.com', firstBatchGrant:JSON.stringify(grant) }
+  const captured = []
+  let headroom = 3
+  const oneTime = newsletterHandler({db,config:settings, now:()=>now, authorized:async()=>false,
+    reviewerFor:async r=>r.headers.get('Authorization') === 'Bearer batch-admin' ? 'batch-admin' : null,
+    send:async()=>assert.fail('Automatic delivery attempted'),
+    batchFetch:async (url, init) => {
+      if (url === 'https://api.resend.com/usage') return Response.json({ emails:{daily:{used:30-headroom,limit:30},monthly:{used:10,limit:100}} })
+      if (url.startsWith(settings.base + '/api/newsletter-unsubscribe?')) {
+        // Suppress a selected address after authorization while checking the native links.
+        await db.doc('contacts/' + cohort[1]).set({status:'unsubscribed'})
+        return oneTime(new Request(url))
+      }
+      assert.equal(url, 'https://api.resend.com/emails/batch')
+      assert.equal(init.method,'POST')
+      assert.equal(init.headers['Idempotency-Key'],'crystocraft-newsletter-first-ten-' + issueId)
+      const messages = JSON.parse(init.body)
+      captured.push(messages)
+      return Response.json({data:messages.map((_,i)=>({id:'provider-fixture-'+i}))})
+    },
+  })
+  const invoke = ({id=issueId, key='approved-fixture', role='batch-admin', method='POST'} = {}) => oneTime(new Request(
+    settings.base + '/api/newsletter-introduction-once?id=' + id,{
+      method, headers:{Authorization:'Bearer ' + role,'Content-Type':'application/json'},
+      ...(method==='POST' ? {body:JSON.stringify({key})} : {}),
+    }))
+  assert.equal((await invoke({role:'staff'})).status,403)
+  assert.equal((await invoke({id:'other'})).status,404)
+  assert.equal((await invoke({key:'invalid'})).status,403)
+  assert.deepEqual(await (await invoke({method:'GET'})).json(),{state:'ready',providerAvailable:3})
+  assert.equal((await invoke()).status,409)
+  assert.equal(captured.length,0)
+  const quota = db.doc('newsletter_send_quota/' + new Date(now).toISOString().slice(0,10))
+  await quota.set({reserved:27})
+  headroom=30
+  assert.equal((await invoke()).status,409)
+  assert.equal(captured.length,0)
+  await quota.set({reserved:1})
+  await db.doc('contacts/' + cohort[0]).set({status:'unsubscribed'})
+  const first = await invoke()
+  assert.equal(first.status,200)
+  assert.deepEqual(await first.json(),{state:'complete',accepted:8,skipped:2,attempted:9})
+  assert.equal((await invoke()).status,200)
+  assert.equal(captured.length,1)
+  assert.deepEqual(captured[0].map(message=>message.to),cohort.slice(2,10).map(email=>[email]))
+  for (const message of captured[0]) {
+    assert.equal(message.reply_to,'eddie@uart.com.hk')
+    assert.equal(message.subject,subject)
+    assert(!message.cc && !message.bcc)
+    assert.match(message.text,/Hi there,\n\nThanks for subscribing/)
+    assert.match(message.html,/Seabright Plaza/)
+    assert.match(message.headers['List-Unsubscribe'],/^<https:\/\/portal\.crystocraft\.com\/api\/newsletter-unsubscribe/)
+    assert.equal(message.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click')
+  }
+  const after = await campaign.get()
+  assert.equal(after.get('status'),'completed')
+  assert.equal(Object.keys(after.get('sent')).length,8)
+  assert.equal(after.get('bodyText'),sourceText)
+  assert.equal((await quota.get()).get('reserved'),10)
+  assert.equal((await db.doc('website_newsletter/'+cohort[10]).get()).exists,false)
+})

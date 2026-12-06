@@ -13,5 +13,7 @@ export function newsletterConsentBasis(row) {
       row.evidence?.version && ['footer', 'popup'].includes(row.evidence.source)) return 'documented-form'
   if (row?.status === 'documented' && row.legacyConsent?.receiptRef &&
       row.legacyConsent.reviewedBy && row.legacyConsent.reviewedAt) return 'documented-form'
+  if (row?.status === 'documented' && row.requestedAt && row.ownerConsent?.source === 'owner-confirmed-website-newsletter-list' &&
+      row.ownerConsent.attestedAt && row.ownerConsent.reviewedBy) return 'documented-form'
   return null
 }

@@ -13,7 +13,7 @@ const digest = data => createHash('sha256').update(JSON.stringify(data)).digest(
 const error = (status, message) => Object.assign(Error(message), { status })
 const final = state => state === 'captured' || state === 'suppressed'
 
-function validDraft(draft) {
+export function validDraft(draft) {
   return draft?.status === 'draft' && draft.segment?.source === 'newsletter' &&
     Object.keys(draft.segment).length === 1 && !Object.keys(draft.sent || {}).length &&
     !Object.keys(draft.failed || {}).length && !draft.scheduled_at && !draft.scheduledAt && !draft.sent_at && !draft.sentAt &&
@@ -22,18 +22,18 @@ function validDraft(draft) {
     /<\/body>/i.test(draft.bodyHtml)
 }
 
-function mockMessage(config, message, email) {
+export function newsletterMessage(config, message, email, replyTo) {
   const unsubscribe = newsletterLink(config, 'unsubscribe', email, '')
   const label = copy.en.unsubscribe
   const footer = `<p style="font:13px/1.6 Arial,Helvetica,sans-serif">${escapeHtml(ADDRESS)}<br>${newsletterFooterLink(label, unsubscribe)}</p>`
   const html = message.html.replace(newsletterFooterLink(label), '').replace(/<\/body>/i, () => footer + '</body>')
-  return JSON.stringify({
-    from: 'Crystocraft <news@crystocraft.com>', to: [email], reply_to: REPLY_TO,
+  return {
+    from: 'Crystocraft <news@crystocraft.com>', to: [email], reply_to: replyTo,
     subject: message.subject, html,
     ...(message.text ? { text: [message.text, ADDRESS, label + ': ' + unsubscribe].join('\n\n') } : {}),
     headers: { 'List-Unsubscribe': '<' + unsubscribe + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
     tags: [{ name: 'stream', value: 'website_newsletter' }],
-  })
+  }
 }
 
 export function manualNewsletter({ db, config, send, reviewerFor, history, isSuppressed, now, validEmail }) {
@@ -151,7 +151,7 @@ export function manualNewsletter({ db, config, send, reviewerFor, history, isSup
         })
         if (!allowed) return 'suppressed'
         const key = 'newsletter-intro-' + digest([id, email])
-        const result = await send(mockMessage(config, plan.message, email), key)
+        const result = await send(JSON.stringify(newsletterMessage(config, plan.message, email, REPLY_TO)), key)
         return result.status === 'sent' ? 'captured' : 'retry'
       } catch {
         return 'retry'

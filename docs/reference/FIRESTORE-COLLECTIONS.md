@@ -106,8 +106,8 @@ Mixed since V8.12 — supply-side is *staff*, the sales/finance docs stay *admin
   - `.../email_threads/{threadId}` — email ingestion extended to leads (V8.9), matched via `email-sync/common.py`.
   - `.../enquiries/{enquiryId}` — same Interaction Log module/shape as customers.
 - `website_newsletter/{normalized-email}` — server-owned signup evidence, mailbox confirmation, suppression and idempotent delivery claims. OC Marketing reads a projection through the authenticated newsletter review endpoint. No direct client access.
-- `newsletter_manual_dispatches/{draftId}` — Server-only staging mock group, draft and selection hashes, lease and recipient outcomes.
-- `newsletter_send_quota/{YYYY-MM-DD}` — Server-only reservations per UTC day for OC newsletter welcomes and staging mock introductions. The ledger covers this newsletter workflow.
+- `newsletter_manual_dispatches/{draftId}` — Server-only mock dispatches and the authorized first-ten website introduction. The live dispatch is bound to one saved draft, one expiring grant and one durable provider attempt.
+- `newsletter_send_quota/{YYYY-MM-DD}` — Server-only reservations per UTC day for OC newsletter welcomes and manual introductions. The ledger covers this newsletter workflow.
 - `marketing_campaigns/{id}` — batched Resend sends to a contact segment. Auth: admin only; unsubscribes write directly onto `marketing_contacts` server-side. Owned by `src/domain/campaigns.js`.
 - `campaign_templates/{id}` — reusable Unlayer editor templates. Auth: admin only. Owned by `src/domain/campaigns.js`.
 - `outreach_drafts/{id}` — Daily Drafts' AI-generated outreach pending review. Auth: admin only. Owned by `src/domain/outreachDrafts.js`.

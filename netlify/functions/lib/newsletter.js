@@ -6,6 +6,7 @@ import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
 import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterLink, newsletterToken } from './newsletterLinks.js'
 import { manualNewsletter } from './manualNewsletter.js'
+import { firstNewsletterBatch } from './newsletterFirstBatch.js'
 import { sendPortalMail } from './portalMail.js'
 
 const DAY = 86400000
@@ -65,8 +66,9 @@ function message(kind, row, config) {
     tags: [{ name: 'stream', value: 'website_newsletter' }] })
 }
 
-export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend }) {
+export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend, batchFetch }) {
   const refFor = email => db.collection(collection).doc(email)
+  const firstBatch = firstNewsletterBatch({ db, config, reviewerFor, history, isSuppressed, now, validEmail, apiFetch: batchFetch })
   const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now, validEmail })
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
@@ -206,6 +208,9 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         if (req.method !== 'POST') throw problem(405, 'POST required.')
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/newsletter-introduction-once' && ['GET', 'POST'].includes(req.method)) {
+        return json(await firstBatch(req, url))
       }
       if (url.pathname === '/api/newsletter-introduction' && ['GET', 'POST'].includes(req.method)) {
         return json(await introduction(req, url))
