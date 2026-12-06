@@ -47,18 +47,28 @@ function outcome(job) {
   }
 }
 
+function usageHeadroom(periods) {
+  if (periods.some(period => !period || !Number.isSafeInteger(period.used) || period.used < 0 ||
+      !(period.limit === null || Number.isSafeInteger(period.limit) && period.limit >= 0))) return null
+  return Math.max(0, Math.min(...periods.map(period => period.limit === null ? Infinity : period.limit - period.used)))
+}
+
 async function providerHeadroom(apiFetch, key) {
-  const result = await apiFetch('https://api.resend.com/usage', {
-    headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(5000),
-  })
-  if (!result.ok) throw fail(503, 'Resend account headroom could not be checked.')
-  const { emails } = await result.json()
-  const times = [emails?.daily, emails?.monthly]
-  if (times.some(period => !period || !Number.isSafeInteger(period.used) ||
-      !(period.limit === null || Number.isSafeInteger(period.limit)))) {
-    throw fail(503, 'Resend returned an invalid usage report.')
-  }
-  return Math.min(...times.map(period => period.limit === null ? Infinity : period.limit - period.used))
+  try {
+    const result = await apiFetch('https://api.resend.com/usage', {
+      headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(5000),
+    })
+    if (!result.ok) return null
+    const { emails } = await result.json()
+    return usageHeadroom([emails?.daily, emails?.monthly])
+  } catch { return null }
+}
+
+function dashboardHeadroom(reading, now) {
+  if (!Number.isSafeInteger(reading?.observedAt) || reading.observedAt > now ||
+      now - reading.observedAt > 5 * 60000 || newsletterQuotaDay(reading.observedAt) !== newsletterQuotaDay(now) ||
+      !Number.isSafeInteger(reading.daily?.limit) || !Number.isSafeInteger(reading.monthly?.limit)) return null
+  return usageHeadroom([reading.daily, reading.monthly])
 }
 
 export function firstNewsletterBatch({
@@ -79,7 +89,9 @@ export function firstNewsletterBatch({
       throw fail(503, 'One-time delivery is off.')
     }
     if (req.method === 'GET') {
-      return { state: 'ready', providerAvailable: Math.min(maximum, await providerHeadroom(apiFetch, config.apiKey)) }
+      const available = await providerHeadroom(apiFetch, config.apiKey)
+      return available === null ? { state: 'dashboard-usage-required' } :
+        { state: 'ready', providerAvailable: Math.min(maximum, available) }
     }
     const request = await req.json().catch(() => null)
     if (typeof request?.key !== 'string' || request.key.length > 128 || digest(request.key) !== grant.secretHash) {
@@ -90,7 +102,9 @@ export function firstNewsletterBatch({
     // address is skipped. Another address cannot take its place.
     const contacts = await db.collection('marketing_contacts').where('audiences', 'array-contains', 'website').limit(100).get()
     const listed = new Map(contacts.docs.map(s => [digest(s.id), s.ref]))
-    const available = await providerHeadroom(apiFetch, config.apiKey)
+    const providerAvailable = await providerHeadroom(apiFetch, config.apiKey)
+    const available = providerAvailable ?? dashboardHeadroom(request.dashboardUsage, now())
+    if (available === null) throw fail(503, 'A current Resend dashboard usage reading is required.')
     const claim = await db.runTransaction(async tx => {
       const [storedDraft, prior] = await tx.getAll(issue, dispatch)
       if (prior.exists) {
@@ -125,7 +139,11 @@ export function firstNewsletterBatch({
       const recipients = chosen.map(row => row.email)
       const job = { kind: 'website-first-ten', state: 'claimed', recipients, skipped: maximum - recipients.length,
         accepted: {}, requestedBy: reviewer, requestedAt: FieldValue.serverTimestamp(), quotaDay: day,
-        messageHash: grant.messageHash }
+        messageHash: grant.messageHash, ...(providerAvailable === null ? { dashboardUsage: {
+          observedAt: request.dashboardUsage.observedAt,
+          daily: { used: request.dashboardUsage.daily.used, limit: request.dashboardUsage.daily.limit },
+          monthly: { used: request.dashboardUsage.monthly.used, limit: request.dashboardUsage.monthly.limit },
+        } } : {}) }
       tx.create(dispatch, job)
       tx.set(quota, { reserved: reserved + chosen.length })
       for (const row of chosen) tx.create(row.subscription, {

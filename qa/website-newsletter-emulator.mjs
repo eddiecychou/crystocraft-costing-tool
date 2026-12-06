@@ -728,11 +728,14 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   const settings = { ...config, base:'https://portal.crystocraft.com', firstBatchGrant:JSON.stringify(grant) }
   const captured = []
   let headroom = 3
+  let providerUsageAvailable = true
   const oneTime = newsletterHandler({db,config:settings, now:()=>now, authorized:async()=>false,
     reviewerFor:async r=>r.headers.get('Authorization') === 'Bearer batch-admin' ? 'batch-admin' : null,
     send:async()=>assert.fail('Automatic delivery attempted'),
     batchFetch:async (url, init) => {
-      if (url === 'https://api.resend.com/usage') return Response.json({ emails:{daily:{used:30-headroom,limit:30},monthly:{used:10,limit:100}} })
+      if (url === 'https://api.resend.com/usage') return providerUsageAvailable ?
+        Response.json({ emails:{daily:{used:30-headroom,limit:30},monthly:{used:10,limit:100}} }) :
+        Response.json({ message:'Sending-only API key' }, { status:403 })
       if (url.startsWith(settings.base + '/api/newsletter-unsubscribe?')) {
         // Suppress a selected address after authorization while checking the native links.
         await db.doc('contacts/' + cohort[1]).set({status:'unsubscribed'})
@@ -746,10 +749,10 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
       return Response.json({data:messages.map((_,i)=>({id:'provider-fixture-'+i}))})
     },
   })
-  const invoke = ({id=issueId, key='approved-fixture', role='batch-admin', method='POST'} = {}) => oneTime(new Request(
+  const invoke = ({id=issueId, key='approved-fixture', role='batch-admin', method='POST', dashboardUsage} = {}) => oneTime(new Request(
     settings.base + '/api/newsletter-introduction-once?id=' + id,{
       method, headers:{Authorization:'Bearer ' + role,'Content-Type':'application/json'},
-      ...(method==='POST' ? {body:JSON.stringify({key})} : {}),
+      ...(method==='POST' ? {body:JSON.stringify({key,dashboardUsage})} : {}),
     }))
   assert.equal((await invoke({role:'staff'})).status,403)
   assert.equal((await invoke({id:'other'})).status,404)
@@ -764,7 +767,14 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   assert.equal(captured.length,0)
   await quota.set({reserved:1})
   await db.doc('contacts/' + cohort[0]).set({status:'unsubscribed'})
-  const first = await invoke()
+  providerUsageAvailable = false
+  const dashboardUsage = { observedAt:now-1000, daily:{used:21,limit:100}, monthly:{used:25,limit:3000} }
+  assert.deepEqual(await (await invoke({method:'GET'})).json(),{state:'dashboard-usage-required'})
+  assert.equal((await invoke()).status,503)
+  assert.equal((await invoke({dashboardUsage:{...dashboardUsage,observedAt:now-301000}})).status,503)
+  assert.equal((await invoke({dashboardUsage:{...dashboardUsage,daily:{used:99,limit:100}}})).status,409)
+  assert.equal(captured.length,0)
+  const first = await invoke({dashboardUsage})
   assert.equal(first.status,200)
   assert.deepEqual(await first.json(),{state:'complete',accepted:8,skipped:2,attempted:9})
   assert.equal((await invoke()).status,200)
@@ -783,6 +793,7 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   assert.equal(after.get('status'),'completed')
   assert.equal(Object.keys(after.get('sent')).length,8)
   assert.equal(after.get('bodyText'),sourceText)
+  assert.deepEqual((await db.doc('newsletter_manual_dispatches/'+issueId).get()).get('dashboardUsage'),dashboardUsage)
   assert.equal((await quota.get()).get('reserved'),10)
   assert.equal((await db.doc('website_newsletter/'+cohort[10]).get()).exists,false)
 })
