@@ -1,8 +1,10 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { copy, language, renderNewsletterEmail, shop, trade, version } from '../../../newsletter/content.js'
 import { reviewLegacyConsent } from './legacyConsent.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
+import { newsletterLink, newsletterToken } from './newsletterLinks.js'
+import { manualNewsletter } from './manualNewsletter.js'
 import { sendPortalMail } from './portalMail.js'
 
 const DAY = 86400000
@@ -51,18 +53,10 @@ async function history(db, tx, email) {
   return legacy.exists ? 'review' : ''
 }
 
-function token(secret, action, email, nonce) {
-  return createHmac('sha256', secret).update(JSON.stringify([action, email, nonce])).digest('hex')
-}
-function link(config, action, email, nonce) {
-  const url = new URL('/api/newsletter-' + action, config.base)
-  url.search = new URLSearchParams({ email, t: token(config.secret, action, email, nonce) }).toString()
-  return url.href
-}
 function message(kind, row, config) {
-  const unsubscribe = link(config, 'unsubscribe', row.email, '')
+  const unsubscribe = newsletterLink(config, 'unsubscribe', row.email, '')
   const links = kind === 'confirmation'
-    ? { confirm: link(config, 'confirm', row.email, row.nonce), unsubscribe }
+    ? { confirm: newsletterLink(config, 'confirm', row.email, row.nonce), unsubscribe }
     : { shop, trade, unsubscribe }
   return JSON.stringify({ from: 'Crystocraft <news@crystocraft.com>', to: [row.email],
     ...renderNewsletterEmail(kind, row.evidence.locale, links),
@@ -70,8 +64,9 @@ function message(kind, row, config) {
     tags: [{ name: 'stream', value: 'website_newsletter' }] })
 }
 
-export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail }) {
+export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend }) {
   const refFor = email => db.collection(collection).doc(email)
+  const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now })
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
   async function deliver(kind, email, nonce) {
@@ -121,6 +116,10 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
       const status = previous === 'suppressed' ? previous : row?.status || previous || 'pending'
       const patch = { updatedAt: stamp(), sources: FieldValue.arrayUnion(first.source), lastRequest: first, lastRequestAt: stamp() }
       if (!row?.evidence) Object.assign(patch, { email, evidence: first, requestedAt: stamp() })
+      if (!row && !previous && config.formOptIn) {
+        tx.create(ref, { ...patch, status: 'documented', formConsentAt: stamp() })
+        return
+      }
       if (status === 'pending' && previous !== 'review') {
         if (!row?.nonce || row.expires.toMillis() <= now()) {
           const fresh = randomUUID()
@@ -143,7 +142,7 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
     const { lang, nonce, welcome } = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data()
       if (!row || (kind === 'confirm' && (!row.nonce || row.expires.toMillis() <= now()))) throw bad()
-      const expected = token(config.secret, kind, email, kind === 'confirm' ? row.nonce : '')
+      const expected = newsletterToken(config.secret, kind, email, kind === 'confirm' ? row.nonce : '')
       if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw bad()
       const result = { lang: language(row.evidence?.locale), nonce: row.nonce }
       if (req.method === 'GET') return result // Link scanners cannot confirm a mailbox.
@@ -179,6 +178,9 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         if (req.method !== 'POST') throw problem(405, 'POST required.')
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/newsletter-introduction' && ['GET', 'POST'].includes(req.method)) {
+        return json(await introduction(req, url))
       }
       if (url.pathname === '/api/newsletter-review' && req.method === 'POST') {
         const reviewer = await reviewerFor(req)

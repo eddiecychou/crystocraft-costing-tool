@@ -1,6 +1,8 @@
 import { NewsletterDrafts } from '../components/WebsiteNewsletter'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRole } from '../access'
+import NewsletterMockBatch from '../components/NewsletterMockBatch'
 import { useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
@@ -49,7 +51,7 @@ function segmentFromValue(v, presetIds) {
 
 function segmentLabel(segment) {
   if (!segment) return '—'
-  if (segment.source === 'newsletter') return 'Verified website newsletter subscribers'
+  if (segment.source === 'newsletter') return 'Website newsletter subscribers'
   // Retail Customer Campaigns (2026-08-22) — a separate audience source,
   // never mixed with the marketing_contacts segments below. v1 has no
   // sub-segmentation within it (see eligibleRetailCustomers's own comment).
@@ -70,6 +72,7 @@ function segmentLabel(segment) {
 // scripts/seed-portal-invite-template.mjs — rather than living here.
 
 export default function Campaigns({ presetContactIds, onConsumedPreset }) {
+  const showMock = useRole() === 'admin' && import.meta.env.VITE_FIREBASE_PROJECT_ID === 'crystocraft-newsletter-stage'
   const { contacts, loading: contactsLoading } = useMarketingContacts()
   // Retail Customer Campaigns (2026-08-22) — loaded once, same pattern
   // DailyDrafts.jsx already uses for the full customers list. Needed
@@ -419,6 +422,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               {c.segment?.source === 'newsletter' && <details id={'draft-' + c.id} className="min-w-0 flex-1">
                 <summary className="cursor-pointer text-sm">Preview saved draft</summary>
                 <iframe title="Saved monthly draft" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
+                {showMock && c.status === 'draft' && <NewsletterMockBatch id={c.id} />}
               </details>}
               {c.status !== 'completed' && c.status !== 'draft' && c.segment?.source !== 'newsletter' && (
                 <button onClick={() => handleSendBatch(c)} disabled={isSending || remaining === 0} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">

@@ -10,6 +10,7 @@ export default async function handler(req) {
     const db = getFirestore(), env = process.env
     const mock = stagingNewsletterMail(db, env)
     const config = { base: env.NEWSLETTER_PUBLIC_URL, secret: env.NEWSLETTER_LINK_SECRET, apiKey: mock ? 'mock-only' : env.RESEND_API_KEY, acceptsEmail: mock ? syntheticAddress : undefined,
+      formOptIn: env.NEWSLETTER_FORM_OPT_IN_ENABLED === 'true',
       confirmation: env.NEWSLETTER_CONFIRMATION_ENABLED === 'true', welcome: env.NEWSLETTER_WELCOME_ENABLED === 'true',
       origins: (env.SUBSCRIBE_ALLOWED_ORIGINS || 'https://www.crystocraft.com,https://crystocraft.com').split(',').map(s => s.trim()) }
     const principal = async request => {
@@ -21,6 +22,7 @@ export default async function handler(req) {
       return { uid: identity.uid, profile }
     }
     return newsletterHandler({ db, config, send: mock || undefined,
+      manualSend: env.NEWSLETTER_MANUAL_MOCK_ENABLED === 'true' ? mock : undefined,
       authorized: async request => {
         const { profile } = await principal(request) || {}
         return profile?.role === 'admin' || (profile?.role === 'staff' && Array.isArray(profile.modules) && profile.modules.includes('marketing'))
@@ -34,4 +36,4 @@ export default async function handler(req) {
     return Response.json({ error: 'Newsletter service unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
 }
-export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review'] }
+export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review','/api/newsletter-introduction'] }

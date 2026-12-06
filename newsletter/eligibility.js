@@ -9,6 +9,8 @@ export function legacyCampaignEligible(contact) {
 // Newsletter consent is recorded independently of the legacy outreach list.
 export function newsletterConsentBasis(row) {
   if (row?.status === 'verified' && row.verifiedAt) return 'email-confirmed'
+  if (row?.status === 'documented' && row.formConsentAt &&
+      row.evidence?.version && ['footer', 'popup'].includes(row.evidence.source)) return 'documented-form'
   if (row?.status === 'documented' && row.legacyConsent?.receiptRef &&
       row.legacyConsent.reviewedBy && row.legacyConsent.reviewedAt) return 'documented-form'
   return null

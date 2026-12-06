@@ -368,3 +368,107 @@ test('administrator can record matched original form consent without changing ma
     assert.equal((await state()).legacyConsent.locale,'fr')
   } finally { auth.verifyIdToken=verify }
 })
+
+test('current-version forms record new consent once and the mock introduction freezes the newest ten', async () => {
+  const introductions = new Map()
+  const originSignup = (identity, source='footer') => manual(req(source,{email:identity}))
+  const admin = 'Bearer intro-admin', draftId='intro-test'
+  const makeAddress = n => 'qa-footer-intro-'+n+'@example.invalid'
+  const route = base+'/api/newsletter-introduction?id='+draftId
+  const call = (ticket, authorization=admin) => manual(new Request(route,{
+    method: ticket ? 'POST' : 'GET', headers:{Authorization:authorization,'Content-Type':'application/json'},
+    body:ticket ? JSON.stringify({ticket}) : undefined,
+  }))
+  config.formOptIn=false
+  config.acceptsEmail=e=>/^qa-(footer|popup)-[a-z0-9-]+@example\.invalid$/.test(e)
+  let failure=true
+  let pause, resume
+  const started = new Promise(resolve=>{pause=resolve})
+  const waiting = new Promise(resolve=>{resume=resolve})
+  const manual = newsletterHandler({db,config,authorized:async()=>false,
+    reviewerFor:async r=>r.headers.get('Authorization') === admin ? 'intro-admin' : null,
+    send:async()=>{assert.fail('Automatic email was attempted')},
+    manualSend:async(bytes,key)=>{
+      const payload=JSON.parse(bytes)
+      assert.equal(payload.to.length,1)
+      assert(config.acceptsEmail(payload.to[0]))
+      if (payload.to[0] === makeAddress(12) && failure) {
+        failure=false; pause(); await waiting
+        return {status:'unknown'}
+      }
+      if (introductions.has(key)) assert.deepEqual(introductions.get(key),payload)
+      introductions.set(key,payload)
+      return {status:'sent'}
+    },
+  })
+  const row = identity => db.doc('website_newsletter/'+identity)
+  const draft=db.doc('marketing_campaigns/'+draftId)
+  const html='<html><body><p>Introduction fixture</p></body></html>'
+  try {
+    await originSignup(makeAddress('old'))
+    config.formOptIn=true
+    await originSignup(makeAddress('old'))
+    assert.equal((await row(makeAddress('old')).get()).get('status'),'pending')
+    const historical=makeAddress('review')
+    await db.doc('marketing_contacts/'+historical).set({email:historical,status:'subscribed',emailable:true})
+    await originSignup(historical)
+    assert.equal((await row(historical).get()).get('status'),'review')
+    const declined=makeAddress('declined')
+    assert.equal((await manual(req('footer',{email:declined,version:'old'}))).status,400)
+    assert.equal((await row(declined).get()).exists,false)
+
+    for (let n=1;n<=12;n++) assert.equal((await originSignup(makeAddress(n),n%2?'footer':'popup')).status,200)
+    const first=(await row(makeAddress(12)).get()).data()
+    assert.equal(first.status,'documented')
+    assert.equal(first.evidence.source,'popup')
+    assert.equal(first.evidence.version,version)
+    assert.ok(first.formConsentAt.toMillis())
+    assert.equal(first.verifiedAt,undefined); assert.equal(first.nonce,undefined)
+    await Promise.all([originSignup(' '+makeAddress(12).toUpperCase()+' '),originSignup(makeAddress(12))])
+    assert.equal((await row(makeAddress(12)).get()).get('requestedAt').toMillis(),first.requestedAt.toMillis())
+    assert.equal((await row(makeAddress(12)).get()).get('requestedAt').toMillis(),first.formConsentAt.toMillis())
+
+    await db.doc('contacts/'+makeAddress(11)).set({status:'unsubscribed'})
+    await db.doc('customers/intro-bounce').set({email_bounced:true,contacts:[{email:makeAddress(10).toUpperCase()}]})
+    await db.doc('customers/intro-complaint').set({email_complained:true,contact_emails:[makeAddress(9)]})
+    await draft.set({status:'draft',subject:'Introduction fixture',bodyHtml:html,segment:{source:'newsletter'}})
+    assert.equal((await call(null,'Bearer marketing-staff')).status,403)
+    assert.equal((await call(null,'')).status,403)
+    assert.equal(introductions.size,0)
+    const oldPlan=await (await call()).json()
+    assert.equal(oldPlan.count,9)
+    await originSignup(makeAddress(13))
+    await originSignup(makeAddress(14))
+    assert.equal((await call(oldPlan.ticket)).status,409)
+    assert.equal(introductions.size,0)
+    const plan=await (await call()).json()
+    assert.equal(plan.count,10)
+    const attempt=call(plan.ticket)
+    await started
+    try {
+      assert.equal((await (await call(plan.ticket)).json()).busy,true)
+      await originSignup(makeAddress(15))
+    } finally { resume() }
+    const partial=await (await attempt).json()
+    assert.deepEqual(partial,{count:10,captured:9,suppressed:0,pending:1})
+    const complete=await (await call(plan.ticket)).json()
+    assert.deepEqual(complete,{count:10,captured:10,suppressed:0,pending:0})
+    assert.deepEqual(await (await call(plan.ticket)).json(),complete)
+    const received=[...introductions.values()].map(payload=>payload.to[0])
+    assert.deepEqual(new Set(received),new Set([14,13,12,8,7,6,5,4,3,2].map(makeAddress)))
+    assert.equal(introductions.size,10)
+    const delivered=[...introductions.values()][0]
+    assert.match(delivered.html,/Seabright Plaza/)
+    assert.equal(delivered.reply_to,'newsletter-replies@example.invalid')
+    assert.equal(delivered.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click')
+    const unsubscribe=delivered.headers['List-Unsubscribe'].slice(1,-1)
+    const open = method => manual(new Request(unsubscribe,{method}))
+    assert.equal((await open('GET')).status,200)
+    assert.equal((await row(delivered.to[0]).get()).get('status'),'documented')
+    assert.equal((await open('POST')).status,200)
+    await originSignup(delivered.to[0])
+    assert.equal((await row(delivered.to[0]).get()).get('status'),'unsubscribed')
+    assert.equal((await draft.get()).get('status'),'draft')
+    assert.equal(introductions.size,10)
+  } finally { delete config.formOptIn; delete config.acceptsEmail }
+})
