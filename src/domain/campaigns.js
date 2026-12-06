@@ -1,6 +1,7 @@
+import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import {
-  collection, doc, addDoc, updateDoc, deleteDoc, getDocs, orderBy, query, serverTimestamp,
+  collection, doc, addDoc, updateDoc, FieldPath, deleteDoc, getDocs, orderBy, query, serverTimestamp,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 
@@ -27,9 +28,9 @@ export async function listCampaigns() {
 // design blob's own size.
 const stripUndefined = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)))
 
-export async function createCampaign({ name, subject, bodyHtml, design, segment }) {
+export async function createCampaign({ name, subject, bodyHtml, bodyText, design, segment }) {
   const ref = await addDoc(COL(), {
-    name, subject, bodyHtml, design: stripUndefined(design), segment,
+    name, subject, bodyHtml, ...(bodyText ? { bodyText } : {}), design: stripUndefined(design), segment,
     status: segment?.source === 'newsletter' ? 'draft' : 'active',
     sent: {}, failed: {},
     created_at: serverTimestamp(),
@@ -42,13 +43,13 @@ export async function createCampaign({ name, subject, bodyHtml, design, segment 
 // a single doc (no 500-write-batch limit — that's for writes across docs), so
 // up to a full batch's worth of sent/failed entries land in one call.
 export async function recordBatchResults(campaignId, results) {
-  const patch = { updated_at: serverTimestamp() }
+  const fields = ['updated_at', serverTimestamp()]
   const nowIso = new Date().toISOString()
-  for (const r of results) {
-    if (r.ok) patch[`sent.${r.id}`] = nowIso
-    else patch[`failed.${r.id}`] = String(r.error || 'failed').slice(0, 300)
+  for (const result of results) {
+    fields.push(new FieldPath(result.ok ? 'sent' : 'failed', result.id),
+      result.ok ? nowIso : String(result.error || 'failed').slice(0, 300))
   }
-  await updateDoc(doc(db, 'marketing_campaigns', campaignId), patch)
+  await updateDoc(doc(db, 'marketing_campaigns', campaignId), ...fields)
 }
 
 export async function setCampaignStatus(campaignId, status) {
@@ -76,12 +77,12 @@ export function matchesSegment(contact, segment) {
 // address, not a transient one; re-adding retry is a small follow-up if it
 // turns out otherwise.)
 export function eligibleContacts(campaign, allContacts, batchSize = 80) {
-  const sent = campaign.sent || {}
-  const failed = campaign.failed || {}
+  const sent = campaignOutcomes(campaign.sent)
+  const failed = campaignOutcomes(campaign.failed)
   const pool = allContacts.filter(c =>
     legacyCampaignEligible(c) &&
     matchesSegment(c, campaign.segment) &&
-    !sent[c.id] && !failed[c.id]
+    !sent.has(c.id) && !failed.has(c.id)
   )
   return { batch: pool.slice(0, batchSize), remaining: pool.length }
 }
@@ -105,13 +106,13 @@ export function eligibleContacts(campaign, allContacts, batchSize = 80) {
 // discriminator, see send-campaign.js), and email_bounced/email_complained
 // already existed for the bounce-tracking banner on CustomerDetail.jsx.
 export function eligibleRetailCustomers(campaign, allCustomers, batchSize = 80) {
-  const sent = campaign.sent || {}
-  const failed = campaign.failed || {}
+  const sent = campaignOutcomes(campaign.sent)
+  const failed = campaignOutcomes(campaign.failed)
   const pool = allCustomers.filter(c =>
     c.customer_type === 'retail' &&
     !c.unsubscribed && !c.email_bounced && !c.email_complained &&
     (c.contact_emails || [])[0] &&
-    !sent[c.id] && !failed[c.id]
+    !sent.has(c.id) && !failed.has(c.id)
   )
   return { batch: pool.slice(0, batchSize), remaining: pool.length }
 }

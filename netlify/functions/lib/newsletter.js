@@ -3,6 +3,7 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { copy, language, renderNewsletterEmail, shop, trade, version } from '../../../newsletter/content.js'
 import { reviewLegacyConsent } from './legacyConsent.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
+import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterLink, newsletterToken } from './newsletterLinks.js'
 import { manualNewsletter } from './manualNewsletter.js'
 import { sendPortalMail } from './portalMail.js'
@@ -66,7 +67,7 @@ function message(kind, row, config) {
 
 export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend }) {
   const refFor = email => db.collection(collection).doc(email)
-  const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now })
+  const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now, validEmail })
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
   async function deliver(kind, email, nonce) {
@@ -77,21 +78,35 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
     const ref = refFor(email)
     const job = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data()
-      const expected = kind === 'welcome' ? 'verified' : 'pending'
-      if (row?.status !== expected || row.nonce !== nonce || row[kind]?.state === 'sent') return
+      const isWelcome = kind === 'welcome'
+      const directWelcome = isWelcome && row?.status === 'documented'
+      const eligible = directWelcome
+        ? row.welcomeEligible === true && row.welcomeNonce === nonce && newsletterConsentBasis(row) === 'documented-form'
+        : row?.status === (isWelcome ? 'verified' : 'pending') && row.nonce === nonce
+      if (!eligible || row[kind]?.state === 'sent' || row[kind]?.state === 'daily-limit') return
       const prior = await history(db, tx, email)
-      if (prior === 'suppressed' || (prior === 'review' && expected === 'pending')) {
+      if (prior === 'suppressed' || (prior === 'review' && !isWelcome)) {
         tx.update(ref, { status: prior, updatedAt: stamp() })
         return
       }
-      const existing = row[kind]
-      if (existing && existing.nonce === nonce) {
-        if (existing.state !== 'sending' || now() - existing.started >= 23 * 3600000) return
-        return existing
-      }
-      const claim = { state: 'sending', nonce, started: now(), payload: message(kind, row, config),
+      const existing = row[kind]?.nonce === nonce ? row[kind] : null
+      const arrival = now()
+      if (existing && (directWelcome || existing.state !== 'sending' || arrival - existing.started >= 23 * 3600000)) return
+      const day = newsletterQuotaDay(arrival)
+      const claim = existing || { state: 'sending', nonce, started: arrival, payload: message(kind, row, config),
         key: 'newsletter-' + kind + '-' + createHash('sha256').update(email + '/' + nonce).digest('hex') }
-      tx.update(ref, { [kind]: claim })
+      if (isWelcome && claim.quotaDay !== day) {
+        const quota = db.doc('newsletter_send_quota/' + day)
+        const reserved = (await tx.get(quota)).get('reserved') || 0
+        if (reserved >= NEWSLETTER_DAILY_LIMIT) {
+          if (!existing) tx.update(ref, { welcome: { state: 'daily-limit', nonce } })
+          return
+        }
+        tx.set(quota, { reserved: reserved + 1 })
+        tx.update(ref, { [kind]: { ...claim, quotaDay: day } })
+        return { ...claim, quotaDay: day }
+      }
+      if (!existing) tx.update(ref, { [kind]: claim })
       return claim
     })
     if (!job) return
@@ -110,14 +125,17 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
     const data = await req.json().catch(() => { throw bad() })
     if (!data || data.hp || !validEmail(emailOf(data.email)) || (config.acceptsEmail && !config.acceptsEmail(emailOf(data.email)))) throw bad()
     const first = evidence(data, origin), email = emailOf(data.email), ref = refFor(email)
-    const nonce = await db.runTransaction(async tx => {
+    const delivery = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data()
       const previous = await history(db, tx, email)
       const status = previous === 'suppressed' ? previous : row?.status || previous || 'pending'
       const patch = { updatedAt: stamp(), sources: FieldValue.arrayUnion(first.source), lastRequest: first, lastRequestAt: stamp() }
       if (!row?.evidence) Object.assign(patch, { email, evidence: first, requestedAt: stamp() })
       if (!row && !previous && config.formOptIn) {
-        tx.create(ref, { ...patch, status: 'documented', formConsentAt: stamp() })
+        const welcomeNonce = config.welcome ? randomUUID() : null
+        tx.create(ref, { ...patch, status: 'documented', formConsentAt: stamp(),
+          ...(welcomeNonce ? { welcomeEligible: true, welcomeNonce, welcome: { state: 'queued' } } : {}) })
+        if (welcomeNonce) return { kind: 'welcome', nonce: welcomeNonce }
         return
       }
       if (status === 'pending' && previous !== 'review') {
@@ -125,14 +143,23 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
           const fresh = randomUUID()
           Object.assign(patch, { status, nonce: fresh, expires: Timestamp.fromMillis(now() + DAY), evidence: first, requestedAt: stamp(), confirmation: FieldValue.delete() })
           tx.set(ref, patch, { merge: true })
-          return fresh
+          return { kind: 'confirmation', nonce: fresh }
         }
         tx.update(ref, patch)
-        return row.nonce
+        return { kind: 'confirmation', nonce: row.nonce }
       }
       tx.set(ref, { ...patch, status: status === 'pending' ? 'review' : status }, { merge: true })
+      if (status === 'documented' && row?.welcome?.state === 'queued' &&
+          now() - row.requestedAt?.toMillis() < DAY) {
+        return { kind: 'welcome', nonce: row.welcomeNonce }
+      }
     })
-    if (nonce) await deliver('confirmation', email, nonce)
+    if (delivery?.kind === 'confirmation') await deliver('confirmation', email, delivery.nonce)
+    if (delivery?.kind === 'welcome') {
+      // The signup is recorded even if the optional welcome fails or is deferred.
+      try { await deliver('welcome', email, delivery.nonce) }
+      catch { console.warn('Automatic newsletter welcome could not be completed.') }
+    }
   }
 
   async function action(req, url, kind) {

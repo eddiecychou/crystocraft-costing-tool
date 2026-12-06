@@ -28,6 +28,7 @@
 //     (default https://portal.crystocraft.com — matches PORTAL_URL elsewhere)
 import { jwtVerify, createRemoteJWKSet } from 'https://esm.sh/jose@5.9.6'
 import { campaignEligible, sendableCampaign } from './lib/campaignEligibility.js'
+import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { getAccessToken } from './lib/firestoreService.js'
 import { buildResendTags } from './lib/resendTags.js'
 
@@ -137,6 +138,8 @@ export default async function handler(req) {
   } catch { return json({ error: 'Cannot verify recipient eligibility' }, 503) }
   if (!campaign) return json({ error: 'This campaign is unavailable for sending.' }, 409)
   const { subject, bodyHtml } = campaign
+  const sent = campaignOutcomes(campaign.sent)
+  const failed = campaignOutcomes(campaign.failed)
 
   const results = await Promise.all(contacts.map(async (c) => {
     const id = String(c.id || '').trim()
@@ -154,6 +157,7 @@ export default async function handler(req) {
     const isCustomer = c.recipientKind === 'customer'
     if (isCustomer !== (campaign.segment.source === 'customers')) return { id, ok: false, error: 'Incorrect recipient source' }
     if (!id || !email) return { id, ok: false, error: 'Missing id/email' }
+    if (sent.has(id) || failed.has(id)) return { id, ok: false, error: 'This campaign already has an outcome for the recipient' }
     try {
       if (!await campaignEligible({ project: PROJECT_ID, token: serviceToken, id, email, isCustomer })) {
         return { id, ok: false, error: 'Recipient is ineligible or requires consent review' }

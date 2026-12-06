@@ -472,3 +472,154 @@ test('current-version forms record new consent once and the mock introduction fr
     assert.equal(introductions.size,10)
   } finally { delete config.formOptIn; delete config.acceptsEmail }
 })
+
+test('selected newsletter batch verifies consent, caps twenty choices, and freezes the exact audience', async () => {
+  const addresses = Array.from({length:21}, (_, index) => 'qa-footer-pick-' + String(index).padStart(2,'0') + '@example.invalid')
+  const unknown = addresses[19], suppressed = addresses[18]
+  const sent = new Map()
+  config.formOptIn = true
+  config.acceptsEmail = address => /^qa-footer-pick-\d\d@example\.invalid$/.test(address)
+  const role = 'Bearer pick-admin'
+  const route = base + '/api/newsletter-introduction?id='
+  const manual = newsletterHandler({ db, config, authorized: async () => false, now: () => now,
+    reviewerFor: async r => r.headers.get('Authorization') === role ? 'pick-admin' : null,
+    send: async () => assert.fail('automatic email attempted'),
+    manualSend: async (bytes, key) => {
+      assert(!sent.has(key))
+      sent.set(key, JSON.parse(bytes))
+      return { status:'sent' }
+    },
+  })
+  const call = (body, auth = role, id = 'picked') => manual(new Request(route + id, {
+    method: body ? 'POST' : 'GET', headers:{ Authorization:auth, 'Content-Type':'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  }))
+  try {
+    for (const address of addresses.filter(value => value !== unknown)) {
+      assert.equal((await manual(req('footer',{email:address}))).status,200)
+    }
+    await db.doc('marketing_contacts/' + addresses[0]).set({email:addresses[0], status:'subscribed', emailable:true})
+    await db.doc('customers/picked-customer').set({contacts:[{email:addresses[1]}]})
+    await db.doc('marketing_contacts/' + unknown).set({email:unknown, status:'subscribed', emailable:true})
+    await db.doc('contacts/' + suppressed).set({status:'unsubscribed'})
+    const draft = db.doc('marketing_campaigns/picked')
+    const safeBody = 'Draft introduction here.'
+    await draft.set({status:'draft',subject:'An introduction',bodyHtml:'<html><body>Introduction</body></html>',
+      bodyText:safeBody, segment:{source:'newsletter'}})
+    assert.equal((await call({preview:true,emails:addresses},'Bearer marketing-staff')).status,403)
+    assert.equal((await call({preview:true,emails:addresses})).status,400)
+    const selection = addresses.slice(0,20)
+    const preview = {preview:true,emails:selection}
+    const exact = addresses.slice(0,18)
+    const done = await (await call(preview)).json()
+    assert.deepEqual(done.recipients,exact)
+    assert.deepEqual(done.skipped,[suppressed,unknown])
+    assert.equal(sent.size,0)
+    const normalized = [addresses[0].toUpperCase(), ' ' + addresses[0] + ' ']
+    assert.deepEqual((await (await call({preview:true,emails:normalized})).json()).recipients,[addresses[0]])
+    assert.equal((await call({ticket:done.ticket,emails:selection.slice(1)})).status,409)
+    await db.doc('website_newsletter/' + addresses[17]).update({status:'unsubscribed'})
+    assert.equal((await call({ticket:done.ticket,emails:selection})).status,409)
+    assert.equal(sent.size,0)
+    const fresh = await (await call(preview)).json()
+    const valid = {ticket:fresh.ticket,emails:selection}
+    const responses = await Promise.all([call(valid),call(valid)])
+    assert(responses.every(r => r.status === 200))
+    const reopen = await (await call()).json()
+    assert.deepEqual(reopen.selection,selection)
+    assert.deepEqual(reopen.recipients,addresses.slice(0,17))
+    assert(reopen.frozen)
+    assert.equal(reopen.recipientStates[addresses[0]],'captured')
+    assert.equal(reopen.available,13)
+    assert.equal((await (await call(valid)).json()).captured,17)
+    assert.equal((await call({preview:true,emails:[addresses[20]]})).status,409)
+    assert.equal(sent.size,17)
+    for (const packet of sent.values()) {
+      assert.equal(packet.to.length,1)
+      assert.match(packet.text,/Draft introduction here\./)
+      assert.equal(packet.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click')
+      assert.equal((await manual(new Request(packet.headers['List-Unsubscribe'].slice(1,-1)))).status,200)
+    }
+    assert.equal((await draft.get()).get('status'),'draft')
+    assert.equal((await draft.get()).get('scheduledAt'),undefined)
+
+    const another = db.doc('marketing_campaigns/second')
+    await another.set((await draft.get()).data())
+    const tooMany = addresses.slice(0,14)
+    const blocked = await (await call({preview:true,emails:tooMany},role,'second')).json()
+    assert.equal(blocked.available,13)
+    assert.equal(blocked.canSend,false)
+    assert.equal((await call({ticket:blocked.ticket,emails:tooMany},role,'second')).status,409)
+    assert.equal(sent.size,17)
+    const fits = addresses.slice(0,13)
+    const remaining = await (await call({preview:true,emails:fits},role,'second')).json()
+    assert.equal(remaining.canSend,true)
+    assert.equal((await (await call({ticket:remaining.ticket,emails:fits},role,'second')).json()).captured,13)
+    assert.equal(sent.size,30)
+    assert.equal((await (await call(null,role,'second')).json()).available,0)
+
+    const previewOnly = newsletterHandler({db,config:{...config, recipientPreview:true, acceptsEmail:undefined},
+      authorized:async()=>false, reviewerFor:async r=>r.headers.get('Authorization')===role ? 'pick-admin' : null,
+      send:async()=>assert.fail('real delivery attempted')})
+    const previewRequest = new Request(route + 'picked', {headers:{Authorization:role}})
+    assert.equal((await (await previewOnly(previewRequest)).json()).mode,'preview')
+    const attempted = new Request(route + 'picked', {method:'POST',headers:{Authorization:role},
+      body:JSON.stringify({ticket:done.ticket,emails:selection})})
+    assert.equal((await previewOnly(attempted)).status,503)
+  } finally { delete config.formOptIn; delete config.acceptsEmail }
+})
+
+test('a fresh single opt-in welcomes once and shares the newsletter daily cap', async () => {
+  config.formOptIn = true
+  const earlier = 'earlier-opt-in@example.invalid'
+  const capped = 'over-limit@example.invalid'
+  const quota = db.doc('newsletter_send_quota/' + new Date(now).toISOString().slice(0,10))
+  try {
+    assert.equal((await submit('footer',{email:earlier})).status,200)
+    config.welcome = true
+    config.confirmation = true
+    assert.equal((await submit('popup',{email:earlier})).status,200)
+    assert.equal(attempts,0)
+    await quota.set({reserved:29})
+    const locale = {locale:'fr-FR', consent:copy.fr.consent}
+    const responses = await Promise.all([submit('footer',locale),submit('popup',locale),submit('footer',locale)])
+    assert(responses.every(response => response.status === 200))
+    assert.equal(attempts,1)
+    assert.equal(seen.size,1)
+    const row = await state()
+    assert.equal(row.status,'documented')
+    assert.equal(row.verifiedAt,undefined)
+    assert.equal(row.confirmation,undefined)
+    assert.equal(row.welcome.state,'sent')
+    const packet = [...seen.values()][0]
+    assert.equal(packet.subject,copy.fr.welcome)
+    assert.match(packet.html,/lang="fr"/)
+    const link = packet.headers['List-Unsubscribe'].slice(1,-1)
+    assert.match(packet.text,/Me désabonner/)
+    assert.equal((await click(link,'GET')).status,200)
+    assert.equal((await click(link)).status,200)
+    assert.equal((await submit('footer',locale)).status,200)
+    assert.equal((await state()).status,'unsubscribed')
+
+    const last = await submit('popup',{email:capped})
+    assert.equal(last.status,200)
+    const cappedRow = await db.doc('website_newsletter/' + capped).get()
+    assert.equal(cappedRow.get('status'),'documented')
+    assert.equal(cappedRow.get('welcome.state'),'daily-limit')
+    assert.equal((await quota.get()).get('reserved'),30)
+    assert.equal(attempts,1)
+  } finally { delete config.formOptIn }
+})
+
+test('an uncertain automatic welcome never reissues after a repeated signup', async () => {
+  config.formOptIn = true
+  config.welcome = true
+  uncertain = true
+  try {
+    assert.equal((await submit()).status,200)
+    assert.equal((await state()).welcome.state,'sending')
+    assert.equal((await submit('popup')).status,200)
+    assert.equal((await state()).status,'documented')
+    assert.equal(attempts,1)
+  } finally { delete config.formOptIn }
+})

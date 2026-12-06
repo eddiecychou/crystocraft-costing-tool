@@ -1,15 +1,17 @@
 import { NewsletterDrafts } from '../components/WebsiteNewsletter'
+import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
+import { formatOcDateTime } from '../ocTime'
 import NewsletterMockBatch from '../components/NewsletterMockBatch'
 import { useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { storage } from '../firebase'
-import { useMarketingContacts, MC_AUDIENCES } from '../domain/marketingContact'
-import { loadCustomers } from '../domain/customer'
+import { contactName, useMarketingContacts, MC_AUDIENCES } from '../domain/marketingContact'
+import { customerName, loadCustomers } from '../domain/customer'
 import {
   listCampaigns, createCampaign, recordBatchResults, setCampaignStatus, eligibleContacts,
   eligibleRetailCustomers, listTemplates, saveTemplate, updateTemplate, deleteTemplate, matchesSegment,
@@ -23,6 +25,15 @@ import { sendCampaignBatch } from '../campaignApi'
 // right now. See PROJECT-PLAN.md "Resend marketing campaigns" for the
 // reasoning (Resend free plan: 1 domain, 100/day, 3,000/month).
 const BATCH_SIZE = 80
+
+function peopleByEmail(people) {
+  const unique = new Map()
+  for (const person of people) {
+    const email = person.email?.trim().toLowerCase()
+    if (email && !unique.has(email)) unique.set(email, { ...person, email })
+  }
+  return [...unique.values()].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
+}
 
 // Tags come from whatever contacts actually carry, not the fixed MC_CATEGORIES
 // list — that list is only the "promoted for filtering" subset shown on the
@@ -63,6 +74,27 @@ function segmentLabel(segment) {
   return '—'
 }
 
+function CampaignRecipientHistory({ campaign, contacts, customers, sent, failed }) {
+  const isCustomerCampaign = campaign.segment?.source === 'customers'
+  const people = new Map((isCustomerCampaign ? customers : contacts).map(person => [person.id, person]))
+  const records = [...new Set([...sent.keys(), ...failed.keys()])]
+  return <details className="w-full text-sm">
+    <summary className="cursor-pointer">Recipient history</summary>
+    <ul className="mt-2 divide-y divide-warm-grey">
+      {records.map(id => {
+        const person = people.get(id)
+        const name = person ? (isCustomerCampaign ? customerName(person) : contactName(person)) : id
+        return <li key={id} className="flex flex-wrap justify-between gap-2 py-1">
+          <span className="break-all">{name}{!isCustomerCampaign && name !== id ? ' · ' + id : ''}</span>
+          <span className="text-ink-60">
+            {sent.has(id) ? 'Sent · ' + formatOcDateTime(sent.get(id)) : 'Failed'}
+          </span>
+        </li>
+      })}
+    </ul>
+  </details>
+}
+
 // Templates used to be a hardcoded JS object here — "I can't even edit and
 // save the existing template 'Portal Invite'" (owner, 2026-08-07), because
 // it wasn't a real record, just code. All templates now live in Firestore
@@ -72,7 +104,7 @@ function segmentLabel(segment) {
 // scripts/seed-portal-invite-template.mjs — rather than living here.
 
 export default function Campaigns({ presetContactIds, onConsumedPreset }) {
-  const showMock = useRole() === 'admin' && import.meta.env.VITE_FIREBASE_PROJECT_ID === 'crystocraft-newsletter-stage'
+  const canPreviewRecipients = useRole() === 'admin'
   const { contacts, loading: contactsLoading } = useMarketingContacts()
   // Retail Customer Campaigns (2026-08-22) — loaded once, same pattern
   // DailyDrafts.jsx already uses for the full customers list. Needed
@@ -84,6 +116,12 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [customersLoading, setCustomersLoading] = useState(true)
   useEffect(() => { loadCustomers().then(setAllCustomers).finally(() => setCustomersLoading(false)) }, [])
   const retailCustomers = useMemo(() => allCustomers.filter(c => c.customer_type === 'retail'), [allCustomers])
+  const newsletterPeople = useMemo(() => canPreviewRecipients ? {
+    contacts: peopleByEmail(contacts.map(c => ({ name: contactName(c), email: c.email }))),
+    customers: peopleByEmail(allCustomers.flatMap(c => c.contacts.map(person => ({
+      name: [person.name, customerName(c)].filter(Boolean).join(' · '), email: person.email,
+    })))),
+  } : null, [canPreviewRecipients, contacts, allCustomers])
 
   const [campaigns, setCampaigns] = useState([])
   const [loading, setLoading] = useState(true)
@@ -97,6 +135,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   // bulk path is for retail).
   const [audienceSource, setAudienceSource] = useState('contacts')
   const [segValue, setSegValue] = useState('all')
+  const [tagSearch, setTagSearch] = useState('')
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
   const [creating, setCreating] = useState(false)
@@ -140,6 +179,12 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     }
   }, [presetContactIds])
 
+  const presetEmails = useMemo(() => {
+    if (!localPresetIds?.length) return []
+    const ids = new Set(localPresetIds)
+    return [...new Set(contacts.filter(contact => ids.has(contact.id))
+      .map(contact => contact.email.trim().toLowerCase()).filter(Boolean))]
+  }, [contacts, localPresetIds])
   const segOptions = useMemo(() => segmentOptions(contacts, localPresetIds?.length), [contacts, localPresetIds])
   const segment = audienceSource === 'customers'
     ? { source: 'customers', all: true }
@@ -299,9 +344,12 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   return (
     <div className="p-4 md:p-6 max-w-5xl space-y-8">
       <NewsletterDrafts reload={reload} />
-      <div className="card p-5 space-y-4">
-        <h2 className="text-sm text-ink">New campaign</h2>
-        {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-none px-3 py-2">{error}</div>}
+      {localPresetIds?.length > 0 && <p className="text-sm" role="status">
+        {presetEmails.length} {presetEmails.length === 1 ? 'contact' : 'contacts'} with email selected from Contacts. Open a newsletter draft to review the recipients.
+      </p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <details className="card p-5 space-y-4">
+        <summary className="cursor-pointer text-sm text-ink">Other campaign tools</summary>
 
         <div className="grid md:grid-cols-2 gap-4">
           <div>
@@ -332,13 +380,30 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
         </div>
 
         {audienceSource === 'contacts' ? (
-          <div>
-            <label className="block text-xs font-medium text-ink-60 mb-1">Segment</label>
-            <select value={segValue} onChange={e => setSegValue(e.target.value)} className="input w-full md:w-96">
-              {segOptions.map(o => <option key={o.v} value={o.v}>{o.label}</option>)}
-            </select>
-            <div className="text-xs text-ink-60 mt-1">{previewCount.toLocaleString()} subscribed contact{previewCount === 1 ? '' : 's'} match this segment</div>
-          </div>
+          <fieldset className="space-y-2">
+            <legend className="label">Contact group</legend>
+            <div className="flex flex-wrap gap-2">
+              {segOptions.filter(option => !option.v.startsWith('tag:')).map(option => (
+                <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
+                  onClick={() => setSegValue(option.v)}>{option.label}</button>
+              ))}
+            </div>
+            <details className="space-y-2">
+              <summary className="cursor-pointer text-sm">{segValue.startsWith('tag:') ? segmentLabel(segment) : 'Find a tag'}</summary>
+              <label className="block">
+                <span className="label">Search tags</span>
+                <input className="input w-full md:w-96" value={tagSearch} onChange={e => setTagSearch(e.target.value)} />
+              </label>
+              {tagSearch.trim() && <div className="flex flex-wrap gap-2">
+                {segOptions.filter(option => option.v.startsWith('tag:') &&
+                  option.v.slice(4).toLowerCase().includes(tagSearch.trim().toLowerCase())).slice(0, 20).map(option => (
+                  <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
+                    onClick={() => setSegValue(option.v)}>{option.v.slice(4)}</button>
+                ))}
+              </div>}
+            </details>
+            <div className="text-xs text-ink-60">{previewCount.toLocaleString()} subscribed contact{previewCount === 1 ? '' : 's'} match this group</div>
+          </fieldset>
         ) : (
           <div>
             {/* No sub-segmentation yet — see eligibleRetailCustomers's own
@@ -398,7 +463,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
         <button onClick={handleCreate} disabled={creating} className="btn-primary">
           {creating ? 'Creating…' : 'Create campaign'}
         </button>
-      </div>
+      </details>
 
       <div className="space-y-3">
         <h2 className="text-sm text-ink">Campaigns</h2>
@@ -407,8 +472,10 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
           const { remaining } = c.segment?.source === 'customers'
             ? eligibleRetailCustomers(c, allCustomers, BATCH_SIZE)
             : eligibleContacts(c, contacts, BATCH_SIZE)
-          const sentCount = Object.keys(c.sent || {}).length
-          const failedCount = Object.keys(c.failed || {}).length
+          const sent = campaignOutcomes(c.sent)
+          const failed = campaignOutcomes(c.failed)
+          const sentCount = sent.size
+          const failedCount = [...failed.keys()].filter(id => !sent.has(id)).length
           const isSending = sendingId === c.id
           return (
             <div key={c.id} className="card p-4 flex flex-wrap items-center justify-between gap-4">
@@ -422,7 +489,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               {c.segment?.source === 'newsletter' && <details id={'draft-' + c.id} className="min-w-0 flex-1">
                 <summary className="cursor-pointer text-sm">Preview saved draft</summary>
                 <iframe title="Saved monthly draft" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
-                {showMock && c.status === 'draft' && <NewsletterMockBatch id={c.id} />}
+                {canPreviewRecipients && c.status === 'draft' && <NewsletterMockBatch key={presetEmails.join(',')} id={c.id} people={newsletterPeople} initialEmails={presetEmails} />}
               </details>}
               {c.status !== 'completed' && c.status !== 'draft' && c.segment?.source !== 'newsletter' && (
                 <button onClick={() => handleSendBatch(c)} disabled={isSending || remaining === 0} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
@@ -430,6 +497,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
                   {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining, BATCH_SIZE)})`}
                 </button>
               )}
+              {(sentCount > 0 || failedCount > 0) && <CampaignRecipientHistory campaign={c} contacts={contacts} customers={allCustomers} sent={sent} failed={failed} />}
             </div>
           )
         })}

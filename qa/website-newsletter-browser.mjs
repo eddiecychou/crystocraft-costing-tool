@@ -52,18 +52,24 @@ import {connectFirestoreEmulator,initializeFirestore} from 'firebase/firestore'
 const app=initializeApp({projectId:'${projectId}',apiKey:'fictional',appId:'fictional'})
 export const db=initializeFirestore(app,{experimentalForceLongPolling:true})
 connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]})
-export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fixture-review'}), authHeader=async()=>({})`
-const {outputFiles} = await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import Marketing from './src/pages/Marketing';createRoot(document.getElementById('root')).render(<BrowserRouter><Marketing/></BrowserRouter>)`,resolveDir:process.cwd(),loader:'jsx'},
-  platform:'browser',format:'iife',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
+export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fixture-review'}), authHeader=async()=>({Authorization:'Bearer fixture-review'})`
+const {outputFiles} = await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import Marketing from './src/pages/Marketing';import {recordBatchResults} from './src/domain/campaigns';globalThis.qaRecordCampaignResults=recordBatchResults;createRoot(document.getElementById('root')).render(<BrowserRouter><Marketing/></BrowserRouter>)`,resolveDir:process.cwd(),loader:'jsx'},
+  platform:'browser',format:'iife',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{"VITE_FIREBASE_PROJECT_ID":"crystocraft-newsletter-stage"}'},
   plugins:[{ name:'local-services',setup(b) {
     b.onResolve({filter:/(^|\/)firebase(\.js)?$/},a => a.path.startsWith('.') ? { path:'firebase',namespace:'fixture' } : undefined)
     b.onResolve({filter:/react-email-editor|\.\/Catalogues$|\.\/BlogGenerator$|\.\/FrontPageConfig$|\/DailyDrafts$/},()=>({path:'unused',namespace:'fixture'}))
     b.onResolve({filter:/^\.\.\/access$/},()=>({path:'access',namespace:'fixture'}))
     b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path === 'firebase' ? sdk : a.path === 'access' ? 'export const useRole=()=>"admin";export const useAccess=()=>({});export const useCan=()=>true;' : 'export default function(){return null}',resolveDir:process.cwd()}))
   }}]})
-const mail = [], inbox = 'confirm-ui@example.invalid'
-const config = { origins:[wp], base:new URL(endpoint).origin, secret:'preview-only', apiKey:'fictional', confirmation:false, welcome:false }
+const mail = [], mockBatches = new Map(), inbox = 'confirm-ui@example.invalid'
+const config = { origins:[wp], base:new URL(endpoint).origin, secret:'preview-only', apiKey:'fictional', confirmation:false, welcome:false, acceptsEmail: email => email.endsWith('@example.invalid') }
 const handler = newsletterHandler({db,config,authorized:async r=>r.headers.get('authorization')==='Bearer fixture-review',
+  reviewerFor:async r=>r.headers.get('authorization')==='Bearer fixture-review' ? 'mock-admin' : null,
+  manualSend:async (bytes, key) => {
+    assert(!mockBatches.has(key))
+    mockBatches.set(key, JSON.parse(bytes))
+    return {status:'sent'}
+  },
   send:async bytes => {
     const payload = JSON.parse(bytes)
     assert.deepEqual(payload.to,[inbox])
@@ -83,7 +89,7 @@ try {
     const r=route.request(), u=new URL(r.url())
     if (u.origin === oc && u.pathname.startsWith('/google.firestore.v1.Firestore/')) return route.continue()
     if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
-    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe'].includes(u.pathname)) {
+    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-introduction'].includes(u.pathname)) {
       if (u.href === endpoint && r.method()==='POST') {
         requests++
         if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
@@ -166,7 +172,7 @@ try {
   config.formOptIn = true
   const legacy = 'older-signup@example.invalid'
   await db.doc('marketing_contacts/' + legacy).set({
-    email: legacy, audiences: ['website'], status: 'subscribed', emailable: true, source_import: 'wordpress_signup',
+    email: legacy, audiences: ['website'], status: 'subscribed', emailable: true, source_import: 'wordpress_signup', tags:['winter-preview-tag','trade-catalogue'],
   })
   const singleOptIn = 'single-opt-in@example.invalid'
   await page.goto(wp+'/')
@@ -193,7 +199,22 @@ try {
   assert.equal(mail.length, 2)
   console.log('PASS OC signup labels at desktop and mobile, pending and unsubscribe status, and zero single-opt-in emails')
   await page.setViewportSize({width: 1280, height: 800})
+  await db.doc('marketing_contacts/' + singleOptIn).set({
+    email: singleOptIn, first_name: 'Opted-in prospect', status:'subscribed', audiences:['website'],
+  })
+  await db.doc('customers/subscribed-fixture').set({company_name:'Opted-in customer', contacts:[{email:singleOptIn}]})
+  await db.doc('customers/no-permission-fixture').set({
+    company_name:'No-consent customer', contacts:[{email:'unconsented@example.invalid'}],
+  })
   await page.getByRole('button',{name:'Campaigns',exact:true}).click()
+  await page.getByText('Other campaign tools',{exact:true}).click()
+  await page.getByText('Find a tag',{exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'winter-preview-tag',exact:true}).count(),0)
+  await page.getByLabel('Search tags').fill('winter')
+  await page.getByRole('button',{name:'winter-preview-tag',exact:true}).click()
+  await page.getByText('Tag — winter-preview-tag',{exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'trade-catalogue',exact:true}).count(),0)
+  await page.getByText('Other campaign tools',{exact:true}).click()
   const beforePreview = mail.length
   for (const kind of ['confirmation', 'welcome']) {
     await page.getByRole('button', { name: 'Preview ' + kind + ' email' }).click()
@@ -227,7 +248,58 @@ try {
   const drafts = await db.collection('marketing_campaigns').get()
   assert.equal(drafts.size,1); assert.equal(drafts.docs[0].get('status'),'draft')
   assert.equal(drafts.docs[0].get('segment.source'),'newsletter')
-  assert.ok((await db.collection('customers').get()).empty); assert.ok((await db.collection('outreach_drafts').get()).empty)
+  await page.getByRole('button',{name:'Draft a prospect introduction'}).click()
+  const newsletter = page.locator('section').filter({has:page.getByRole('heading',{name:'Website newsletter',exact:true})})
+  await newsletter.getByLabel('Subject',{exact:true}).fill('Introduction fixture')
+  await newsletter.getByLabel('Message',{exact:true}).fill('Hi there,\n\nAn introduction for a new prospect.')
+  await newsletter.frameLocator('iframe[title="Newsletter email preview"]').getByText('An introduction for a new prospect.').waitFor()
+  await newsletter.getByRole('button',{name:'Save introduction draft'}).click()
+  await newsletter.getByRole('status').filter({hasText:'Introduction draft saved.'}).waitFor()
+  await page.getByRole('button',{name:'Contacts',exact:true}).click()
+  await page.getByRole('row').filter({hasText:singleOptIn}).getByRole('checkbox').check()
+  await page.getByRole('button',{name:'Draft newsletter',exact:true}).click()
+  await page.getByRole('status').filter({hasText:'1 contact with email selected from Contacts.'}).waitFor()
+  const card = page.locator('.card').filter({has:page.getByText('Introduction · Introduction fixture',{exact:true})})
+  await card.getByText('Preview saved draft',{exact:true}).click()
+  await card.getByLabel('Find a recipient').fill('Opted-in')
+  assert(await card.getByRole('checkbox',{name:/Opted-in prospect/}).isChecked())
+  await card.getByText('1 of 20 selected',{exact:true}).waitFor()
+  await card.getByRole('button',{name:'Preview recipients'}).click()
+  await card.getByRole('listitem').filter({hasText:singleOptIn}).getByText('Not sent',{exact:true}).waitFor()
+  assert.equal(mockBatches.size,0)
+  await card.getByRole('button',{name:'Customers',exact:true}).click()
+  assert(await card.getByRole('checkbox',{name:/Opted-in customer/}).isChecked())
+  await card.getByRole('checkbox',{name:/No-consent customer/}).press('Space')
+  await card.getByText('2 of 20 selected',{exact:true}).waitFor()
+  await card.getByRole('button',{name:'Preview recipients'}).click()
+  await card.getByText('1 skipped',{exact:true}).waitFor()
+  await page.setViewportSize({width:375,height:812})
+  await card.getByRole('button',{name:'Mock send to 1',exact:true}).click()
+  await card.getByRole('status').getByText('1 mock sent · 0 skipped · 0 pending',{exact:true}).waitFor()
+  await card.getByRole('listitem').filter({hasText:singleOptIn}).getByText('Mock sent',{exact:true}).waitFor()
+  assert.equal(mockBatches.size,1)
+  const captured = [...mockBatches.values()][0]
+  assert.deepEqual(captured.to,[singleOptIn])
+  assert.match(captured.text,/An introduction for a new prospect\./)
+  assert.match(captured.headers['List-Unsubscribe'],/newsletter-unsubscribe/)
+  assert.equal((await db.collection('marketing_campaigns').where('subject','==','Introduction fixture').get()).docs[0].get('status'),'draft')
+  await db.doc('marketing_campaigns/older-results').set({
+    name: 'Older newsletter history', created_at: new Date(), status:'completed', segment:{all:true},
+    sent:{[legacy.split('.')[0]]:{invalid:'2026-12-06T23:40:00Z'}}, failed:{'other-mail@example.invalid':'Failed at provider'},
+  })
+  await page.reload()
+  const earlier = page.locator('.card').filter({has:page.getByText('Older newsletter history',{exact:true})})
+  await earlier.getByText('Recipient history',{exact:true}).click()
+  await earlier.getByRole('listitem').filter({hasText:legacy}).getByText(/^Sent · /).waitFor()
+  await earlier.getByRole('listitem').filter({hasText:'other-mail@example.invalid'}).getByText('Failed',{exact:true}).waitFor()
+  const dotted = 'test.duplicate@example.invalid'
+  await page.evaluate(address => globalThis.qaRecordCampaignResults('older-results',[{id:address,ok:true}]),dotted)
+  const recorded = (await db.doc('marketing_campaigns/older-results').get()).get('sent')
+  assert.match(recorded[dotted],/^20/)
+  assert.equal(recorded[dotted.split('.')[0]],undefined)
+  assert.equal((await db.collection('customers').get()).size,2)
+  assert.ok((await db.collection('outreach_drafts').get()).empty)
   assert.deepEqual(errors,[])
+  console.log('PASS Campaigns introduction draft, contact and customer selection, consent preview, mock send and no Daily Drafts writes')
   console.log('PASS transaction page isolation, OC Contacts evidence, Campaigns welcome preview and saved monthly draft')
 } finally { await browser.close(); await deleteApp(app) }

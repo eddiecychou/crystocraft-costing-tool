@@ -153,6 +153,12 @@ export function renderNewsletterEmail(kind, locale, links = {}) {
   return { subject, html, text }
 }
 
+export function introductionHtml(subject, text) {
+  const paragraphs = text.trim().split(/\n\s*\n/).map(block =>
+    '<p style="margin:16px 0">' + escapeHtml(block).replaceAll('\n', '<br>') + '</p>').join('')
+  return layout(subject, paragraphs)
+}
+
 export function monthlyHtml(subject, intro) {
   return layout(subject, `<p>${escapeHtml(intro)}</p><a href="${roses}"><img width="240" style="width:48%;height:auto" alt="Red Crystal Fabric rose" src="${photos}Red1_1000x1000.jpg"><img width="240" style="width:48%;height:auto" alt="Light pink Crystal Fabric rose" src="${photos}LightPink1_1000x1000.jpg"></a><p><a href="${roses}">Explore the Crystal Fabric roses</a></p>`)
 }

@@ -68,6 +68,7 @@ functions/customer-workbench.js and functions/lib/customerWorkbench.js. See
 - `publish-to-wordpress.js` (`/api/publish-to-wordpress`) — Publishes a generated blog post to crystocraft.com's WordPress via its REST API. Auth: module `marketing`. Called from `src/pages/BlogGenerator.jsx`.
 - `send-campaign.js` (`/api/send-campaign`) — Sends the next batch of a marketing campaign's emails via Resend; a user clicks "Send next batch", no cron. Auth: module `marketing`. Called from `src/campaignApi.js`.
 - `netlify/functions/newsletter.js` handles WordPress `POST /api/subscribe`, signed `/api/newsletter-confirm` and `/api/newsletter-unsubscribe` (GET form, POST action), and paginated `GET /api/newsletter-review` for the marketing module. See the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md).
+- `/api/newsletter-introduction?id={draftId}` — Admin-only recipient preview for an unsent newsletter draft. GET previews the newest 10 or reopens the frozen test group. POST with `preview: true` checks up to 20 selected addresses against newsletter consent and suppression. A POST with the preview ticket can capture mock mail only in configured staging. A UTC-day allowance reserves up to 30 staging newsletter recipients across drafts. Production serves the read-only preview.
 - `unsubscribe.js` (`/api/unsubscribe`) — One-click unsubscribe link, HMAC-token verified, shows a confirmation page. Auth: public (HMAC token, not session). Called from `src/domain/campaigns.js`, `src/domain/customer.js`.
 
 ## Quotes & Documents

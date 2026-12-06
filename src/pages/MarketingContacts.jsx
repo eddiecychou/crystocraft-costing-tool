@@ -1,5 +1,6 @@
 import { NewsletterContacts } from '../components/WebsiteNewsletter'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
+import { NEWSLETTER_SELECTION_LIMIT } from '../../newsletter/manualLimits.js'
 // Compatibility exports; page consumers import the CRM viewers directly.
 export { EmailThreads } from '../components/crm/ContactEmailThreads'
 export { WhatsAppThreads } from '../components/crm/ContactWhatsAppThreads'
@@ -751,17 +752,19 @@ export default function MarketingContacts({ onSendEmail }) {
           )}
         </p>
         {selected.size > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-ink-60">{selected.size} selected</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-ink-60">
+              {selected.size} selected{onSendEmail && selected.size > NEWSLETTER_SELECTION_LIMIT && ' · Choose up to ' + NEWSLETTER_SELECTION_LIMIT + ' for a newsletter'}
+            </span>
             <button onClick={() => setSelected(new Set())} className="text-xs text-ink-60 hover:text-ink-80">Clear</button>
             <button onClick={bulkPromote} disabled={promoting}
               className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 border border-brand-200 rounded-none px-2 py-1 disabled:opacity-50">
               <UserPlus size={13} /> {promoting ? 'Adding…' : 'Add to Customers'}
             </button>
             {onSendEmail && (
-              <button onClick={() => onSendEmail([...selected])}
-                className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 border border-brand-200 rounded-none px-2 py-1">
-                <Mail size={13} /> Send email
+              <button onClick={() => onSendEmail([...selected])} disabled={selected.size > NEWSLETTER_SELECTION_LIMIT}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 border border-brand-200 rounded-none px-2 py-1 disabled:opacity-50">
+                <Mail size={13} /> Draft newsletter
               </button>
             )}
             <button onClick={bulkDelete}
