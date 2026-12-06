@@ -316,7 +316,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (!batch.length) return
     setSendingId(campaign.id); setError('')
     try {
-      const { results, deferred } = await sendCampaignBatch({
+      const { results, unscheduled } = await sendCampaignBatch({
         campaignId: campaign.id,
         contacts: isCustomerCampaign
           // Retail customer recipient — `id` IS the customer's own doc id
@@ -344,8 +344,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
             })),
       })
       await recordBatchResults(campaign.id, results)
-      if (remaining - results.length <= 0) await setCampaignStatus(campaign.id, 'completed')
-      if (deferred) setError(deferred + ' recipients are still waiting for the next daily allowance.')
+      if (remaining - results.length <= 0 && !campaignOutcomes(campaign.queued).size) await setCampaignStatus(campaign.id, 'completed')
+      if (unscheduled) setError(unscheduled + ' recipients could not be scheduled and remain unsent.')
       await reload()
     } catch (e) {
       setError(e.message || 'Send failed.')
@@ -510,6 +510,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
           const sent = campaignOutcomes(c.sent)
           const failed = campaignOutcomes(c.failed)
           const sentCount = sent.size
+          const scheduledCount = campaignOutcomes(c.queued).size
           const failedCount = [...failed.keys()].filter(id => !sent.has(id)).length
           const isSending = sendingId === c.id
           return (
@@ -517,7 +518,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               <div className="min-w-0">
                 <div className="font-medium text-ink truncate">{c.name}</div>
                 <div className="text-xs text-ink-60 mt-0.5">
-                  {c.segment?.source === 'newsletter' && c.status === 'draft' && 'Draft · '}{segmentLabel(c.segment)} · {sentCount} sent{failedCount ? `, ${failedCount} failed` : ''}
+                  {c.segment?.source === 'newsletter' && c.status === 'draft' && 'Draft · '}{segmentLabel(c.segment)} · {sentCount} sent{scheduledCount ? ', ' + scheduledCount + ' scheduled' : ''}{failedCount ? `, ${failedCount} failed` : ''}
                   {c.status === 'completed' && <span className="ml-2 inline-flex items-center gap-1 text-green-700"><CheckCircle2 size={12} /> Completed</span>}
                 </div>
               </div>

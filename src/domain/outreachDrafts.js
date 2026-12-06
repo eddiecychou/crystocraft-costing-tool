@@ -28,6 +28,11 @@ export async function listPendingDrafts() {
     .sort((a, b) => (b.fitScore ?? 0) - (a.fitScore ?? 0))
 }
 
+export async function listScheduledDrafts() {
+  const snap = await getDocs(query(COL(), where('status','==','scheduled')))
+  return snap.docs.map(d => ({ id:d.id, ...d.data() }))
+}
+
 // Every draft ever created for a topic (any status), for the "Generate"
 // flow's exclusion check (DailyDrafts.jsx). A customer already sitting in
 // pending_review for this topic must be excluded outright — otherwise

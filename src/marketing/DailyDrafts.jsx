@@ -20,7 +20,7 @@ import { db, storage, authedUser } from '../firebase'
 import { loadCustomers, primaryContact, getCustomer, saveCustomer, CRM_CATEGORIES } from '../domain/customer'
 import { normalizeContact, markContactOutreach, blockContactOutreach, promoteContactsToCustomers, linkContactToCustomer } from '../domain/marketingContact'
 import {
-  listPendingDrafts, listDraftsForTopic, listSentDrafts, listRecentDecisions,
+  listPendingDrafts, listScheduledDrafts, listDraftsForTopic, listSentDrafts, listRecentDecisions,
   createDrafts, markDraftSent, markDraftReplied, skipDraft, deleteAllPending,
   appendMemoryConclusion,
 } from '../domain/outreachDrafts'
@@ -382,6 +382,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
 
   // ── Review (Pending / Sent) ─────────────────────────────────────────────
   const [drafts, setDrafts] = useState([])
+  const [scheduledDrafts, setScheduledDrafts] = useState([])
   const [sentDrafts, setSentDrafts] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
@@ -741,8 +742,8 @@ export default function DailyDrafts({initialContactMode='all'}) {
 
   function reload() {
     setLoading(true)
-    listPendingDrafts()
-      .then(setDrafts)
+    Promise.all([listPendingDrafts(),listScheduledDrafts()])
+      .then(([pending, scheduled]) => { setDrafts(pending); setScheduledDrafts(scheduled) })
       .catch(e => setError(e.message || 'Could not load pending drafts.'))
       .finally(() => setLoading(false))
   }
@@ -776,7 +777,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
       // anyone sent this topic within the cooldown window. Excluded by both
       // id and email — see eligibleCandidates' comment on duplicate records.
       const alreadyDrafted = existingDrafts.filter(d =>
-        d.status === 'pending_review' || (d.status === 'sent' && daysAgo(d.sentAt) < TOPIC_COOLDOWN_DAYS)
+        ['pending_review','scheduled'].includes(d.status) || (d.status === 'sent' && daysAgo(d.sentAt) < TOPIC_COOLDOWN_DAYS)
       )
       const excludedIds = new Set(alreadyDrafted.map(d => d.customerId))
       const excludedEmails = new Set(alreadyDrafted.map(d => (d.customerEmail || '').trim().toLowerCase()).filter(Boolean))
@@ -910,10 +911,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
       // recipientKind/recipientId: correlation for resend-webhook.js, so a
       // bounce/complaint on this send can update the actual customer/contact
       // record, not just this draft's own engagement flag (bug-fix pack C-04).
-      await sendPersonalEmail({
+      const result = await sendPersonalEmail({
         customerEmail: d.customerEmail, subject, body, draftId: d.id, imageUrls, links,
         recipientKind: d.source === 'contact' ? 'contact' : 'customer', recipientId: d.customerId,
       })
+      if (result.queued) {
+        setDrafts(prev => prev.filter(row=>row.id !== d.id))
+        setScheduledDrafts(prev => [...prev.filter(row=>row.id!==d.id),{...d,queuedSubject:subject}])
+        return
+      }
       const user = await authedUser()
       await markDraftSent(d.id, user?.uid)
       if (d.source === 'contact') {
@@ -1025,6 +1031,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
       const user = await authedUser()
       await skipDraft(d.id, user?.uid, '')
       setDrafts(prev => prev.filter(x => x.id !== d.id))
+      setScheduledDrafts(prev => prev.filter(x=>x.id !== d.id))
     } catch (e) {
       setError(e.message || 'Could not skip.')
     } finally {
@@ -1394,6 +1401,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
           )
         })}
       </div>
+
+      {scheduledDrafts.length > 0 && <section className="card p-4 space-y-2">
+        <h3 className="font-medium">Scheduled Daily Drafts</h3>
+        {scheduledDrafts.map(d => <div key={d.id} className="border-t border-warm-grey py-2 flex flex-wrap items-center justify-between gap-2">
+          <div><p>{d.queuedSubject || d.draftSubject}</p><p className="text-sm text-ink-60">{d.customerName || d.customerEmail}</p>
+            {d.queuedMailError && <p role="alert">{d.queuedMailError}</p>}</div>
+          <button type="button" className="btn-secondary" disabled={busyId === d.id} onClick={() => handleSkip(d)}>Cancel scheduled send</button>
+        </div>)}
+      </section>}
 
       <DailyDraftsSentHistory
         sentDrafts={sentDrafts}

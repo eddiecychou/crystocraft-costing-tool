@@ -57,7 +57,18 @@ async function continuationPlan(db, { issue, first }, now) {
   }
 }
 
-export function scheduleNewsletter({ db, config, reviewerFor, now }) {
+function immediateAllowance(usage, now) {
+  if (!Number.isSafeInteger(usage?.observedAt) || usage.observedAt > now || now-usage.observedAt > 5*60000 ||
+      newsletterQuotaDay(usage.observedAt) !== newsletterQuotaDay(now) ||
+      usage.daily?.limit !== 100 || usage.monthly?.limit !== 3000 ||
+      !Number.isSafeInteger(usage.daily.used) || usage.daily.used < 0 ||
+      !Number.isSafeInteger(usage.monthly.used) || usage.monthly.used < usage.daily.used) {
+    throw fail(409,'A current Resend allowance reading is required.')
+  }
+  return Math.min(usage.daily.limit-usage.daily.used,usage.monthly.limit-usage.monthly.used)
+}
+
+export function scheduleNewsletter({ db, config, reviewerFor, now, apiFetch = fetch }) {
   return async (request, url) => {
     const reviewer = await reviewerFor(request)
     if (!reviewer) throw fail(403, 'Administrator access required.')
@@ -76,7 +87,16 @@ export function scheduleNewsletter({ db, config, reviewerFor, now }) {
     }
 
     const body = await request.json().catch(() => null)
-    if (body?.action === 'start') {
+    if (body?.action === 'run-now') {
+      if (current?.state === 'scheduled' && current.immediate?.day === newsletterQuotaDay(now())) {
+        await runNewsletterSchedule({ db, config, now, apiFetch })
+      }
+      const live=(await schedule.get()).data()
+      if (!live) throw fail(409,'There is no active schedule.')
+      return status(live)
+    }
+    const immediate = body?.action === 'send-now'
+    if (body?.action === 'start' || immediate) {
       if (current) return status(current)
       const plan = await continuationPlan(db, documents, now())
       if (body.plan !== plan.plan) throw fail(409, 'The next batch changed. Refresh the schedule preview.')
@@ -85,9 +105,21 @@ export function scheduleNewsletter({ db, config, reviewerFor, now }) {
         if (live.exists) return status(live.data())
         continuationMessage(saved.data(), plan.messageHash)
         if (Object.keys(saved.get('sent') || {}).length !== plan.initialSent) throw fail(409, 'The send history changed.')
+        const tick = now()
+        let allowance
+        if (immediate) {
+          const available = immediateAllowance(body.usage,tick)
+          const day = newsletterQuotaDay(tick)
+          const {reserved} = await readEmailQuota(db,tx,day)
+          const ceiling = Math.min(100,reserved+available)
+          if (ceiling-reserved < plan.pending.length) throw fail(409,'Resend does not have room for the full approved continuation.')
+          allowance = { day, ceiling, observedAt:body.usage.observedAt,
+            dailyUsed:body.usage.daily.used, monthlyUsed:body.usage.monthly.used }
+        }
         const job = { state: 'scheduled', pending: plan.pending, initialSent: plan.initialSent,
           accepted: {}, skipped: 0, authorizedBy: reviewer, authorizedAt: stamp(), messageHash: plan.messageHash,
-          nextAt: nextTick(now()), updatedAt: stamp() }
+          nextAt: immediate ? tick : nextTick(tick), updatedAt: stamp(),
+          ...(allowance ? {immediate:allowance} : {}) }
         tx.create(schedule, job)
         tx.update(issue, { status: 'scheduled', updated_at: stamp() })
         return status(job)
@@ -171,7 +203,9 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       tx.update(issue, { status:'completed', updated_at:stamp() })
       return null
     }
-    const slots = Math.min(limit, NEWSLETTER_DAILY_LIMIT - reserved)
+    const immediate = job.immediate?.day === day
+    const ceiling = immediate ? job.immediate.ceiling : NEWSLETTER_DAILY_LIMIT
+    const slots = Math.min(limit, ceiling - reserved)
     // Leave enough time for the provider to accept before this UTC day's
     // reservation resets.
     if (slots <= 0 || nextDay(tick) - tick < 60000) {
@@ -183,7 +217,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     const recipients = chosen.map(row => row.email)
     const payload = JSON.stringify(recipients.map(email => newsletterMessage(config, message, email, continuationReplyTo)))
     const claim = { recipients, payload, day, startedAt:tick, lock, leaseUntil:tick + 90000,
-      exhausted:reserved + recipients.length === NEWSLETTER_DAILY_LIMIT,
+      immediate, exhausted:reserved + recipients.length === ceiling,
       key:'oc-newsletter-schedule-' + issueId + '-' + lock }
     saveEmailQuota(tx, quota, reserved + recipients.length)
     for (const { email, signup, signedUpAt } of chosen) {
@@ -207,7 +241,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       const receipts = Object.fromEntries(batch.recipients.map((email, index) => [email, result.data[index].id]))
       const sent = Object.fromEntries(batch.recipients.map(email => [email, new Date(tick).toISOString()]))
       const pending = job.pending.filter(email => !Object.hasOwn(receipts,email))
-      const nextAt = pending.length ? (batch.exhausted ? nextDay(tick) : nextTick(tick)) : null
+      const nextAt = pending.length ? (batch.exhausted ? nextDay(tick) : batch.immediate ? tick : nextTick(tick)) : null
       tx.update(schedule, { ...fields, accepted:{ ...job.accepted, ...receipts }, pending, batch:null, note:'',
         nextAt, state:pending.length ? job.state : 'complete' })
       tx.update(issue, { sent:{ ...campaign.get('sent'), ...sent }, status:pending.length ? 'scheduled' : 'completed',

@@ -108,6 +108,7 @@ Mixed since V8.12 — supply-side is *staff*, the sales/finance docs stay *admin
 - `website_newsletter/{normalized-email}` — server-owned signup evidence, mailbox confirmation, suppression and idempotent delivery claims. OC Marketing reads a projection through the authenticated newsletter review endpoint. No direct client access.
 - `newsletter_manual_dispatches/{draftId}` — Server-only mock dispatches and the authorized first-ten website introduction. The live dispatch is bound to one saved draft, one expiring grant and one durable provider attempt.
 - `newsletter_schedules/{draftId}` — Server-owned continuation of the approved newsletter. Stores the pending addresses, provider batch receipts and schedule status. Terminal schedules stop processing.
+- `oc_mail_queue/{jobId}` — Server-owned proof and fixed content for a Daily Draft or campaign recipient explicitly approved with Send when the allowance was full. The queue checks suppression and the saved item again before dispatch.
 - `newsletter_send_quota/{YYYY-MM-DD}` — Server-only reservations per UTC day shared by newsletter welcomes, scheduled newsletters, Daily Drafts and marketing campaigns. The first reservation counts tracked personal and campaign sends earlier that day.
 - `marketing_campaigns/{id}` — batched Resend sends to a contact segment. Auth: admin only; unsubscribes write directly onto `marketing_contacts` server-side. Owned by `src/domain/campaigns.js`.
 - `campaign_templates/{id}` — reusable Unlayer editor templates. Auth: admin only. Owned by `src/domain/campaigns.js`.

@@ -16,5 +16,5 @@ export async function sendCampaignBatch({ campaignId, contacts }) {
   let data = {}
   try { data = await res.json() } catch { /* non-JSON error body */ }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
-  return { results:data.results || [], deferred:data.deferred || 0 }
+  return { results:data.results || [], deferred:data.deferred || 0, unscheduled:data.unscheduled || 0 }
 }

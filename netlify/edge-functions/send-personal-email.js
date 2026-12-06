@@ -48,6 +48,7 @@ import { buildResendTags } from './lib/resendTags.js'
 import { getAccessToken } from './lib/firestoreService.js'
 import { reserveOcEmail, releaseOcEmail, rejectedWithoutSend } from './lib/ocEmailQuota.js'
 import { dailyEmailLimitMessage } from '../../newsletter/sharedQuota.js'
+import { enqueueOcMail, hasQueuedMail, queuedMailId } from './lib/ocMailQueue.js'
 
 const JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
@@ -136,34 +137,39 @@ export default async function handler(req) {
   const recipientId = String(body?.recipientId || '').trim()
   if (!customerEmail || !subject || !text) return json({ error: 'customerEmail, subject and body are required' }, 400)
 
-  let serviceToken, quota
+  const tags = buildResendTags([
+    { name:'draft_id', value:draftId, prefix:'draft' },
+    { name:recipientKind === 'contact' ? 'mc_id' : 'customer_id', value:recipientId,
+      prefix:recipientKind === 'contact' ? 'mc' : 'customer' },
+  ])
+  const payload = {
+    from:FROM, to:customerEmail, subject, text:buildTextFallback(text, links), html:buildHtml(text,imageUrls,links),
+    ...(REPLY_TO ? {reply_to:REPLY_TO} : {}), ...(tags.length ? {tags} : {}),
+  }
+  let serviceToken, quota, sendKey
   try {
     serviceToken = await getAccessToken(Deno.env.get('FIREBASE_CLIENT_EMAIL'), Deno.env.get('FIREBASE_PRIVATE_KEY'))
+    if (draftId && recipientId) {
+      sendKey = await queuedMailId('daily-draft',draftId,recipientId)
+      if (await hasQueuedMail(PROJECT_ID,serviceToken,sendKey)) return json({ok:true,queued:true})
+    }
     quota = await reserveOcEmail(PROJECT_ID, serviceToken, 1)
   } catch { return json({ error: 'Could not check the OC email allowance. Try again shortly.' }, 503) }
-  if (!quota.slots) return json({ error: dailyEmailLimitMessage }, 429)
+
+  if (!quota.slots) {
+    if (!sendKey) return json({error:dailyEmailLimitMessage},429)
+    try {
+      const state=await enqueueOcMail({project:PROJECT_ID,token:serviceToken,kind:'daily-draft',
+        referenceId:draftId,recipientKind,recipientId,uid,payload})
+      return json({ok:true,...state})
+    } catch (error) { return json({error:error.message},409) }
+  }
 
   try {
     const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: FROM, to: customerEmail, subject,
-        text: buildTextFallback(text, links),
-        html: buildHtml(text, imageUrls, links),
-        ...(REPLY_TO ? { reply_to: REPLY_TO } : {}),
-        ...(() => {
-          const tags = buildResendTags([
-            { name: 'draft_id', value: draftId, prefix: 'draft' },
-            {
-              name: recipientKind === 'contact' ? 'mc_id' : 'customer_id',
-              value: recipientId,
-              prefix: recipientKind === 'contact' ? 'mc' : 'customer',
-            },
-          ])
-          return tags.length ? { tags } : {}
-        })(),
-      }),
+      method:'POST', body:JSON.stringify(payload),
+      headers:{Authorization:'Bearer ' + API_KEY,'Content-Type':'application/json',
+        ...(sendKey ? {'Idempotency-Key':sendKey} : {})},
     })
     if (!r.ok) {
       if (rejectedWithoutSend(r.status)) await releaseOcEmail(PROJECT_ID,serviceToken,quota.day,1).catch(() => {})

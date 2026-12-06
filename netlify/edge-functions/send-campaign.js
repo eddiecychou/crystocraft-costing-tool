@@ -31,7 +31,7 @@ import { campaignEligible, sendableCampaign } from './lib/campaignEligibility.js
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { getAccessToken } from './lib/firestoreService.js'
 import { reserveOcEmail, releaseOcEmail, rejectedWithoutSend } from './lib/ocEmailQuota.js'
-import { dailyEmailLimitMessage } from '../../newsletter/sharedQuota.js'
+import { enqueueOcMail, hasQueuedMail, queuedMailId } from './lib/ocMailQueue.js'
 import { buildResendTags } from './lib/resendTags.js'
 
 const JWKS = createRemoteJWKSet(
@@ -161,28 +161,27 @@ export default async function handler(req) {
       if (!await campaignEligible({ project: PROJECT_ID, token: serviceToken, id, email, isCustomer })) {
         return { id, ok: false, error: 'Recipient is ineligible or requires consent review' }
       }
-      return { contact:c, id, email, customerId, isCustomer }
+      const sendKey = await queuedMailId('campaign',campaignId,id)
+      if (await hasQueuedMail(PROJECT_ID,serviceToken,sendKey)) return {id,queued:true}
+      return { contact:c, id, email, customerId, isCustomer, sendKey }
     } catch { return { id, ok:false, error:'Cannot verify recipient eligibility' } }
   }))
   const safe = checked.filter(result => result.contact)
-  const failures = checked.filter(result => !result.contact)
-  if (!safe.length) return json({ ok:true, results:failures, deferred:0 })
+  const failures = checked.filter(result => !result.contact && !result.queued)
+  const alreadyQueued = checked.filter(result => result.queued).length
+  if (!safe.length) return json({ ok:true, results:failures, deferred:alreadyQueued, unscheduled:0 })
   let quota
   try { quota = await reserveOcEmail(PROJECT_ID, serviceToken, safe.length) }
   catch { return json({ error:'Could not check the OC email allowance. Try again shortly.' }, 503) }
-  if (!quota.slots) return json({ error:dailyEmailLimitMessage }, 429)
-  const results = await Promise.all(safe.slice(0,quota.slots).map(async ({contact:c,id,email,customerId,isCustomer}) => {
+  const results = await Promise.all(safe.map(async ({contact:c,id,email,customerId,isCustomer,sendKey},index) => {
     try {
       const t = await unsubToken(id, API_KEY)
       const unsubUrl = `${APP_URL}/api/unsubscribe?id=${encodeURIComponent(id)}&t=${t}${isCustomer ? '&col=customers' : ''}`
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const payload = {
           from: FROM, to: email, subject,
           html: withUnsubscribeFooter(mergeTags(bodyHtml, c), unsubUrl),
           ...(REPLY_TO ? { reply_to: REPLY_TO } : {}),
-          headers: { 'List-Unsubscribe': `<${unsubUrl}>` },
+          headers: { 'List-Unsubscribe': '<' + unsubUrl + '>' },
           // Correlation id(s) for resend-webhook.js — without mc_id a campaign
           // bounce/complaint had no reliable way back to the marketing_contact
           // that caused it (bug-fix pack C-04). Same idea as send-personal-
@@ -208,7 +207,17 @@ export default async function handler(req) {
                 { name: 'mc_id', value: id, prefix: 'mc' },
                 ...(customerId ? [{ name: 'customer_id', value: customerId, prefix: 'customer' }] : []),
               ]),
-        }),
+      }
+      if (index >= quota.slots) {
+        try {
+          await enqueueOcMail({project:PROJECT_ID,token:serviceToken,kind:'campaign',referenceId:campaignId,
+            recipientId:id,recipientKind:isCustomer?'customer':'contact',uid,payload})
+          return {id,queued:true}
+        } catch { return {id,unscheduled:true} }
+      }
+      const r = await fetch('https://api.resend.com/emails',{
+        method:'POST',body:JSON.stringify(payload),
+        headers:{Authorization:'Bearer ' + API_KEY,'Content-Type':'application/json','Idempotency-Key':sendKey},
       })
       if (!r.ok) return { id, ok: false, release:rejectedWithoutSend(r.status), error: (await r.text()).slice(0, 200) }
       return { id, ok: true }
@@ -220,5 +229,8 @@ export default async function handler(req) {
   const releases = results.filter(row=>row.release).length
   await releaseOcEmail(PROJECT_ID,serviceToken,quota.day,releases).catch(() => {})
   // A capacity-deferred address has no outcome and stays eligible.
-  return json({ ok:true, results:[...failures,...results.map(({ release, ...row })=>row)], deferred:safe.length-quota.slots })
+  return json({ ok:true,
+    results:[...failures,...results.filter(row=>!row.queued&&!row.unscheduled).map(({ release, ...row })=>row)],
+    deferred:alreadyQueued+results.filter(row=>row.queued).length, unscheduled:results.filter(row=>row.unscheduled).length,
+  })
 }

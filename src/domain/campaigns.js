@@ -79,10 +79,11 @@ export function matchesSegment(contact, segment) {
 export function eligibleContacts(campaign, allContacts, batchSize = 80) {
   const sent = campaignOutcomes(campaign.sent)
   const failed = campaignOutcomes(campaign.failed)
+  const queued = campaignOutcomes(campaign.queued)
   const pool = allContacts.filter(c =>
     legacyCampaignEligible(c) &&
     matchesSegment(c, campaign.segment) &&
-    !sent.has(c.id) && !failed.has(c.id)
+    !sent.has(c.id) && !failed.has(c.id) && !queued.has(c.id)
   )
   return { batch: pool.slice(0, batchSize), remaining: pool.length }
 }
@@ -108,11 +109,12 @@ export function eligibleContacts(campaign, allContacts, batchSize = 80) {
 export function eligibleRetailCustomers(campaign, allCustomers, batchSize = 80) {
   const sent = campaignOutcomes(campaign.sent)
   const failed = campaignOutcomes(campaign.failed)
+  const queued = campaignOutcomes(campaign.queued)
   const pool = allCustomers.filter(c =>
     c.customer_type === 'retail' &&
     !c.unsubscribed && !c.email_bounced && !c.email_complained &&
     (c.contact_emails || [])[0] &&
-    !sent.has(c.id) && !failed.has(c.id)
+    !sent.has(c.id) && !failed.has(c.id) && !queued.has(c.id)
   )
   return { batch: pool.slice(0, batchSize), remaining: pool.length }
 }

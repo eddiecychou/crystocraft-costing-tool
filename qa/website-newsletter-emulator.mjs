@@ -928,6 +928,30 @@ test('the approved continuation schedules remaining recipients, obeys the daily 
   const count = calls.length
   await run()
   assert.equal(calls.length,count)
+  // An explicit same-day continuation can use the verified account room,
+  // while the shared counter continues to record every send.
+  now = Date.parse('2026-12-06T19:22:51Z')
+  await schedule.delete()
+  await db.doc('marketing_contacts/' + cohort[11]).update({status:'subscribed'})
+  await campaign.update({status:'completed',sent:Object.fromEntries(initial.map(email=>[email,new Date(now).toISOString()]))})
+  await firstQuota.set({reserved:27,includesManualHistory:true})
+  receipts.clear()
+  calls.length=0
+  const today = await (await route()).json()
+  const usage = {observedAt:now-1000,daily:{used:31,limit:100},monthly:{used:35,limit:3000}}
+  assert.equal((await route(continuationIssueId,{action:'send-now',plan:today.plan,
+    usage:{...usage,daily:{used:95,limit:100}}})).status,409)
+  const instant = await (await route(continuationIssueId,{action:'send-now',plan:today.plan,usage})).json()
+  assert.equal(instant.nextAt,now)
+  await run()
+  await run()
+  await run()
+  const done = (await schedule.get()).data()
+  assert.equal(done.state,'complete')
+  assert.equal(done.pending.length,0)
+  assert.equal(Object.keys(done.accepted).length,27)
+  assert.equal((await firstQuota.get()).get('reserved'),54)
+
 })
 
 test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', async () => {
@@ -965,4 +989,62 @@ test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', a
   await releaseOcEmail(projectId,'owner',day,2,request)
   assert.equal((await reserveOcEmail(projectId,'owner',2,{now:clock,request})).slots,2)
   assert.equal((await ledger.get()).get('reserved'),30)
+})
+
+test('clicked Daily Draft and marketing campaign overflow queues safely until the next daily allowance', async () => {
+  const { enqueueOcMail } = await import('../netlify/edge-functions/lib/ocMailQueue.js')
+  const { runOcMailQueue } = await import('../netlify/functions/lib/ocMailQueue.js')
+  now = Date.parse('2026-12-06T17:22:51Z')
+  const request = (url,options) => originalFetch(url.replace('https://firestore.googleapis.com','http://' + host),options)
+  const actor = 'fixture-admin'
+  const contact = 'retail-team@fixture.example'
+  const customer = 'owner@trade.fixture.example'
+  const source = db.batch()
+  source.set(db.doc('users/'+actor),{role:'admin'})
+  source.set(db.doc('marketing_contacts/'+contact),{email:contact,status:'subscribed',emailable:true,optin_time:'2026-10-01'})
+  source.set(db.doc('customers/trade-fixture'),{contact_email:customer})
+  source.set(db.doc('outreach_drafts/personal'),{status:'pending_review',customerId:'trade-fixture',customerEmail:customer,source:'customer',topicLabel:'Autumn gifts'})
+  source.set(db.doc('marketing_campaigns/promotional'),{status:'active',segment:{all:true},sent:{},failed:{}})
+  await source.commit()
+
+  const fields = {project:projectId,token:'owner',uid:actor,request,now:()=>now}
+  const plan = {kind:'daily-draft',referenceId:'personal',recipientKind:'customer',recipientId:'trade-fixture',
+    payload:{from:'Eddie <news@crystocraft.com>',to:customer,subject:'A personal note',text:'Copy approved at Send.'}}
+  const campaignPlan = {kind:'campaign',referenceId:'promotional',recipientKind:'contact',recipientId:contact,
+    payload:{from:'Crystocraft <news@crystocraft.com>',to:contact,subject:'Audience update',html:'<p>Approved copy</p>'}}
+  const [draft,campaign] = await Promise.all([enqueueOcMail({...fields,...plan}),enqueueOcMail({...fields,...campaignPlan})])
+  assert(draft.queued && campaign.queued)
+  assert.equal(draft.nextAt,Date.parse('2026-12-07T00:00:00Z'))
+  assert.equal((await db.doc('outreach_drafts/personal').get()).get('status'),'scheduled')
+  assert.ok((await db.doc('marketing_campaigns/promotional').get()).get('queued')[contact])
+  await enqueueOcMail({...fields,...plan})
+  assert.equal((await db.collection('oc_mail_queue').get()).size,2)
+
+  const sent = new Map()
+  const run = () => runOcMailQueue({db,config,now:()=>now,apiFetch:async(url,init)=>{
+    assert.equal(url,'https://api.resend.com/emails')
+    const key=init.headers['Idempotency-Key']
+    assert(!sent.has(key))
+    sent.set(key,JSON.parse(init.body))
+    return Response.json({id:'queued-receipt-'+sent.size})
+  }})
+  await run()
+  assert.equal(sent.size,0)
+  now = draft.nextAt
+  await db.doc('newsletter_send_quota/2026-12-07').set({reserved:28,includesManualHistory:true})
+  await Promise.all([run(),run()])
+  assert.equal(sent.size,2)
+  assert.equal((await db.doc('newsletter_send_quota/2026-12-07').get()).get('reserved'),30)
+  const personal = (await db.doc('outreach_drafts/personal').get()).data()
+  assert.equal(personal.status,'sent')
+  assert.equal(personal.reviewedBy,actor)
+  assert.ok(personal.sentAt)
+  assert.ok((await db.doc('customers/trade-fixture').get()).get('lastOutreachAt'))
+  assert.equal((await db.collection('customers/trade-fixture/enquiries').get()).size,1)
+  const saved = (await db.doc('marketing_campaigns/promotional').get()).data()
+  assert.ok(saved.sent[contact])
+  assert.equal(saved.queued[contact],undefined)
+  assert.equal([...sent.values()].find(row=>row.to===customer).text,plan.payload.text)
+  await run()
+  assert.equal(sent.size,2)
 })
