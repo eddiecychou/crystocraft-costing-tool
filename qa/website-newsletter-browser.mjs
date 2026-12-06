@@ -103,7 +103,22 @@ try {
     await page.goto(wp + (lang==='en' ? '/' : '/'+lang+'/'))
     assert.equal(await page.locator('form[action*="list-manage"]').count(),0)
     for (const source of ['footer','popup']) {
-      if (source==='popup') await page.getByRole('button',{name:copy[lang].title,exact:true}).click()
+      if (source==='popup') {
+        const launcher = page.getByRole('button', { name: copy[lang].title, exact: true })
+        // The storefront's Elementor category link can cover this corner on mobile.
+        if (size.width === 390) {
+          const reachable = await launcher.evaluate(button => {
+            const box = button.getBoundingClientRect()
+            const link = document.createElement('a')
+            link.href = '#category'
+            link.style.cssText = `position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;z-index:9999`
+            document.body.append(link)
+            return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button
+          })
+          assert.ok(reachable, 'mobile newsletter launcher must receive taps above the Elementor category link')
+        }
+        await launcher.click()
+      }
       const form = page.locator(source==='popup' ? '#cc-news-dialog form' : '[data-cc-newsletter-footer] form')
       const email = lang + '-' + source + '@example.invalid'
       await form.locator('[name=email]').fill(email)

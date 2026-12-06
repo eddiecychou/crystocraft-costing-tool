@@ -1,6 +1,6 @@
 # Website newsletter handoff
 
-Local candidate, 6 December 2026. The public URL stays `/api/subscribe`. The candidate implements it in the Node function `netlify/functions/newsletter.js` so Firestore can serialize consent and mail claims. WordPress posts to that single route. The two delivery switches default to off.
+Release candidate, 6 December 2026. See the [rollout and rollback checklist](../../docs/plans/V8.20-NEWSLETTER-RC.md) and [full-store staging results](../../docs/plans/V8.20-NEWSLETTER-HOSTED-STAGING.md). The public URL stays `/api/subscribe`. The candidate implements it in the Node function `netlify/functions/newsletter.js` so Firestore can serialize consent and mail claims. WordPress posts to that single route. The two delivery switches default to off.
 
 ## WordPress cutover
 
