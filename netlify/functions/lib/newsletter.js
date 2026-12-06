@@ -71,7 +71,7 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
   // Store the first exact request bytes and key. Ambiguous deliveries can be
   // retried inside the provider's deduplication window, never beyond it.
   async function deliver(kind, email, nonce) {
-    if (!config[kind]) return
+    if (!config[kind] && !(kind === 'welcome' && config.newSignupWelcome)) return
     if (!config.apiKey || !config.secret || !config.base?.startsWith('https://')) {
       throw problem(503, 'Email delivery is temporarily unavailable.')
     }
@@ -81,8 +81,9 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
       const isWelcome = kind === 'welcome'
       const directWelcome = isWelcome && row?.status === 'documented'
       const eligible = directWelcome
-        ? row.welcomeEligible === true && row.welcomeNonce === nonce && newsletterConsentBasis(row) === 'documented-form'
-        : row?.status === (isWelcome ? 'verified' : 'pending') && row.nonce === nonce
+        ? config.newSignupWelcome && row.welcomeEligible === true && row.welcomeNonce === nonce &&
+          newsletterConsentBasis(row) === 'documented-form'
+        : config[kind] && row?.status === (isWelcome ? 'verified' : 'pending') && row.nonce === nonce
       if (!eligible || row[kind]?.state === 'sent' || row[kind]?.state === 'daily-limit') return
       const prior = await history(db, tx, email)
       if (prior === 'suppressed' || (prior === 'review' && !isWelcome)) {
@@ -132,7 +133,7 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
       const patch = { updatedAt: stamp(), sources: FieldValue.arrayUnion(first.source), lastRequest: first, lastRequestAt: stamp() }
       if (!row?.evidence) Object.assign(patch, { email, evidence: first, requestedAt: stamp() })
       if (!row && !previous && config.formOptIn) {
-        const welcomeNonce = config.welcome ? randomUUID() : null
+        const welcomeNonce = config.newSignupWelcome ? randomUUID() : null
         tx.create(ref, { ...patch, status: 'documented', formConsentAt: stamp(),
           ...(welcomeNonce ? { welcomeEligible: true, welcomeNonce, welcome: { state: 'queued' } } : {}) })
         if (welcomeNonce) return { kind: 'welcome', nonce: welcomeNonce }
@@ -220,6 +221,16 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         return json(result, result.error ? 409 : 200)
       }
       if (url.pathname === '/api/newsletter-review' && req.method === 'GET') {
+        if (url.searchParams.get('check') === 'delivery') {
+          if (!await reviewerFor(req)) throw problem(403, 'Administrator access required.')
+          return json({
+            formOptIn: !!config.formOptIn,
+            newSignupWelcome: !!(config.formOptIn && config.newSignupWelcome),
+            confirmation: !!config.confirmation, confirmedWelcome: !!config.welcome,
+            manualNewsletter: !!manualSend, dailyLimit: NEWSLETTER_DAILY_LIMIT,
+            signedOptOutReady: !!(config.secret && config.base?.startsWith('https://')),
+          })
+        }
         if (!await authorized(req)) throw problem(403, 'Marketing access required.')
         const after = url.searchParams.get('after')
         let query = db.collection(collection).orderBy(FieldPath.documentId()).limit(51)

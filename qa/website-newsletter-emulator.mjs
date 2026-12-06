@@ -35,7 +35,7 @@ beforeEach(async () => {
   const res = await originalFetch('http://' + host + '/emulator/v1/projects/' + projectId + '/databases/(default)/documents', { method: 'DELETE' })
   assert.equal(res.status, 200)
   now = Date.now(); seen = new Map(); uncertain = false; attempts = 0
-  config.confirmation = false; config.welcome = false
+  config.confirmation = false; config.welcome = false; config.newSignupWelcome = false
   handler = newsletterHandler({ db, config, authorized: async r => r.headers.get('authorization') === 'Bearer fictional-review',
     now: () => now, send: async (bytes, key) => {
       attempts++
@@ -576,7 +576,7 @@ test('a fresh single opt-in welcomes once and shares the newsletter daily cap', 
   const quota = db.doc('newsletter_send_quota/' + new Date(now).toISOString().slice(0,10))
   try {
     assert.equal((await submit('footer',{email:earlier})).status,200)
-    config.welcome = true
+    config.newSignupWelcome = true
     config.confirmation = true
     assert.equal((await submit('popup',{email:earlier})).status,200)
     assert.equal(attempts,0)
@@ -613,7 +613,7 @@ test('a fresh single opt-in welcomes once and shares the newsletter daily cap', 
 
 test('an uncertain automatic welcome never reissues after a repeated signup', async () => {
   config.formOptIn = true
-  config.welcome = true
+  config.newSignupWelcome = true
   uncertain = true
   try {
     assert.equal((await submit()).status,200)
@@ -622,4 +622,61 @@ test('an uncertain automatic welcome never reissues after a repeated signup', as
     assert.equal((await state()).status,'documented')
     assert.equal(attempts,1)
   } finally { delete config.formOptIn }
+})
+
+test('the new-signup welcome switch cannot send for old confirmation links', async () => {
+  config.confirmation = true
+  assert.equal((await submit()).status,200)
+  const link = linkFrom()
+  config.confirmation = false
+  config.formOptIn = true
+  config.newSignupWelcome = true
+  assert.equal((await click(link)).status,200)
+  assert.equal((await state()).status,'verified')
+  assert.equal(attempts,1)
+  assert.equal(seen.size,1)
+  delete config.formOptIn
+})
+
+test('only administrators can check effective newsletter delivery settings', async () => {
+  const probe = newsletterHandler({db,config:{...config,formOptIn:true,newSignupWelcome:true},
+    authorized:async()=>true, reviewerFor:async r => r.headers.get('Authorization') === 'Bearer fixture-admin' ? 'fixture-admin' : null})
+  const url = base + '/api/newsletter-review?check=delivery'
+  assert.equal((await probe(new Request(url))).status,403)
+  const response = await probe(new Request(url,{headers:{Authorization:'Bearer fixture-admin'}}))
+  assert.equal(response.status,200)
+  assert.deepEqual(await response.json(),{formOptIn:true,newSignupWelcome:true,confirmation:false,confirmedWelcome:false,
+    manualNewsletter:false,dailyLimit:30,signedOptOutReady:true})
+})
+
+test('the native Netlify entry captures one single-opt-in welcome with the staging sender', async () => {
+  const settings = {
+    VITE_FIREBASE_PROJECT_ID:'crystocraft-newsletter-stage', FIREBASE_PROJECT_ID:'crystocraft-newsletter-stage',
+    SUBSCRIBE_ALLOWED_ORIGINS:origin, NEWSLETTER_PUBLIC_URL:base, NEWSLETTER_LINK_SECRET:'native-welcome-fixture',
+    NEWSLETTER_FORM_OPT_IN_ENABLED:'true', NEWSLETTER_SINGLE_OPT_IN_WELCOME_ENABLED:'true',
+    NEWSLETTER_CONFIRMATION_ENABLED:'false', NEWSLETTER_WELCOME_ENABLED:'false',
+  }
+  const saved = Object.fromEntries(Object.keys(settings).map(key => [key,process.env[key]]))
+  Object.assign(process.env,settings)
+  const synthetic = 'qa-footer-native-welcome@example.invalid'
+  try {
+    const responses = await Promise.all([entryPoint(req('footer',{email:synthetic})),
+      entryPoint(req('popup',{email:synthetic.toUpperCase()}))])
+    assert(responses.every(response => response.status === 200))
+    const row = await db.doc('website_newsletter/' + synthetic).get()
+    assert.equal(row.get('status'),'documented')
+    assert.equal(row.get('welcome.state'),'sent')
+    assert.equal(row.get('confirmation'),undefined)
+    const inbox = await db.collection('newsletter_mock_inbox').get()
+    assert.equal(inbox.size,1)
+    const message = inbox.docs[0].get('message')
+    assert.deepEqual(message.to,[synthetic])
+    assert.equal(message.subject,copy.en.welcome)
+    assert.match(message.headers['List-Unsubscribe'],/https:\/\/oc\.example\.invalid\/api\/newsletter-unsubscribe/)
+  } finally {
+    for (const [key,value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
 })
