@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { saveReviewedRoseDraft } from '../domain/reviewedRoseDraft'
 import { authedUser } from '../firebase'
 import { formatOcDateTime } from '../ocTime.js'
 import { monthlyHtml, renderNewsletterEmail, roseIntro, roseSubject } from '../../newsletter/content.js'
@@ -53,6 +55,16 @@ export function NewsletterDrafts({ reload }) {
   const [preview, setPreview] = useState(''), [locale, setLocale] = useState('en')
   const [subject, setSubject] = useState(roseSubject), [intro, setIntro] = useState(roseIntro)
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('')
+  const [savingRose, setSavingRose] = useState(false), [roseId, setRoseId] = useState(''), [roseError, setRoseError] = useState('')
+  async function saveRose() {
+    setSavingRose(true); setRoseError(''); setRoseId('')
+    try {
+      const id = await saveReviewedRoseDraft()
+      await reload()
+      setRoseId(id)
+    } catch (e) { setRoseError(e.message || 'Could not save the reviewed rose draft.') }
+    finally { setSavingRose(false) }
+  }
   const email = preview === 'confirmation' || preview === 'welcome' ? renderNewsletterEmail(preview, locale) : null
   async function save() {
     setBusy(true); setMessage('')
@@ -69,7 +81,10 @@ export function NewsletterDrafts({ reload }) {
       <button className="btn-secondary" aria-pressed={preview === 'confirmation'} onClick={() => setPreview(preview === 'confirmation' ? '' : 'confirmation')}>Preview confirmation email</button>
       <button className="btn-secondary" aria-pressed={preview === 'welcome'} onClick={() => setPreview(preview === 'welcome' ? '' : 'welcome')}>Preview welcome email</button>
       <button className="btn-secondary" onClick={() => setPreview(preview === 'monthly' ? '' : 'monthly')}>Draft monthly product update</button>
+      <button className="btn-secondary" disabled={savingRose} onClick={saveRose}>{savingRose ? 'Checking the reviewed rose issue…' : 'Save reviewed rose issue as draft'}</button>
     </div>
+    {roseError && <p role="alert">{roseError}</p>}
+    {roseId && <p role="status"><Link className="underline" to={'?tab=campaigns#draft-' + roseId}>Open saved rose draft</Link></p>}
     {email && <label className="block text-sm">Preview language
       <select className="input ml-2" value={locale} onChange={e => setLocale(e.target.value)}>
         {Object.entries(previewLanguages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>}

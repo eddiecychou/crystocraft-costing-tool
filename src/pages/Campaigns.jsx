@@ -1,6 +1,7 @@
 import { NewsletterDrafts } from '../components/WebsiteNewsletter'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -97,6 +98,16 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [subject, setSubject] = useState('')
   const [creating, setCreating] = useState(false)
   const editorRef = useRef(null)
+
+  const { hash, key: navigationKey } = useLocation()
+  useEffect(() => {
+    if (!hash.startsWith('#draft-')) return
+    const detail = document.getElementById(hash.slice(1))
+    if (detail) {
+      detail.open = true
+      detail.scrollIntoView({ block: 'start' })
+    }
+  }, [hash, navigationKey, campaigns, contactsLoading, customersLoading, loading])
 
   const reload = () => listCampaigns().then(setCampaigns).finally(() => setLoading(false))
   useEffect(() => { reload() }, [])
@@ -401,11 +412,11 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               <div className="min-w-0">
                 <div className="font-medium text-ink truncate">{c.name}</div>
                 <div className="text-xs text-ink-60 mt-0.5">
-                  {segmentLabel(c.segment)} · {sentCount} sent{failedCount ? `, ${failedCount} failed` : ''}
+                  {c.segment?.source === 'newsletter' && c.status === 'draft' && 'Draft · '}{segmentLabel(c.segment)} · {sentCount} sent{failedCount ? `, ${failedCount} failed` : ''}
                   {c.status === 'completed' && <span className="ml-2 inline-flex items-center gap-1 text-green-700"><CheckCircle2 size={12} /> Completed</span>}
                 </div>
               </div>
-              {c.segment?.source === 'newsletter' && <details className="min-w-0 flex-1">
+              {c.segment?.source === 'newsletter' && <details id={'draft-' + c.id} className="min-w-0 flex-1">
                 <summary className="cursor-pointer text-sm">Preview saved draft</summary>
                 <iframe title="Saved monthly draft" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
               </details>}

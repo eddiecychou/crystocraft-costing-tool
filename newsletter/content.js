@@ -74,7 +74,13 @@ function layout(title, body, lang = 'en') {
   return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><body style="margin:0;padding:24px 16px;background:#faf7f2;color:#27221e;font:16px/1.6 Arial,sans-serif"><main style="max-width:560px;background:white;padding:24px;margin:auto"><p style="letter-spacing:3px">CRYSTOCRAFT</p><h1 style="font:30px/1.2 Georgia,serif">${escapeHtml(title)}</h1>${body}</main></body></html>`
 }
 
-const wordmark = 'https://www.crystocraft.com/wp-content/uploads/2021/10/crystocraft-logo-h-600x97.png'
+const href = url => url ? ` href="${escapeHtml(url)}"` : ''
+const secondaryStyle = 'color:#702639;text-decoration:underline'
+export function newsletterFooterLink(label, url) {
+  return `<a${href(url)} style="${secondaryStyle}">${escapeHtml(label)}</a>`
+}
+
+export const wordmark = 'https://www.crystocraft.com/wp-content/uploads/2021/10/crystocraft-logo-h-600x97.png'
 
 // Keep mail copy separate from the versioned copy embedded in the WordPress snippet.
 const emailCopy = {
@@ -124,9 +130,7 @@ export function renderNewsletterEmail(kind, locale, links = {}) {
   const body = confirmation ? mail.request : mail.welcomeBody
   const primary = confirmation ? t.confirm : mail.retail
   const primaryUrl = confirmation ? links.confirm : links.shop
-  const href = url => url ? ` href="${escapeHtml(url)}"` : ''
   const textLink = (label, url) => url ? `${label}\n${url}` : label
-  const secondaryStyle = 'color:#702639;text-decoration:underline'
   const secondary = confirmation ? escapeHtml(mail.ignore) :
     `${escapeHtml(mail.sourcing)} <a${href(links.trade)} style="${secondaryStyle}">${escapeHtml(mail.wholesale)}</a>`
   const text = [subject, body, textLink(primary, primaryUrl),
@@ -143,7 +147,7 @@ export function renderNewsletterEmail(kind, locale, links = {}) {
 <p style="margin:0 0 20px;font:16px/1.6 Arial,Helvetica,sans-serif">${escapeHtml(body)}</p>
 <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td bgcolor="#702639" style="background-color:#702639;mso-padding-alt:12px 18px"><a${href(primaryUrl)} style="display:inline-block;padding:12px 18px;mso-padding-alt:0;color:#ffffff;text-decoration:none;font:bold 16px/1.4 Arial,Helvetica,sans-serif">${escapeHtml(primary)}</a></td></tr></table>
 <p style="margin:20px 0 24px;font:16px/1.6 Arial,Helvetica,sans-serif">${secondary}</p>
-<p style="margin:0;padding-top:16px;border-top:1px solid #ded9cf;font:14px/1.5 Arial,Helvetica,sans-serif"><a${href(links.unsubscribe)} style="${secondaryStyle}">${escapeHtml(t.unsubscribe)}</a></p>
+<p style="margin:0;padding-top:16px;border-top:1px solid #ded9cf;font:14px/1.5 Arial,Helvetica,sans-serif">${newsletterFooterLink(t.unsubscribe, links.unsubscribe)}</p>
 </td></tr></table><!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`
   return { subject, html, text }
