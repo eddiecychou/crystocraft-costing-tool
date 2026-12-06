@@ -6,7 +6,7 @@ import { formatOcDateTime } from '../ocTime.js'
 import { monthlyHtml, renderNewsletterEmail, roseIntro, roseSubject } from '../../newsletter/content.js'
 import { createCampaign } from '../domain/campaigns'
 
-const states = { pending: 'Awaiting email confirmation', verified: 'Email confirmed', documented: 'Documented form consent', review: 'Review only', suppressed: 'Suppressed', unsubscribed: 'Unsubscribed' }
+const states = { pending: 'Pending', review: 'Signup recorded', suppressed: 'Suppressed', unsubscribed: 'Unsubscribed' }
 
 export function NewsletterContacts() {
   const [rows, setRows] = useState(null), [next, setNext] = useState(null)
@@ -30,12 +30,12 @@ export function NewsletterContacts() {
     if (e.currentTarget.open && rows === null && !busy) load()
   }}>
     <summary className="cursor-pointer font-medium">Website newsletter subscriptions</summary>
-    <p className="my-2 text-sm">Email preferences apply to the newsletter only. Earlier website and imported contacts require separate newsletter consent review.</p>
+    <p className="my-2 text-sm">Signing up through the newsletter form is enough to subscribe.</p>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Loading subscriptions…</p>}
     {rows?.length === 0 && <p>No newsletter requests yet.</p>}
     {rows?.map(row => <details key={row.email} className="py-2 border-t border-ivory-dark text-sm">
-      <summary className="cursor-pointer break-words">{row.email} · {states[row.status === 'documented' && row.consentBasis !== 'documented-form' ? 'review' : row.status] || 'Review only'}</summary>
+      <summary className="cursor-pointer break-words">{row.email} · {states[row.status] || (row.consentBasis ? 'Subscribed' : 'Signup recorded')}</summary>
       <dl className="mt-2 grid gap-1">
         <div><dt className="inline font-medium">Signup </dt><dd className="inline">{row.sources.join(', ')} {row.evidence?.locale} · {row.requestedAt && formatOcDateTime(row.requestedAt)}</dd></div>
         {row.evidence && <><div className="break-all">{row.evidence.page}</div><div>{row.evidence.wording} ({row.evidence.version})</div>

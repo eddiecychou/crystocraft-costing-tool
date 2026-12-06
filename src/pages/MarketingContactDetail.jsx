@@ -75,14 +75,14 @@ export default function MarketingContactDetail() {
       onPatched={(patch) => setContact(prev => ({ ...prev, ...patch }))}
       onDeleted={() => navigate(contactsUrl)}
       contactsUrl={contactsUrl}
-      newsletterReview={role === 'admin' && contact.source_import === 'wordpress_signup' && contact.audiences.includes('website')
+      olderSignup={role === 'admin' && contact.source_import === 'wordpress_signup' && contact.audiences.includes('website')
         ? <LegacyNewsletterReview key={id} id={id} /> : null}
     />
 
   )
 }
 
-function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsUrl, newsletterReview }) {
+function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsUrl, olderSignup }) {
   const [f, setF] = useState({
     first_name: contact.first_name, last_name: contact.last_name, email: contact.email,
     company: contact.company, country: contact.country, phone: contact.phone,
@@ -187,8 +187,6 @@ function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsU
         </button>
       </div>
 
-      {newsletterReview}
-
       {error && (
         <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-none px-3 py-2 mb-3">
           <AlertCircle size={16} /> {error}
@@ -280,7 +278,7 @@ function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsU
           </span>
         </label>
         <p className="text-2xs text-ink-60">
-          Status drives emailability automatically (only "subscribed" is emailable). Changing the email moves the record.
+          Changing the email moves the contact record.
         </p>
       </div>
 
@@ -288,6 +286,7 @@ function ContactDetailForm({ contact, customers, onPatched, onDeleted, contactsU
         <button onClick={save} disabled={busy} className="btn-primary text-sm">{busy ? 'Saving…' : 'Save'}</button>
         {saved && <span className="text-sm text-green-600">Saved ✓</span>}
       </div>
+      {olderSignup && <div className="mt-4">{olderSignup}</div>}
     </div>
   )
 }

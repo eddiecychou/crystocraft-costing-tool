@@ -163,10 +163,36 @@ try {
   assert.equal((await db.doc('website_newsletter/'+inbox).get()).get('status'),'unsubscribed')
   config.confirmation = false; config.welcome = false
   console.log('PASS fictional inbox confirmation, welcome, and unsubscribe links through Chrome')
+  config.formOptIn = true
+  const legacy = 'older-signup@example.invalid'
+  await db.doc('marketing_contacts/' + legacy).set({
+    email: legacy, audiences: ['website'], status: 'subscribed', emailable: true, source_import: 'wordpress_signup',
+  })
+  const singleOptIn = 'single-opt-in@example.invalid'
+  await page.goto(wp+'/')
+  await signup.locator('[name=email]').fill(singleOptIn)
+  await signup.locator('[type=submit]').click()
+  await signup.getByText(copy.en.received).waitFor()
+  assert.equal((await db.doc('website_newsletter/' + singleOptIn).get()).get('status'), 'documented')
+
+  await page.setViewportSize({width: 1280, height: 800})
   await page.goto(oc+'/marketing?tab=contacts')
+  await page.getByRole('button', {name: /^B2C/}).click()
+  await page.locator('select').filter({has: page.locator('option[value="website"]')}).selectOption('website')
+  await page.getByRole('row').filter({hasText: legacy}).getByText('Signed up', {exact: true}).waitFor()
+  assert.equal(await page.getByText('Campaign consent review').count(), 0)
+  assert.equal((await db.doc('website_newsletter/' + legacy).get()).exists, false)
+
   await page.getByText('Website newsletter subscriptions',{exact:true}).click()
-  await page.getByText('en-footer@example.invalid · Awaiting email confirmation').click()
+  await page.getByText(singleOptIn + ' · Subscribed',{exact:true}).waitFor()
+  await page.getByText(inbox + ' · Unsubscribed',{exact:true}).waitFor()
+  await page.getByText('en-footer@example.invalid · Pending',{exact:true}).click()
   await page.locator('details[open] > dl').getByText(copy.en.consent,{exact:false}).waitFor()
+  await page.setViewportSize({width: 375, height: 812})
+  await page.getByText(singleOptIn + ' · Subscribed',{exact:true}).waitFor({state: 'visible'})
+  assert.equal(mail.length, 2)
+  console.log('PASS OC signup labels at desktop and mobile, pending and unsubscribe status, and zero single-opt-in emails')
+  await page.setViewportSize({width: 1280, height: 800})
   await page.getByRole('button',{name:'Campaigns',exact:true}).click()
   const beforePreview = mail.length
   for (const kind of ['confirmation', 'welcome']) {

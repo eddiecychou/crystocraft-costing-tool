@@ -30,10 +30,10 @@ export default function LegacyNewsletterReview({ id }) {
   }
 
   return <details className="card p-4">
-    <summary className="cursor-pointer font-medium">Review legacy newsletter consent</summary>
-    {saved ? <p role="status" className="mt-3">Newsletter consent documented. Mailbox confirmation status was unchanged.</p> :
+    <summary className="cursor-pointer font-medium">Record an older newsletter signup</summary>
+    {saved ? <p role="status" className="mt-3">Newsletter signup recorded.</p> :
       <form className="mt-3 space-y-3" onSubmit={approve}>
-        <p className="text-sm">Use an independent submission receipt that identifies the original newsletter form, the email address and the signup time.</p>
+        <p className="text-sm">Use this for an older signup when you have its original newsletter form receipt.</p>
         <label className="block text-sm">Archived newsletter form
           <select className="input w-full" value={form} required onChange={e => { setForm(e.target.value); setCheckedReceipt(false) }}>
             <option value="">Choose the original form</option>

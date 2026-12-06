@@ -28,6 +28,21 @@ const STATUS_STYLE = {
   unsubscribed:  'bg-amber-100 text-amber-700',
   cleaned:       'bg-red-100 text-red-700',
 }
+const STATUS_LABEL = {
+  subscribed: 'Subscribed',
+  nonsubscribed: 'Not subscribed',
+  unsubscribed: 'Unsubscribed',
+  cleaned: 'Bounced',
+}
+
+function ContactStatus({ contact }) {
+  const websiteSignup = contact.status === 'subscribed' &&
+    (contact.source_import === 'wordpress_signup' || contact.audiences.includes('website'))
+  const label = websiteSignup ? 'Signed up' : STATUS_LABEL[contact.status] || contact.status
+  const style = websiteSignup ? STATUS_STYLE.nonsubscribed : STATUS_STYLE[contact.status]
+  return <span className={`inline-block px-1.5 py-0.5 rounded-none text-xs ${style || STATUS_STYLE.nonsubscribed}`}>{label}</span>
+}
+
 const AUD_STYLE = {
   trade:   'bg-indigo-100 text-indigo-700',
   retail:  'bg-teal-100 text-teal-700',
@@ -467,7 +482,7 @@ export default function MarketingContacts({ onSendEmail }) {
   const initialView = loadViewState()
   const [search, setSearch] = useState(initialView.search || '')
   const [audience, setAudience] = useState(initialView.audience || '')
-  const [status, setStatus] = useState(initialView.status ?? 'subscribed')  // default to the emailable list
+  const [status, setStatus] = useState(initialView.status ?? 'subscribed')  // default to recorded subscriptions
   // Whether the contact is actually linked to a real app Customer record
   // (possible_customer_match) — NOT the softer is_customer flag, which used
   // to drive a "Customer + prospect" filter the owner found too vague:
@@ -692,10 +707,10 @@ export default function MarketingContacts({ onSendEmail }) {
         <div className="flex gap-2 flex-wrap">
           <select className="input flex-1 min-w-[110px]" value={status} onChange={e => setStatus(e.target.value)}>
             <option value="">All statuses</option>
-            <option value="subscribed">Subscribed (emailable)</option>
-            <option value="nonsubscribed">Non-subscribed</option>
+            <option value="subscribed">Signed up or subscribed</option>
+            <option value="nonsubscribed">Not subscribed</option>
             <option value="unsubscribed">Unsubscribed</option>
-            <option value="cleaned">Cleaned (bounced)</option>
+            <option value="cleaned">Bounced</option>
           </select>
           <select className="input flex-1 min-w-[110px]" value={audience} onChange={e => setAudience(e.target.value)}>
             <option value="">{group === 'all' ? 'All audiences' : group === 'b2b' ? 'All B2B' : 'All B2C'}</option>
@@ -826,7 +841,7 @@ export default function MarketingContacts({ onSendEmail }) {
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <span className={`inline-block px-1.5 py-0.5 rounded-none text-xs ${STATUS_STYLE[c.status] || 'bg-ivory-dark text-ink-60'}`}>{c.status === 'subscribed' && !legacyCampaignEligible(c) ? 'Campaign consent review' : c.status}</span>
+                    <ContactStatus contact={c} />
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Link to={`/marketing-contacts/${c.id}`} title="Edit contact"
