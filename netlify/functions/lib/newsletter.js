@@ -233,6 +233,23 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         }
         if (!await authorized(req)) throw problem(403, 'Marketing access required.')
         const after = url.searchParams.get('after')
+        if (url.searchParams.get('view') === 'automatic-welcomes') {
+          let sent = db.collection(collection).orderBy('welcome.at','desc').orderBy(FieldPath.documentId(),'desc').limit(51)
+          if (after) {
+            if (!validEmail(after)) throw bad()
+            const cursor = await refFor(after).get()
+            if (!cursor.get('welcome.at')) throw bad()
+            sent = sent.startAfter(cursor)
+          }
+          const docs = (await sent.get()).docs
+          const rows = docs.slice(0,50).flatMap(doc => {
+            const r = doc.data()
+            if (r.welcome?.state !== 'sent') return []
+            return [{ email: doc.id, subject: copy[language(r.evidence?.locale)].welcome,
+              sentAt: r.welcome.at.toDate(), mock: r.welcome.providerId?.startsWith('mock-') === true }]
+          })
+          return json({ rows, next: docs.length > 50 ? docs[49].id : null })
+        }
         let query = db.collection(collection).orderBy(FieldPath.documentId()).limit(51)
         if (after) query = query.startAfter(after)
         const docs = (await query.get()).docs

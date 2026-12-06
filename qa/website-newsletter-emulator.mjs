@@ -680,3 +680,25 @@ test('the native Netlify entry captures one single-opt-in welcome with the stagi
     }
   }
 })
+
+test('automatic welcome history paginates sent records and omits pending requests and private provider data', async () => {
+  const historyRoute = base + '/api/newsletter-review?view=automatic-welcomes'
+  const auth = { headers: {Authorization:'Bearer fictional-review'} }
+  const group = db.batch()
+  const emails = Array.from({length:51},(_,n) => 'welcome-' + n + '@example.invalid')
+  for (const [index,address] of emails.entries()) {
+    group.set(db.doc('website_newsletter/' + address),{evidence:{locale:'en'},status:'documented',
+      welcome:{state:'sent',at:new Date(now+index),providerId:'mock-hidden-id'}})
+  }
+  group.set(db.doc('website_newsletter/waiting@example.invalid'),{welcome:{state:'queued'},status:'documented'})
+  await group.commit()
+  assert.equal((await handler(new Request(historyRoute))).status,403)
+  const first = await (await handler(new Request(historyRoute,auth))).json()
+  assert.equal(first.rows.length,50)
+  assert.deepEqual(first.rows.map(row=>row.email),emails.slice(1).reverse())
+  assert(first.rows.every(row=>row.mock && row.subject==='Welcome to Crystocraft' && row.sentAt))
+  assert.doesNotMatch(JSON.stringify(first),/providerId|mock-hidden-id|waiting@/)
+  const second = await (await handler(new Request(historyRoute+'&after='+encodeURIComponent(first.next),auth))).json()
+  assert.deepEqual(second.rows.map(row=>row.email),[emails[0]])
+  assert.equal(second.next,null)
+})

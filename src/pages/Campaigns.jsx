@@ -1,11 +1,11 @@
-import { NewsletterDrafts } from '../components/WebsiteNewsletter'
+import { AutomaticSignupEmail, AutomaticWelcomeHistory } from '../components/WebsiteNewsletter'
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
 import { formatOcDateTime } from '../ocTime'
 import NewsletterMockBatch from '../components/NewsletterMockBatch'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
 import { Send, Loader2, CheckCircle2 } from 'lucide-react'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -62,7 +62,7 @@ function segmentFromValue(v, presetIds) {
 
 function segmentLabel(segment) {
   if (!segment) return '—'
-  if (segment.source === 'newsletter') return 'Website newsletter subscribers'
+  if (segment.source === 'newsletter') return 'Newsletter'
   // Retail Customer Campaigns (2026-08-22) — a separate audience source,
   // never mixed with the marketing_contacts segments below. v1 has no
   // sub-segmentation within it (see eligibleRetailCustomers's own comment).
@@ -139,6 +139,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
   const [creating, setCreating] = useState(false)
+  const [savedDraft, setSavedDraft] = useState('')
+  const [historyFilter, setHistoryFilter] = useState('all')
   const editorRef = useRef(null)
 
   const { hash, key: navigationKey } = useLocation()
@@ -275,14 +277,24 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     })
   }
 
-  async function handleCreate() {
+  async function handleCreate(newsletterDraft) {
     if (!name.trim() || !subject.trim()) {
       setError('Name and subject are required.'); return
     }
-    setCreating(true); setError('')
+    setCreating(true); setError(''); setSavedDraft('')
     try {
       const { design, html } = await exportDesign()
-      await createCampaign({ name: name.trim(), subject: subject.trim(), bodyHtml: html, design, segment })
+      const draft = { name:name.trim(), subject:subject.trim(), bodyHtml:html, design, segment }
+      if (newsletterDraft) {
+        if (typeof html !== 'string' || html.length > 150_000 || !/<\/body>/i.test(html))
+          throw Error('The newsletter is too large or incomplete. Check the design in the editor.')
+        const plain = new DOMParser().parseFromString(html,'text/html')
+        plain.querySelectorAll('script,style').forEach(node => node.remove())
+        draft.bodyText = plain.body.textContent.trim().slice(0,10_000)
+        draft.segment = { source:'newsletter' }
+      }
+      const id = await createCampaign(draft)
+      if (newsletterDraft) setSavedDraft(id)
       setName(''); setSubject(''); setLoadedTemplateId(null)
       editorRef.current?.editor?.loadDesign({ body: { rows: [] } })
       await reload()
@@ -343,109 +355,43 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
 
   return (
     <div className="p-4 md:p-6 max-w-5xl space-y-8">
-      <NewsletterDrafts reload={reload} />
+      <AutomaticSignupEmail />
       {localPresetIds?.length > 0 && <p className="text-sm" role="status">
         {presetEmails.length} {presetEmails.length === 1 ? 'contact' : 'contacts'} with email selected from Contacts. Open a newsletter draft to review the recipients.
       </p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <details className="card p-5 space-y-4">
-        <summary className="cursor-pointer text-sm text-ink">Other campaign tools</summary>
+      <section className="card p-5 space-y-4">
+        <h2 className="text-lg">Newsletter editor</h2>
 
         <div className="grid md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-ink-60 mb-1">Campaign name (internal)</label>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Q3 2026 wholesale re-engagement"
-              className="input w-full" />
+            <label htmlFor="newsletter-name" className="label">Draft name</label>
+            <input id="newsletter-name" value={name} onChange={e => setName(e.target.value)} className="input w-full" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-ink-60 mb-1">Subject</label>
-            <input value={subject} onChange={e => setSubject(e.target.value)} className="input w-full" />
+            <label htmlFor="newsletter-subject" className="label">Subject</label>
+            <input id="newsletter-subject" value={subject} onChange={e => setSubject(e.target.value)} className="input w-full" />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-ink-60 mb-1">Audience</label>
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-1.5 text-sm text-ink-80">
-              <input type="radio" name="audienceSource" checked={audienceSource === 'contacts'}
-                onChange={() => setAudienceSource('contacts')} />
-              Marketing Contacts
-            </label>
-            <label className="flex items-center gap-1.5 text-sm text-ink-80">
-              <input type="radio" name="audienceSource" checked={audienceSource === 'customers'}
-                onChange={() => setAudienceSource('customers')} />
-              Retail Customers
-            </label>
-          </div>
-        </div>
-
-        {audienceSource === 'contacts' ? (
-          <fieldset className="space-y-2">
-            <legend className="label">Contact group</legend>
-            <div className="flex flex-wrap gap-2">
-              {segOptions.filter(option => !option.v.startsWith('tag:')).map(option => (
-                <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
-                  onClick={() => setSegValue(option.v)}>{option.label}</button>
-              ))}
-            </div>
-            <details className="space-y-2">
-              <summary className="cursor-pointer text-sm">{segValue.startsWith('tag:') ? segmentLabel(segment) : 'Find a tag'}</summary>
-              <label className="block">
-                <span className="label">Search tags</span>
-                <input className="input w-full md:w-96" value={tagSearch} onChange={e => setTagSearch(e.target.value)} />
-              </label>
-              {tagSearch.trim() && <div className="flex flex-wrap gap-2">
-                {segOptions.filter(option => option.v.startsWith('tag:') &&
-                  option.v.slice(4).toLowerCase().includes(tagSearch.trim().toLowerCase())).slice(0, 20).map(option => (
-                  <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
-                    onClick={() => setSegValue(option.v)}>{option.v.slice(4)}</button>
-                ))}
-              </div>}
-            </details>
-            <div className="text-xs text-ink-60">{previewCount.toLocaleString()} subscribed contact{previewCount === 1 ? '' : 's'} match this group</div>
-          </fieldset>
-        ) : (
-          <div>
-            {/* No sub-segmentation yet — see eligibleRetailCustomers's own
-                comment for why v1 is "every retail customer," full stop. */}
-            <div className="text-sm text-ink-80">All retail customers</div>
-            <div className="text-xs text-ink-60 mt-1">
-              {previewCount.toLocaleString()} retail customer{previewCount === 1 ? '' : 's'} eligible to receive email
-              (excludes anyone unsubscribed, bounced, or without an email on file)
-            </div>
-          </div>
-        )}
-
-        <div>
-          <label className="block text-xs font-medium text-ink-60 mb-1">Start from a template (optional)</label>
+          <label htmlFor="newsletter-template" className="label">Template</label>
           <div className="flex items-center gap-2 flex-wrap">
-            <select value={loadedTemplateId || ''} onChange={e => applyTemplate(e.target.value)} className="input w-full md:w-96">
-              <option value="" disabled>{templates.length ? 'Choose a template…' : 'No templates yet — save one below'}</option>
+            <select id="newsletter-template" value={loadedTemplateId || ''} onChange={e => applyTemplate(e.target.value)} className="input w-full md:w-96">
+              <option value="" disabled>Choose a saved template</option>
               {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-            {loadedTemplateId && (
-              <button type="button" onClick={handleUpdateTemplate} disabled={savingTemplate}
-                      className="text-xs text-brand-600 hover:text-brand-800 disabled:opacity-50 whitespace-nowrap">
-                {savingTemplate ? 'Updating…' : 'Update this template'}
-              </button>
-            )}
-            <button type="button" onClick={handleSaveAsTemplate} disabled={savingTemplate}
-                    className="text-xs text-brand-600 hover:text-brand-800 disabled:opacity-50 whitespace-nowrap">
-              {savingTemplate ? 'Saving…' : '+ Save as new template'}
+            <button type="button" onClick={handleSaveAsTemplate} disabled={savingTemplate} className="btn-secondary">
+              Save as new template
             </button>
+            {loadedTemplateId && <>
+              <button type="button" onClick={handleUpdateTemplate} disabled={savingTemplate} className="btn-secondary">
+                Update template
+              </button>
+              <button type="button" onClick={() => handleDeleteTemplate(loadedTemplateId, templates.find(t => t.id === loadedTemplateId)?.name)}
+                className="text-xs text-red-700">Delete selected template</button>
+            </>}
           </div>
-          <div className="text-2xs text-ink-60 mt-1">Fills the subject and message below — edit freely before sending.</div>
-          {templates.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap mt-1.5">
-              {templates.map(t => (
-                <span key={t.id} className="inline-flex items-center gap-1 text-2xs text-ink-60 bg-ivory rounded-none px-1.5 py-0.5">
-                  {t.name}
-                  <button type="button" onClick={() => handleDeleteTemplate(t.id, t.name)}
-                          className="text-platinum hover:text-red-500" title={`Delete "${t.name}"`}>×</button>
-                </span>
-              ))}
-            </div>
-          )}
         </div>
 
         <div>
@@ -460,15 +406,101 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
           </div>
         </div>
 
-        <button onClick={handleCreate} disabled={creating} className="btn-primary">
-          {creating ? 'Creating…' : 'Create campaign'}
-        </button>
-      </details>
+        <div className="flex flex-wrap gap-3 items-center">
+          <button onClick={() => handleCreate(true)} disabled={creating || !name.trim() || !subject.trim()} className="btn-primary">
+            {creating ? 'Saving…' : 'Save newsletter draft'}
+          </button>
+          {savedDraft && <Link className="underline text-sm" to={'?tab=campaigns#draft-' + savedDraft}>Open saved newsletter draft</Link>}
+        </div>
 
-      <div className="space-y-3">
-        <h2 className="text-sm text-ink">Campaigns</h2>
-        {campaigns.length === 0 && <div className="text-sm text-ink-60">No campaigns yet.</div>}
-        {campaigns.map(c => {
+        <details className="space-y-3">
+          <summary className="cursor-pointer text-sm">Other campaign tools</summary>
+          <div>
+            <label className="block text-xs font-medium text-ink-60 mb-1">Audience</label>
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-1.5 text-sm text-ink-80">
+                <input type="radio" name="audienceSource" checked={audienceSource === 'contacts'}
+                  onChange={() => setAudienceSource('contacts')} />
+                Marketing Contacts
+              </label>
+              <label className="flex items-center gap-1.5 text-sm text-ink-80">
+                <input type="radio" name="audienceSource" checked={audienceSource === 'customers'}
+                  onChange={() => setAudienceSource('customers')} />
+                Retail Customers
+              </label>
+            </div>
+          </div>
+
+          {audienceSource === 'contacts' ? (
+            <fieldset className="space-y-2">
+              <legend className="label">Contact group</legend>
+              <div className="flex flex-wrap gap-2">
+                {segOptions.filter(option => !option.v.startsWith('tag:')).map(option => (
+                  <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
+                    onClick={() => setSegValue(option.v)}>{option.label}</button>
+                ))}
+              </div>
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-sm">{segValue.startsWith('tag:') ? segmentLabel(segment) : 'Find a tag'}</summary>
+                <label className="block">
+                  <span className="label">Search tags</span>
+                  <input className="input w-full md:w-96" value={tagSearch} onChange={e => setTagSearch(e.target.value)} />
+                </label>
+                {tagSearch.trim() && <div className="flex flex-wrap gap-2">
+                  {segOptions.filter(option => option.v.startsWith('tag:') &&
+                    option.v.slice(4).toLowerCase().includes(tagSearch.trim().toLowerCase())).slice(0, 20).map(option => (
+                    <button key={option.v} type="button" className={`btn-secondary text-sm ${segValue === option.v ? 'ring-1 ring-brand-600' : ''}`} aria-pressed={segValue === option.v}
+                      onClick={() => setSegValue(option.v)}>{option.v.slice(4)}</button>
+                  ))}
+                </div>}
+              </details>
+              <div className="text-xs text-ink-60">{previewCount.toLocaleString()} subscribed contact{previewCount === 1 ? '' : 's'} match this group</div>
+            </fieldset>
+          ) : (
+            <div>
+              {/* No sub-segmentation yet — see eligibleRetailCustomers's own
+                  comment for why v1 is "every retail customer," full stop. */}
+              <div className="text-sm text-ink-80">All retail customers</div>
+              <div className="text-xs text-ink-60 mt-1">
+                {previewCount.toLocaleString()} retail customer{previewCount === 1 ? '' : 's'} eligible to receive email
+                (excludes anyone unsubscribed, bounced, or without an email on file)
+              </div>
+            </div>
+          )}
+
+
+          <button onClick={() => handleCreate(false)} disabled={creating} className="btn-secondary">Create contact campaign</button>
+        </details>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg">Newsletter drafts</h2>
+        {campaigns.filter(c => c.segment?.source === 'newsletter' && c.status === 'draft').map(c => (
+          <details key={c.id} id={'draft-' + c.id} className="card p-4">
+            <summary className="cursor-pointer font-medium break-words">{c.name}</summary>
+            <p className="text-sm text-ink-60 my-2">Subject · {c.subject}</p>
+            <iframe title="Newsletter draft preview" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
+            {canPreviewRecipients && <NewsletterMockBatch key={presetEmails.join(',')} id={c.id} people={newsletterPeople}
+              initialEmails={presetEmails} />}
+          </details>
+        ))}
+        {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
+          <p className="text-sm text-ink-60">No newsletter drafts yet.</p>}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg">Email activity</h2>
+        <div className="flex flex-wrap gap-2" aria-label="Email activity filter">
+          {[['all','All emails'],['automatic','Automatic welcomes'],['manual','Manual campaigns']].map(([id,label]) => (
+            <button key={id} type="button" className={`btn-secondary text-sm ${historyFilter === id ? 'ring-1 ring-brand-600' : ''}`}
+              aria-pressed={historyFilter === id} onClick={() => setHistoryFilter(id)}>{label}</button>
+          ))}
+        </div>
+        {historyFilter !== 'manual' && <AutomaticWelcomeHistory />}
+        {historyFilter !== 'automatic' && <div className="space-y-3">
+          <h3 className="font-medium">Manual campaigns</h3>
+          {!campaigns.some(c => c.status !== 'draft') && <p className="text-sm text-ink-60">No manual campaigns yet.</p>}
+          {campaigns.filter(c => c.status !== 'draft').map(c => {
           const { remaining } = c.segment?.source === 'customers'
             ? eligibleRetailCustomers(c, allCustomers, BATCH_SIZE)
             : eligibleContacts(c, contacts, BATCH_SIZE)
@@ -486,11 +518,6 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
                   {c.status === 'completed' && <span className="ml-2 inline-flex items-center gap-1 text-green-700"><CheckCircle2 size={12} /> Completed</span>}
                 </div>
               </div>
-              {c.segment?.source === 'newsletter' && <details id={'draft-' + c.id} className="min-w-0 flex-1">
-                <summary className="cursor-pointer text-sm">Preview saved draft</summary>
-                <iframe title="Saved monthly draft" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
-                {canPreviewRecipients && c.status === 'draft' && <NewsletterMockBatch key={presetEmails.join(',')} id={c.id} people={newsletterPeople} initialEmails={presetEmails} />}
-              </details>}
               {c.status !== 'completed' && c.status !== 'draft' && c.segment?.source !== 'newsletter' && (
                 <button onClick={() => handleSendBatch(c)} disabled={isSending || remaining === 0} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
                   {isSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
@@ -500,8 +527,9 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               {(sentCount > 0 || failedCount > 0) && <CampaignRecipientHistory campaign={c} contacts={contacts} customers={allCustomers} sent={sent} failed={failed} />}
             </div>
           )
-        })}
-      </div>
+          })}
+        </div>}
+      </section>
     </div>
   )
 }

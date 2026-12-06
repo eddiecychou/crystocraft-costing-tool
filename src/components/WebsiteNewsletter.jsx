@@ -1,10 +1,7 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { saveReviewedRoseDraft } from '../domain/reviewedRoseDraft'
-import { authedUser } from '../firebase'
+import { useEffect, useState } from 'react'
+import { authHeader, authedUser } from '../firebase'
 import { formatOcDateTime } from '../ocTime.js'
-import { introductionHtml, monthlyHtml, renderNewsletterEmail, roseIntro, roseSubject } from '../../newsletter/content.js'
-import { createCampaign } from '../domain/campaigns'
+import { renderNewsletterEmail } from '../../newsletter/content.js'
 
 const welcomeStates = {
   queued: 'Pending',
@@ -63,78 +60,75 @@ export function NewsletterContacts() {
 
 const previewLanguages = { en: 'English', 'zh-hant': '繁體中文', ja: '日本語', es: 'Español', fr: 'Français' }
 
-export function NewsletterDrafts({ reload }) {
-  const [preview, setPreview] = useState(''), [locale, setLocale] = useState('en')
-  const [subject, setSubject] = useState(roseSubject), [intro, setIntro] = useState(roseIntro)
-  const [introductionSubject, setIntroductionSubject] = useState('')
-  const [introductionBody, setIntroductionBody] = useState('')
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState('')
-  const [savingRose, setSavingRose] = useState(false), [roseId, setRoseId] = useState(''), [roseError, setRoseError] = useState('')
-  async function saveRose() {
-    setSavingRose(true); setRoseError(''); setRoseId('')
-    try {
-      const id = await saveReviewedRoseDraft()
-      await reload()
-      setRoseId(id)
-    } catch (e) { setRoseError(e.message || 'Could not save the reviewed rose draft.') }
-    finally { setSavingRose(false) }
-  }
-  const email = preview === 'confirmation' || preview === 'welcome' ? renderNewsletterEmail(preview, locale) : null
-  const isIntroduction = preview === 'introduction'
-  const draftSubject = isIntroduction ? introductionSubject.trim() : subject.trim()
-  const draftBody = isIntroduction ? introductionBody.trim() : intro.trim()
-  const draftHtml = isIntroduction ? introductionHtml(draftSubject, draftBody) : monthlyHtml(draftSubject, draftBody)
-  const savedMessage = isIntroduction ? 'Introduction draft saved.' : 'Monthly draft saved.'
-
-  function togglePreview(kind) {
-    setPreview(preview === kind ? '' : kind)
-    setMessage('')
-  }
-
-  async function save() {
-    setBusy(true); setMessage('')
-    try {
-      await createCampaign({ name: (isIntroduction ? 'Introduction · ' : 'Monthly product update · ') + draftSubject,
-        subject: draftSubject, bodyHtml: draftHtml, ...(isIntroduction ? { bodyText: draftBody } : {}), design: null, segment: { source: 'newsletter' } })
-      await reload()
-      setMessage(savedMessage)
-    } catch { setMessage('Could not save the newsletter draft.') } finally { setBusy(false) }
-  }
+export function AutomaticSignupEmail() {
+  const [preview, setPreview] = useState(false), [locale, setLocale] = useState('en')
+  const email = preview ? renderNewsletterEmail('welcome', locale) : null
   return <section className="card p-5 space-y-3">
-    <h2 className="text-lg">Website newsletter</h2>
-    <div className="flex gap-2 flex-wrap">
-      <button className="btn-secondary" disabled={busy} onClick={() => togglePreview('introduction')}>Draft a prospect introduction</button>
-      <button className="btn-secondary" disabled={busy} aria-pressed={preview === 'confirmation'} onClick={() => togglePreview('confirmation')}>Preview confirmation email</button>
-      <button className="btn-secondary" disabled={busy} aria-pressed={preview === 'welcome'} onClick={() => togglePreview('welcome')}>Preview welcome email</button>
-      <button className="btn-secondary" disabled={busy} onClick={() => togglePreview('monthly')}>Draft monthly product update</button>
-      <button className="btn-secondary" disabled={savingRose} onClick={saveRose}>{savingRose ? 'Checking the reviewed rose issue…' : 'Save reviewed rose issue as draft'}</button>
-    </div>
-    {roseError && <p role="alert">{roseError}</p>}
-    {roseId && <p role="status"><Link className="underline" to={'?tab=campaigns#draft-' + roseId}>Open saved rose draft</Link></p>}
-    {email && <label className="block text-sm">Preview language
-      <select className="input ml-2" value={locale} onChange={e => setLocale(e.target.value)}>
-        {Object.entries(previewLanguages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>}
-    {isIntroduction && <div className="space-y-2">
-      <label className="block text-sm">Subject<input className="input w-full" maxLength="200" value={introductionSubject}
-        onChange={e => { setIntroductionSubject(e.target.value); setMessage('') }} /></label>
-      <label className="block text-sm">Message<textarea className="input w-full" rows="5" maxLength="10000" value={introductionBody}
-        onChange={e => { setIntroductionBody(e.target.value); setMessage('') }} /></label>
-      <button className="btn-primary" disabled={busy || !draftSubject || !draftBody || message === savedMessage} onClick={save}>
-        Save introduction draft
-      </button>
-    </div>}
-    {preview === 'monthly' && <div className="space-y-2">
-      <label className="block text-sm">Monthly subject<input className="input w-full" maxLength="200" value={subject} onChange={e => { setSubject(e.target.value); setMessage('') }} /></label>
-      <label className="block text-sm">Introduction<textarea className="input w-full" rows="3" value={intro} onChange={e => { setIntro(e.target.value); setMessage('') }} /></label>
-      <button className="btn-primary" disabled={busy || !subject.trim() || !intro.trim() || message === 'Monthly draft saved.'} onClick={save}>Save monthly draft</button>
-    </div>}
-    {message && <p role="status" className="text-sm">{message}</p>}
-    {email && <p className="text-sm">Subject · <strong>{email.subject}</strong></p>}
-    {preview && <iframe title="Newsletter email preview" className={`w-full border border-ivory-dark ${email ? 'h-[42rem] sm:h-[35rem]' : 'h-96'}`} sandbox=""
-      srcDoc={email ? email.html : draftHtml} />}
-    {email && <details>
-      <summary className="cursor-pointer text-sm">Plain-text version</summary>
-      <pre className="mt-2 whitespace-pre-wrap text-sm">{email.text}</pre>
-    </details>}
+    <h2 className="text-lg">Automatic signup email</h2>
+    <p className="text-sm text-ink-60">One welcome after a new website signup when enabled.</p>
+    <button className="btn-secondary" aria-pressed={preview} onClick={() => setPreview(!preview)}>Preview welcome email</button>
+    {email && <>
+      <label className="block text-sm">Preview language
+        <select className="input ml-2" value={locale} onChange={e => setLocale(e.target.value)}>
+          {Object.entries(previewLanguages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label>
+      <p className="text-sm">Subject · <strong>{email.subject}</strong></p>
+      <iframe title="Newsletter email preview" className="w-full border border-ivory-dark h-[42rem] sm:h-[35rem]"
+        sandbox="" srcDoc={email.html} />
+      <details>
+        <summary className="cursor-pointer text-sm">Plain-text version</summary>
+        <pre className="mt-2 whitespace-pre-wrap text-sm">{email.text}</pre>
+      </details>
+    </>}
+  </section>
+}
+
+export function AutomaticWelcomeHistory() {
+  const [rows, setRows] = useState([])
+  const [cursor, setCursor] = useState('')
+  const [next, setNext] = useState(null)
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      setBusy(true)
+      setError('')
+      try {
+        const params = new URLSearchParams({view:'automatic-welcomes'})
+        if (cursor) params.set('after', cursor)
+        const response = await fetch('/api/newsletter-review?' + params, {
+          headers: await authHeader(), cache: 'no-store', signal: controller.signal,
+        })
+        if (!response.ok) throw Error('Could not load automatic welcomes.')
+        const result = await response.json()
+        if (controller.signal.aborted) return
+        setRows(current => cursor ? [...current, ...result.rows] : result.rows)
+        setNext(result.next)
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message)
+      } finally {
+        if (!controller.signal.aborted) setBusy(false)
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [cursor])
+  return <section className="card p-4 space-y-2">
+    <h3 className="font-medium">Automatic welcomes</h3>
+    {error && <p role="alert">{error}</p>}
+    {busy && <p role="status">Loading automatic welcomes…</p>}
+    {!busy && !error && !rows.length && <p className="text-sm text-ink-60">No automatic welcomes recorded yet.</p>}
+    <ul className="divide-y divide-warm-grey">
+      {rows.map(row => <li key={row.email} className="py-2 text-sm flex flex-wrap justify-between gap-2">
+        <div>
+          <div className="break-all">{row.email}</div>
+          <div className="text-ink-60">{row.subject}</div>
+        </div>
+        <div className="text-ink-60">{row.mock ? 'Mock sent' : 'Sent'} · {formatOcDateTime(row.sentAt)}</div>
+      </li>)}
+    </ul>
+    {next && <button className="btn-secondary" disabled={busy} onClick={() => setCursor(next)}>Load more welcomes</button>}
   </section>
 }

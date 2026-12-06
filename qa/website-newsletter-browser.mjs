@@ -53,13 +53,28 @@ const app=initializeApp({projectId:'${projectId}',apiKey:'fictional',appId:'fict
 export const db=initializeFirestore(app,{experimentalForceLongPolling:true})
 connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]})
 export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fixture-review'}), authHeader=async()=>({Authorization:'Bearer fixture-review'})`
+// Keep the real Campaigns page and its Firestore writes. Substitute the remote
+// editor widget with the same export/load contract and a fictional text design.
+const editor = `import React, {forwardRef,useImperativeHandle,useState} from 'react'
+export default forwardRef(function Editor(_,ref) {
+  const [body,setBody]=useState('')
+  useImperativeHandle(ref,()=>({editor:{
+    exportHtml(callback) {
+      const text=body.replaceAll('&','&amp;').replaceAll('<','&lt;')
+      callback({design:{fixtureText:body},html:'<html><body><p>'+text+'</p></body></html>'})
+    },
+    loadDesign(design) { setBody(design.fixtureText || '') },
+  }}),[body])
+  return React.createElement('textarea',{'aria-label':'Email design text',value:body,onChange:event=>setBody(event.target.value)})
+})`
 const {outputFiles} = await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import Marketing from './src/pages/Marketing';import {recordBatchResults} from './src/domain/campaigns';globalThis.qaRecordCampaignResults=recordBatchResults;createRoot(document.getElementById('root')).render(<BrowserRouter><Marketing/></BrowserRouter>)`,resolveDir:process.cwd(),loader:'jsx'},
   platform:'browser',format:'iife',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{"VITE_FIREBASE_PROJECT_ID":"crystocraft-newsletter-stage"}'},
   plugins:[{ name:'local-services',setup(b) {
     b.onResolve({filter:/(^|\/)firebase(\.js)?$/},a => a.path.startsWith('.') ? { path:'firebase',namespace:'fixture' } : undefined)
-    b.onResolve({filter:/react-email-editor|\.\/Catalogues$|\.\/BlogGenerator$|\.\/FrontPageConfig$|\/DailyDrafts$/},()=>({path:'unused',namespace:'fixture'}))
+    b.onResolve({filter:/^react-email-editor$/},()=>({path:'editor',namespace:'fixture'}))
+    b.onResolve({filter:/\.\/Catalogues$|\.\/BlogGenerator$|\.\/FrontPageConfig$|\/DailyDrafts$/},()=>({path:'unused',namespace:'fixture'}))
     b.onResolve({filter:/^\.\.\/access$/},()=>({path:'access',namespace:'fixture'}))
-    b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path === 'firebase' ? sdk : a.path === 'access' ? 'export const useRole=()=>"admin";export const useAccess=()=>({});export const useCan=()=>true;' : 'export default function(){return null}',resolveDir:process.cwd()}))
+    b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path === 'firebase' ? sdk : a.path === 'editor' ? editor : a.path === 'access' ? 'export const useRole=()=>"admin";export const useAccess=()=>({});export const useCan=()=>true;' : 'export default function(){return null}',resolveDir:process.cwd()}))
   }}]})
 const mail = [], mockBatches = new Map(), inbox = 'confirm-ui@example.invalid'
 const config = { origins:[wp], base:new URL(endpoint).origin, secret:'preview-only', apiKey:'fictional', confirmation:false, welcome:false, acceptsEmail: email => email.endsWith('@example.invalid') }
@@ -216,51 +231,56 @@ try {
   assert.equal(await page.getByRole('button',{name:'trade-catalogue',exact:true}).count(),0)
   await page.getByText('Other campaign tools',{exact:true}).click()
   const beforePreview = mail.length
-  for (const kind of ['confirmation', 'welcome']) {
-    await page.getByRole('button', { name: 'Preview ' + kind + ' email' }).click()
-    const frame = page.frameLocator('iframe[title="Newsletter email preview"]')
-    for (const lang of Object.keys(copy)) {
-      await page.getByLabel('Preview language').selectOption(lang)
-      const expected = renderNewsletterEmail(kind, lang)
-      await frame.getByRole('heading', { name: expected.subject, exact: true }).waitFor()
-      await page.getByText(expected.subject, { exact: true }).waitFor()
-      const iframe = page.locator('iframe[title="Newsletter email preview"]')
-      assert.equal(await iframe.getAttribute('srcdoc'), expected.html)
-      assert.equal(await iframe.getAttribute('sandbox'), '')
-      assert.equal(await frame.locator('a[href]').count(), 0)
-      await frame.locator('a').first().click()
-      await frame.getByRole('heading', { name: expected.subject, exact: true }).waitFor()
-      await page.getByText('Plain-text version', { exact: true }).click()
-      assert.equal(await page.locator('details[open] pre').innerText(), expected.text)
-      await page.getByText('Plain-text version', { exact: true }).click()
-    }
+  const automatic = page.locator('section').filter({has:page.getByRole('heading',{name:'Automatic signup email',exact:true})})
+  assert.equal(await automatic.getByRole('button').count(),1)
+  await automatic.getByRole('button',{name:'Preview welcome email',exact:true}).click()
+  const frame = page.frameLocator('iframe[title="Newsletter email preview"]')
+  for (const lang of Object.keys(copy)) {
+    await page.getByLabel('Preview language').selectOption(lang)
+    const expected = renderNewsletterEmail('welcome',lang)
+    await frame.getByRole('heading',{name:expected.subject,exact:true}).waitFor()
+    assert.equal(await page.locator('iframe[title="Newsletter email preview"]').getAttribute('srcdoc'),expected.html)
+    assert.equal(await frame.locator('a[href]').count(),0)
+    await page.getByText('Plain-text version',{exact:true}).click()
+    assert.equal(await page.locator('details[open] pre').innerText(),expected.text)
+    await page.getByText('Plain-text version',{exact:true}).click()
   }
-  assert.equal(mail.length, beforePreview)
-  console.log('PASS both OC Campaigns email previews in five languages, inert links, plain text and zero sends')
-  await page.getByRole('button',{name:'Draft monthly product update'}).click()
-  await page.getByLabel('Monthly subject').fill('December rose preview')
-  await page.getByRole('button',{name:'Save monthly draft'}).click()
-  await page.getByRole('status').filter({hasText:/Monthly draft saved|Could not save/}).waitFor({timeout:15000}).catch(async e=>{console.error((await page.locator('body').innerText()).slice(0,1200));throw e})
-  assert.equal(await page.getByRole('status').innerText(),'Monthly draft saved.')
-  await page.getByText('Preview saved draft').click()
-  await page.frameLocator('iframe[title="Saved monthly draft"]').getByRole('heading',{name:'December rose preview'}).waitFor()
+  assert.equal(mail.length,beforePreview)
+  await automatic.getByRole('button',{name:'Preview welcome email',exact:true}).click()
+
+  const editorPanel = page.locator('section').filter({has:page.getByRole('heading',{name:'Newsletter editor',exact:true})})
+  await editorPanel.getByLabel('Draft name').fill('Introduction fixture')
+  await editorPanel.getByLabel('Subject',{exact:true}).fill('Introduction fixture')
+  const message = 'An introduction for a new prospect.'
+  const design = editorPanel.getByLabel('Email design text')
+  await design.fill(message)
+  page.once('dialog',dialog=>dialog.accept('Prospect template fixture'))
+  await editorPanel.getByRole('button',{name:'Save as new template',exact:true}).click()
+  await editorPanel.getByRole('option',{name:'Prospect template fixture',exact:true}).waitFor({state:'attached'})
+  const templates = await db.collection('campaign_templates').get()
+  assert.equal(templates.size,1)
+  assert.equal(templates.docs[0].get('design.fixtureText'),message)
+  assert.equal((await db.collection('marketing_campaigns').get()).size,0)
+  await design.fill('Unstored revision')
+  await editorPanel.getByLabel('Template',{exact:true}).selectOption(templates.docs[0].id)
+  assert.equal(await design.inputValue(),message)
+
+  await editorPanel.getByRole('button',{name:'Save newsletter draft',exact:true}).click()
+  const open = editorPanel.getByRole('link',{name:'Open saved newsletter draft',exact:true})
+  await open.waitFor()
+  await open.click()
+  await page.frameLocator('iframe[title="Newsletter draft preview"]').getByText(message,{exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:/Send next batch|Nothing left to send/}).count(),0)
   const drafts = await db.collection('marketing_campaigns').get()
   assert.equal(drafts.size,1); assert.equal(drafts.docs[0].get('status'),'draft')
   assert.equal(drafts.docs[0].get('segment.source'),'newsletter')
-  await page.getByRole('button',{name:'Draft a prospect introduction'}).click()
-  const newsletter = page.locator('section').filter({has:page.getByRole('heading',{name:'Website newsletter',exact:true})})
-  await newsletter.getByLabel('Subject',{exact:true}).fill('Introduction fixture')
-  await newsletter.getByLabel('Message',{exact:true}).fill('Hi there,\n\nAn introduction for a new prospect.')
-  await newsletter.frameLocator('iframe[title="Newsletter email preview"]').getByText('An introduction for a new prospect.').waitFor()
-  await newsletter.getByRole('button',{name:'Save introduction draft'}).click()
-  await newsletter.getByRole('status').filter({hasText:'Introduction draft saved.'}).waitFor()
+  assert.equal(mockBatches.size,0)
   await page.getByRole('button',{name:'Contacts',exact:true}).click()
   await page.getByRole('row').filter({hasText:singleOptIn}).getByRole('checkbox').check()
   await page.getByRole('button',{name:'Draft newsletter',exact:true}).click()
   await page.getByRole('status').filter({hasText:'1 contact with email selected from Contacts.'}).waitFor()
-  const card = page.locator('.card').filter({has:page.getByText('Introduction · Introduction fixture',{exact:true})})
-  await card.getByText('Preview saved draft',{exact:true}).click()
+  const card = page.locator('details.card').filter({has:page.getByText('Introduction fixture',{exact:true})})
+  await card.locator('summary').first().click()
   await card.getByLabel('Find a recipient').fill('Opted-in')
   assert(await card.getByRole('checkbox',{name:/Opted-in prospect/}).isChecked())
   await card.getByText('1 of 20 selected',{exact:true}).waitFor()
@@ -288,6 +308,12 @@ try {
     sent:{[legacy.split('.')[0]]:{invalid:'2026-12-06T23:40:00Z'}}, failed:{'other-mail@example.invalid':'Failed at provider'},
   })
   await page.reload()
+  await page.getByRole('button',{name:'Automatic welcomes',exact:true}).click()
+  const automaticHistory = page.locator('section').filter({has:page.getByRole('heading',{name:'Automatic welcomes',exact:true})})
+  await automaticHistory.getByRole('listitem').filter({hasText:inbox}).getByText(/^Sent · /).waitFor()
+  assert.equal(await page.getByText('Older newsletter history',{exact:true}).count(),0)
+  await page.getByRole('button',{name:'Manual campaigns',exact:true}).click()
+  assert.equal(await automaticHistory.count(),0)
   const earlier = page.locator('.card').filter({has:page.getByText('Older newsletter history',{exact:true})})
   await earlier.getByText('Recipient history',{exact:true}).click()
   await earlier.getByRole('listitem').filter({hasText:legacy}).getByText(/^Sent · /).waitFor()
@@ -300,6 +326,6 @@ try {
   assert.equal((await db.collection('customers').get()).size,2)
   assert.ok((await db.collection('outreach_drafts').get()).empty)
   assert.deepEqual(errors,[])
-  console.log('PASS Campaigns introduction draft, contact and customer selection, consent preview, mock send and no Daily Drafts writes')
-  console.log('PASS transaction page isolation, OC Contacts evidence, Campaigns welcome preview and saved monthly draft')
+  console.log('PASS editor template save and reload, unsent draft, recipient selection and mock send; no Daily Drafts writes')
+  console.log('PASS localized welcome preview and automatic/manual activity filtering; transaction pages remain isolated')
 } finally { await browser.close(); await deleteApp(app) }
