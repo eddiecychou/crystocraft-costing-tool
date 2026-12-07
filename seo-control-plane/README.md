@@ -1,5 +1,8 @@
 # seo-control-plane/ — shared contract artifacts
 
+For the website publication workflow, five-language page register, and release
+evidence, see [Website SEO and WordPress uploads](../SEO/README.md).
+
 Reference implementations for the OC ⟷ DeepSeek Workbench control plane
 (`docs/skills/SEO-CONTROL-PLANE.md`). The validator and write wrapper are
 dependency-free ESM that the DeepSeek Workbench **vendors verbatim**; the
