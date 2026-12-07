@@ -12,7 +12,7 @@ import {
 } from '../constants'
 import { persistRangeFamily } from '../rangePersistence'
 import { isQuickRangeEntry, quickRangePayload } from '../rangeQuickEntry'
-import { resizeToJpeg } from '../imageResize'
+import { prepareCatalogueImage } from '../imageResize'
 import { serializedColourScope } from '../rangeBomScope'
 import { catalogueUploadMetadata } from '../catalogueImagePolicy'
 import { enhanceProductImage } from '../enhanceImage'
@@ -761,10 +761,10 @@ export default function RangeForm() {
   async function uploadFile(file) {
     // Downscale + compress before upload — raw phone photos (multi-MB, 4000px+)
     // otherwise make the customer storefront crawl. Non-images pass through.
-    const isImage = (file.type || '').startsWith('image/')
-    const { blob, type } = isImage ? await resizeToJpeg(file) : { blob: file, type: file.type }
+    const isImage = (file.type || '').startsWith('image/') || /\.gif$/i.test(file.name)
+    const { blob, type } = isImage ? await prepareCatalogueImage(file) : { blob: file, type: file.type }
     const baseName = file.name.replace(/[^\w.\-]/g, '_').replace(/\.[^.]+$/, '')
-    const ext = type === 'image/jpeg' ? 'jpg' : (file.name.split('.').pop() || 'bin')
+    const ext = { 'image/jpeg': 'jpg', 'image/gif': 'gif' }[type] || file.name.split('.').pop() || 'bin'
     const path = `range_products/${docId}/${Date.now()}-${baseName}.${ext}`
     await uploadBytes(storageRef(storage, path), blob, catalogueUploadMetadata(path, type || 'application/octet-stream'))
     return getDownloadURL(storageRef(storage, path))

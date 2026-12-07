@@ -12,6 +12,21 @@ export function detectOrientation(width, height) {
   return ratio > 1 ? 'landscape' : 'portrait'
 }
 
+// Read the GIF logical screen dimensions without rasterizing its animation.
+export async function prepareCatalogueImage(file, resizeStill = resizeToJpeg) {
+  const header = new Uint8Array(await file.slice(0, 10).arrayBuffer())
+  const signature = String.fromCharCode(...header.subarray(0, 6))
+  if (header.length === 10 && (signature === 'GIF87a' || signature === 'GIF89a')) {
+    const view = new DataView(header.buffer)
+    const width = view.getUint16(6, true)
+    const height = view.getUint16(8, true)
+    if (width && height) {
+      return { blob: file, orientation: detectOrientation(width, height), type: 'image/gif' }
+    }
+  }
+  return resizeStill(file)
+}
+
 // Load a (possibly remote) image URL, downscale to a max edge, and return a
 // base64 JPEG. Used to send a light inline copy to the AI enhance endpoint so
 // the edge function doesn't have to fetch the Storage URL itself. Requires the
