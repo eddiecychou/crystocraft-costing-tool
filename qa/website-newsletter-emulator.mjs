@@ -853,6 +853,13 @@ test('manual newsletter trusts subscribed status, skips opt-outs and sends the f
   assert.equal((await invoke(null,'staff')).status,403)
   const selected = await (await invoke({action:'preview',emails:[address('beta'),address('tagged')]})).json()
   assert.equal(selected.remaining,1)
+  const choices = [address('beta'),address('gamma')]
+  const marketing = await (await invoke({action:'preview',source:'marketing',emails:choices})).json()
+  const website = await (await invoke({action:'preview',source:'website',emails:choices})).json()
+  assert.equal(marketing.remaining,1)
+  assert.equal(website.remaining,1)
+  assert.notEqual(marketing.plan,website.plan)
+  assert.equal((await invoke({action:'start',source:'website',emails:choices,plan:marketing.plan})).status,409)
   const preview = await (await invoke()).json()
   assert.equal(preview.remaining,4)
   assert.equal(provider.size,0)

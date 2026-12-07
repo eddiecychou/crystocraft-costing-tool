@@ -8,7 +8,7 @@ import { newsletterMessage, validDraft } from './manualNewsletter.js'
 import { continuationMessage, continuationReplyTo } from './newsletterFirstBatch.js'
 import { isSuppressed, newsletterSuppression } from './newsletterSuppression.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
-import { currentSubscribers, fail, hash, subscriberAudience, subscriberMessage } from './subscriberCampaign.js'
+import { currentSubscribers, fail, hash, subscriberAudience, subscriberMessage, subscriberSources } from './subscriberCampaign.js'
 
 const limit = 10
 const stamp = () => FieldValue.serverTimestamp()
@@ -76,14 +76,16 @@ async function subscriberSchedule({db, config, now, documentId, documents, curre
   if (request.method !== 'GET' && !['preview','start'].includes(action)) throw fail(400,'Choose a send action.')
   if (body?.emails !== undefined && (!Array.isArray(body.emails) ||
     body.emails.some(value => typeof value !== 'string' || value.length > 254))) throw fail(400,'Invalid subscriber selection.')
+  const source = body?.source ?? 'all'
+  if (!subscriberSources.includes(source)) throw fail(400,'Select an OC subscriber source.')
   const selected = body?.emails ? new Set(body.emails.map(email => email.trim().toLowerCase())) : null
   const snapshot = await issue.get()
   if (!snapshot.exists) throw fail(404,'Newsletter draft not found.')
   const saved = snapshot.data()
   if (!validDraft(saved) || Object.keys(saved.queued || {}).length) throw fail(409,'Open an unsent newsletter draft.')
   const messageHash = hash(JSON.stringify(subscriberMessage(saved)))
-  const pending = await subscriberAudience(db, config, selected)
-  const plan = hash(JSON.stringify([messageHash,pending]))
+  const pending = await subscriberAudience(db, config, source, selected)
+  const plan = hash(JSON.stringify([messageHash,source,pending]))
   if (action !== 'start') return {state:'ready',remaining:pending.length,plan,dailyLimit:NEWSLETTER_DAILY_LIMIT}
   if (body.plan !== plan) throw fail(409,'The draft or subscriber list changed. Check the updated count before sending.')
   if (!pending.length) throw fail(409,'There are no subscribed recipients for this draft.')
@@ -97,7 +99,7 @@ async function subscriberSchedule({db, config, now, documentId, documents, curre
       hash(JSON.stringify(subscriberMessage(newsletter))) !== messageHash) {
       throw fail(409,'The draft changed. Reopen it before sending.')
     }
-    tx.create(schedule,{state:'scheduled',pending,initialSent:0,accepted:{},skipped:0,messageHash,
+    tx.create(schedule,{state:'scheduled',source,pending,initialSent:0,accepted:{},skipped:0,messageHash,
       authorizedBy:reviewer,authorizedAt:stamp(),updatedAt:stamp(),nextAt:now()})
     tx.update(issue,{status:'scheduled',updated_at:stamp()})
   })
@@ -245,7 +247,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return null
     }
     const sent = campaign.sent || {}
-    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email))) :
+    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source) :
       eligibility(db, tx, emails, sent)
     const day = newsletterQuotaDay(tick)
     if (job.batch) {

@@ -375,19 +375,34 @@ try {
   assert.equal((await draftRef.get()).get('status'),'scheduled')
   await draftRef.update({status:'draft'})
   assert.equal(subscriberMail.length,0)
-  // Open the same draft from Contacts and use its single Send button.
-  await page.getByRole('button',{name:'Contacts',exact:true}).click()
-  await page.getByRole('row').filter({hasText:singleOptIn}).getByRole('checkbox').check()
-  await page.getByRole('button',{name:'Draft newsletter',exact:true}).click()
-  await page.getByRole('status').filter({hasText:'1 contact selected from Contacts.'}).waitFor()
+  const testPeople = [
+    ['ricky@example.invalid','Ricky, Wai-Kei','Kwok'],
+    ['doris@example.invalid','Doris',''],
+    ['karman@example.invalid','Karman','Chan'],
+  ]
+  await Promise.all(testPeople.map(([email,first,last])=>db.doc('marketing_contacts/'+email).set({
+    email,first_name:first,last_name:last,status:'subscribed',audiences:['trade'],
+  })))
+  await page.reload()
   await editedCard.locator('summary').click()
-  await editedCard.getByRole('button',{name:'Send to 1 selected subscriber',exact:true}).click()
+  await editedCard.getByLabel('Audience',{exact:true}).selectOption('marketing')
+  await editedCard.getByRole('button',{name:'Choose people',exact:true}).click()
+  for (const [search,name] of [['Ricky Kwok','Ricky, Wai-Kei Kwok'],['Doris','Doris'],['Karman Chan','Karman Chan']]) {
+    await editedCard.getByLabel('Find people by name or email').fill(search)
+    await editedCard.getByRole('button',{name,exact:true}).click()
+  }
+  await editedCard.getByRole('button',{name:'Send to 3 selected subscribers',exact:true}).waitFor()
+  await editedCard.getByLabel('Audience',{exact:true}).selectOption('website')
+  await editedCard.getByRole('button',{name:'No subscribed recipients',exact:true}).waitFor()
+  await editedCard.getByLabel('Audience',{exact:true}).selectOption('marketing')
+  await editedCard.getByRole('button',{name:'Send to 3 selected subscribers',exact:true}).click()
   const sentCard = page.locator('.card').filter({has:page.getByText('Revised introduction',{exact:true})})
   await sentCard.getByText('Completed',{exact:true}).waitFor()
-  assert.equal(subscriberMail.length,1)
-  assert.deepEqual(subscriberMail[0].to,[singleOptIn])
-  assert.match(subscriberMail[0].text,/Updated newsletter body/)
-  assert.match(subscriberMail[0].headers['List-Unsubscribe'],/newsletter-unsubscribe/)
+  assert.deepEqual(subscriberMail.map(mail=>mail.to[0]).sort(),testPeople.map(row=>row[0]).sort())
+  for (const captured of subscriberMail) {
+    assert.match(captured.text,/Updated newsletter body/)
+    assert.match(captured.headers['List-Unsubscribe'],/newsletter-unsubscribe/)
+  }
   console.log('PASS saved newsletter edit/reopen in both formats, concurrent changes and confirmed removal')
   await db.doc('marketing_campaigns/older-results').set({
     name: 'Older newsletter history', created_at: new Date(), status:'completed', segment:{all:true},

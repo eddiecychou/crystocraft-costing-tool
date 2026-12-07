@@ -23,19 +23,31 @@ export function subscriberMessage(row) {
     ...(typeof row.bodyText === 'string' && row.bodyText.length <= 10_000 ? {text: row.bodyText} : {}) }
 }
 
-export async function subscriberAudience(db, config, selected) {
+export const subscriberSources = ['all','marketing','website']
+const includesSource = (source, collection) => source === 'all' || source === collection
+
+export async function subscriberAudience(db, config, source, selected) {
+  if (selected) {
+    const emails = [...selected].filter(email => accepts(email, config)).sort()
+    if (!emails.length) return []
+    const rows = await db.runTransaction(tx => currentSubscribers(db, tx, emails, source), { readOnly:true })
+    return rows.map(row => row.email)
+  }
+
   const [contacts, signups] = await Promise.all(['marketing_contacts','website_newsletter']
     .map(collection => db.collection(collection).select(...addressFields).get()))
   const subscribed = new Set(), blocked = new Set()
-  for (const [rows, matches] of [[contacts, contactSubscriber], [signups, websiteSubscriber]]) {
+  for (const [collection, rows, matches] of [
+    ['marketing', contacts, contactSubscriber], ['website', signups, websiteSubscriber],
+  ]) {
     for (const doc of rows.docs) {
       const row = doc.data(), email = normalize(row.email) || normalize(doc.id)
       if (!accepts(email, config)) continue
       if (isSuppressed(row)) blocked.add(email)
-      if (doc.id === email && matches(row, email)) subscribed.add(email)
+      if (includesSource(source, collection) && doc.id === email && matches(row, email)) subscribed.add(email)
     }
   }
-  const candidates = [...subscribed].filter(email => !blocked.has(email) && (!selected || selected.has(email))).sort()
+  const candidates = [...subscribed].filter(email => !blocked.has(email)).sort()
   if (!candidates.length) return []
   const [history, customerBlocks] = await Promise.all([
     db.getAll(...candidates.map(email => db.doc('contacts/' + email)), { fieldMask: suppressionFields }),
@@ -44,7 +56,7 @@ export async function subscriberAudience(db, config, selected) {
   return candidates.filter((email, index) => !isSuppressed(history[index].data()) && !customerBlocks.has(email))
 }
 
-export async function currentSubscribers(db, tx, emails) {
+export async function currentSubscribers(db, tx, emails, source = 'all') {
   if (!emails.length) return []
   const collections = ['marketing_contacts','website_newsletter','contacts']
   const [docs, customerBlocks] = await Promise.all([
@@ -55,7 +67,8 @@ export async function currentSubscribers(db, tx, emails) {
   return emails.flatMap((email,index) => {
     const rows = docs.slice(index * collections.length, (index + 1) * collections.length).map(doc => doc.data())
     const [contact, signup] = rows
-    return !customerBlocks.has(email) && !rows.some(isSuppressed) &&
-      (contactSubscriber(contact,email) || websiteSubscriber(signup,email)) ? [{email}] : []
+    const subscribed = (includesSource(source,'marketing') && contactSubscriber(contact,email)) ||
+      (includesSource(source,'website') && websiteSubscriber(signup,email))
+    return subscribed && !customerBlocks.has(email) && !rows.some(isSuppressed) ? [{email}] : []
   })
 }

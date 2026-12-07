@@ -252,6 +252,15 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [customersLoading, setCustomersLoading] = useState(true)
   useEffect(() => { loadCustomers().then(setAllCustomers).finally(() => setCustomersLoading(false)) }, [])
   const retailCustomers = useMemo(() => allCustomers.filter(c => c.customer_type === 'retail'), [allCustomers])
+  const subscriberContacts = useMemo(() => {
+    const people = new Map()
+    for (const contact of contacts) {
+      const email = contact.email.trim().toLowerCase()
+      if (email && !people.has(email)) people.set(email, {email, name:contactName(contact) || email})
+    }
+    return [...people.values()]
+  }, [contacts])
+
   const [campaigns, setCampaigns] = useState([])
   const [loading, setLoading] = useState(true)
   const [sendingId, setSendingId] = useState(null)
@@ -581,8 +590,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               setCampaigns(current => current.filter(draft => draft.id !== id))
               setSavedDraft(current => current === id ? '' : current)
             }}>
-            {canPreviewRecipients && <NewsletterSchedule id={c.id} recipients={localPresetIds?.length ? presetEmails : undefined}
-              onChange={reload} />}
+            {canPreviewRecipients && <NewsletterSchedule key={localPresetIds?.join(',') || c.id} id={c.id}
+              contacts={subscriberContacts} recipients={localPresetIds?.length ? presetEmails : undefined} onChange={reload} />}
           </NewsletterDraftCard>
         ))}
         {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
