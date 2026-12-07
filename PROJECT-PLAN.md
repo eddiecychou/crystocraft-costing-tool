@@ -1,3 +1,7 @@
+## 7 December 2026 — Newsletter and Campaigns session handoff
+
+The WordPress intake and OC newsletter handoff records the single opt-in welcome, draft editor, audience source selection, shared email queue, verified releases and completed campaign history. [Session handoff](docs/plans/V8.20-NEWSLETTER-SESSION-HANDOFF-2026-12-07.md)
+
 ## 20 November 2026 · OC session handoff
 
 The V8.19–V8.20 handoff covers catalogue, CRM, Shipping and Finance work, all 11 closed portal findings, and the verified portal invitation cleanup at `864371eb`. The next proposed Shipping review concerns the EUR 460 4PX quote for SO260026. [Session handoff, release evidence and open decisions](docs/plans/V8.20-SESSION-HANDOFF-2026-11-20.md)
