@@ -305,7 +305,13 @@ try {
   assert.equal((await db.collection('marketing_campaigns').where('subject','==','Introduction fixture').get()).docs[0].get('status'),'draft')
   await db.doc('marketing_campaigns/older-results').set({
     name: 'Older newsletter history', created_at: new Date(), status:'completed', segment:{all:true},
-    sent:{[legacy.split('.')[0]]:{invalid:'2026-12-06T23:40:00Z'}}, failed:{'other-mail@example.invalid':'Failed at provider'},
+    sent:{
+      [legacy.split('.')[0]]:{invalid:'2026-12-06T23:40:00Z'},
+      'daytime@example.invalid':'2026-12-07T07:00:00+08:00',
+      'evening@example.invalid':'2026-12-07T00:10:00Z',
+      'undated@example.invalid':'unknown',
+    },
+    failed:{'other-mail@example.invalid':'Failed at provider'},
   })
   await page.reload()
   await page.getByRole('button',{name:'Automatic welcomes',exact:true}).click()
@@ -318,6 +324,9 @@ try {
   await earlier.getByText('Recipient history',{exact:true}).click()
   await earlier.getByRole('listitem').filter({hasText:legacy}).getByText(/^Sent · /).waitFor()
   await earlier.getByRole('listitem').filter({hasText:'other-mail@example.invalid'}).getByText('Failed',{exact:true}).waitFor()
+  assert.deepEqual(await earlier.getByRole('listitem').locator('span:first-child').allTextContents(), [
+    'evening@example.invalid', legacy, 'daytime@example.invalid', 'undated@example.invalid', 'other-mail@example.invalid',
+  ])
   const dotted = 'test.duplicate@example.invalid'
   await page.evaluate(address => globalThis.qaRecordCampaignResults('older-results',[{id:address,ok:true}]),dotted)
   const recorded = (await db.doc('marketing_campaigns/older-results').get()).get('sent')

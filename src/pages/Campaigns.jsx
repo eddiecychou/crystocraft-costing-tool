@@ -3,7 +3,7 @@ import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
-import { formatOcDateTime } from '../ocTime'
+import { asOcDate, formatOcDateTime } from '../ocTime'
 import NewsletterMockBatch from '../components/NewsletterMockBatch'
 import NewsletterSchedule from '../components/NewsletterSchedule'
 import { continuationIssueId } from '../../newsletter/schedule.js'
@@ -79,7 +79,11 @@ function segmentLabel(segment) {
 function CampaignRecipientHistory({ campaign, contacts, customers, sent, failed }) {
   const isCustomerCampaign = campaign.segment?.source === 'customers'
   const people = new Map((isCustomerCampaign ? customers : contacts).map(person => [person.id, person]))
-  const records = [...new Set([...sent.keys(), ...failed.keys()])]
+  const sentNewestFirst = [...sent].map(([id, date]) => {
+    const time = asOcDate(date).getTime()
+    return { id, time: Number.isNaN(time) ? -Infinity : time }
+  }).sort((a, b) => b.time - a.time)
+  const records = [...sentNewestFirst.map(({ id }) => id), ...[...failed.keys()].filter(id => !sent.has(id))]
   return <details className="w-full text-sm">
     <summary className="cursor-pointer">Recipient history</summary>
     <ul className="mt-2 divide-y divide-warm-grey">
