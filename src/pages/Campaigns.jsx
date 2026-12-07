@@ -4,6 +4,7 @@ import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
 import { asOcDate, formatOcDateTime } from '../ocTime'
+import ConfirmDialog from '../components/ConfirmDialog'
 import NewsletterMockBatch from '../components/NewsletterMockBatch'
 import NewsletterSchedule from '../components/NewsletterSchedule'
 import { continuationIssueId } from '../../newsletter/schedule.js'
@@ -15,7 +16,8 @@ import { storage } from '../firebase'
 import { contactName, useMarketingContacts, MC_AUDIENCES } from '../domain/marketingContact'
 import { customerName, loadCustomers } from '../domain/customer'
 import {
-  listCampaigns, createCampaign, recordBatchResults, setCampaignStatus, eligibleContacts,
+  listCampaigns, createCampaign, isEditableNewsletterDraft, updateNewsletterDraft, removeNewsletterDraft,
+  recordBatchResults, setCampaignStatus, eligibleContacts,
   eligibleRetailCustomers, listTemplates, saveTemplate, updateTemplate, deleteTemplate, matchesSegment,
 } from '../domain/campaigns'
 import { sendCampaignBatch } from '../campaignApi'
@@ -108,6 +110,143 @@ function CampaignRecipientHistory({ campaign, contacts, customers, sent, failed 
 // save/update/delete-able from the UI below. "Portal invite" itself was
 // migrated into a real template doc via a one-off script — see
 // scripts/seed-portal-invite-template.mjs — rather than living here.
+
+// Unlayer's default image upload goes through their own hosted service,
+// which wants an account/project id. Overriding it to Firebase Storage
+// instead matches how every other image upload in this app works (see
+// ImageGallery.jsx) and keeps campaign images in the same place as
+// everything else — one less external account to provision.
+function handleEditorReady(unlayer) {
+  unlayer.registerCallback('image', async (file, done) => {
+    try {
+      const path = `campaign_images/${Date.now()}_${file.attachments[0].name}`
+      const sRef = storageRef(storage, path)
+      await uploadBytes(sRef, file.attachments[0])
+      const url = await getDownloadURL(sRef)
+      done({ progress: 100, url })
+    } catch {
+      done({ progress: 100, url: '' })
+    }
+  })
+}
+
+function exportDesign(editor) {
+  return new Promise((resolve, reject) => {
+    if (!editor) return reject(Error('Editor not ready yet.'))
+    editor.exportHtml(({ design, html }) => resolve({ design, html }))
+  })
+}
+
+function newsletterBody(html) {
+  if (typeof html !== 'string' || html.length > 150_000 || !/<\/body>/i.test(html))
+    throw Error('The newsletter is too large or incomplete. Check the design in the editor.')
+  const plain = new DOMParser().parseFromString(html, 'text/html')
+  plain.querySelectorAll('script,style').forEach(node => node.remove())
+  return { bodyHtml: html, bodyText: plain.body.textContent.trim().slice(0, 10_000) }
+}
+
+function NewsletterDraftForm({ draft, onSave, onCancel }) {
+  const [name, setName] = useState(draft.name || '')
+  const [subject, setSubject] = useState(draft.subject || '')
+  const [html, setHtml] = useState(draft.bodyHtml || '')
+  const [ready, setReady] = useState(!draft.design)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const editorRef = useRef(null)
+
+  function loadDraftDesign(editor) {
+    handleEditorReady(editor)
+    editor.addEventListener('design:loaded', () => setReady(true))
+    editor.loadDesign(draft.design)
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    if (saving || !ready || !name.trim() || !subject.trim()) return
+    setSaving(true)
+    setError('')
+    try {
+      const message = draft.design ? await exportDesign(editorRef.current?.editor) : { design: null, html }
+      await updateNewsletterDraft(draft, {
+        name: name.trim(), subject: subject.trim(), design: message.design, ...newsletterBody(message.html),
+      })
+    } catch (e) {
+      setError(e.message || 'Could not save the newsletter draft.')
+      setSaving(false)
+      return
+    }
+    onSave()
+  }
+
+  return <form aria-label="Edit newsletter draft" aria-busy={saving} onSubmit={save} className="space-y-3">
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <div className="grid md:grid-cols-2 gap-4">
+      <label className="block"><span className="label">Draft name</span>
+        <input value={name} onChange={e => setName(e.target.value)} className="input w-full" disabled={saving} required />
+      </label>
+      <label className="block"><span className="label">Subject</span>
+        <input value={subject} onChange={e => setSubject(e.target.value)} className="input w-full" disabled={saving} required />
+      </label>
+    </div>
+    {draft.design ? <div className="border border-ivory-dark overflow-hidden" style={{ height: 600 }}>
+      <EmailEditor ref={editorRef} onReady={loadDraftDesign} minHeight="600px" />
+    </div> : <label className="block"><span className="label">Email HTML</span>
+      <textarea value={html} onChange={e => setHtml(e.target.value)} rows={14} spellCheck={false}
+        className="input w-full font-mono text-sm" disabled={saving} required />
+    </label>}
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" className="btn-primary" disabled={saving || !ready || !name.trim() || !subject.trim()}>
+        {saving ? 'Saving…' : 'Save changes'}
+      </button>
+      <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
+    </div>
+  </form>
+}
+
+function NewsletterDraftCard({ draft, onSaved, onRemoved, children }) {
+  const [editing, setEditing] = useState(null)
+  const [removal, setRemoval] = useState(null)
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    if (removing) return
+    setRemoving(true)
+    setError('')
+    try {
+      await removeNewsletterDraft(removal)
+      onRemoved(draft.id)
+    } catch (e) {
+      setError(e.message || 'Could not remove the newsletter draft.')
+      setRemoval(null)
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  return <details id={'draft-' + draft.id} className="card p-4">
+    <summary className="cursor-pointer font-medium break-words">{draft.name}</summary>
+    {error && <p role="alert" className="text-sm text-red-700 mt-2">{error}</p>}
+    {editing ? <div className="mt-3">
+      <NewsletterDraftForm draft={editing} onCancel={() => setEditing(null)} onSave={async () => {
+        await onSaved()
+        setEditing(null)
+      }} />
+    </div> : <>
+      <div className="my-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-ink-60">Subject · {draft.subject}</p>
+        {isEditableNewsletterDraft(draft) && <div className="flex gap-2">
+          <button type="button" className="btn-secondary" onClick={() => { setError(''); setEditing(draft) }}>Edit</button>
+          <button type="button" className="btn-secondary" onClick={() => { setError(''); setRemoval(draft) }}>Remove</button>
+        </div>}
+      </div>
+      <iframe title="Newsletter draft preview" sandbox="" className="w-full h-96" srcDoc={draft.bodyHtml} />
+      {children}
+    </>}
+    {removal && <ConfirmDialog message={`Remove “${removal.name}”? This permanently deletes the draft.`}
+      confirmLabel="Remove draft" busy={removing} onConfirm={remove} onCancel={() => setRemoval(null)} />}
+  </details>
+}
 
 export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const canPreviewRecipients = useRole() === 'admin'
@@ -221,7 +360,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (!name || !name.trim()) return
     setSavingTemplate(true); setError('')
     try {
-      const { design } = await exportDesign()
+      const { design } = await exportDesign(editorRef.current?.editor)
       const id = await saveTemplate({ name: name.trim(), subject: subject.trim(), design })
       await reloadTemplates()
       setLoadedTemplateId(id)
@@ -239,7 +378,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (!loadedTemplateId) return
     setSavingTemplate(true); setError('')
     try {
-      const { design } = await exportDesign()
+      const { design } = await exportDesign(editorRef.current?.editor)
       await updateTemplate(loadedTemplateId, { subject: subject.trim(), design })
       await reloadTemplates()
     } catch (e) {
@@ -256,47 +395,16 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     await reloadTemplates()
   }
 
-  // Unlayer's default image upload goes through their own hosted service,
-  // which wants an account/project id. Overriding it to Firebase Storage
-  // instead matches how every other image upload in this app works (see
-  // ImageGallery.jsx) and keeps campaign images in the same place as
-  // everything else — one less external account to provision.
-  function handleEditorReady(unlayer) {
-    unlayer.registerCallback('image', async (file, done) => {
-      try {
-        const path = `campaign_images/${Date.now()}_${file.attachments[0].name}`
-        const sRef = storageRef(storage, path)
-        await uploadBytes(sRef, file.attachments[0])
-        const url = await getDownloadURL(sRef)
-        done({ progress: 100, url })
-      } catch {
-        done({ progress: 100, url: '' })
-      }
-    })
-  }
-
-  function exportDesign() {
-    return new Promise((resolve, reject) => {
-      const editor = editorRef.current?.editor
-      if (!editor) return reject(new Error('Editor not ready yet.'))
-      editor.exportHtml(({ design, html }) => resolve({ design, html }))
-    })
-  }
-
   async function handleCreate(newsletterDraft) {
     if (!name.trim() || !subject.trim()) {
       setError('Name and subject are required.'); return
     }
     setCreating(true); setError(''); setSavedDraft('')
     try {
-      const { design, html } = await exportDesign()
+      const { design, html } = await exportDesign(editorRef.current?.editor)
       const draft = { name:name.trim(), subject:subject.trim(), bodyHtml:html, design, segment }
       if (newsletterDraft) {
-        if (typeof html !== 'string' || html.length > 150_000 || !/<\/body>/i.test(html))
-          throw Error('The newsletter is too large or incomplete. Check the design in the editor.')
-        const plain = new DOMParser().parseFromString(html,'text/html')
-        plain.querySelectorAll('script,style').forEach(node => node.remove())
-        draft.bodyText = plain.body.textContent.trim().slice(0,10_000)
+        Object.assign(draft, newsletterBody(html))
         draft.segment = { source:'newsletter' }
       }
       const id = await createCampaign(draft)
@@ -483,13 +591,15 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
       <section className="space-y-3">
         <h2 className="text-lg">Newsletter drafts</h2>
         {campaigns.filter(c => c.segment?.source === 'newsletter' && c.status === 'draft').map(c => (
-          <details key={c.id} id={'draft-' + c.id} className="card p-4">
-            <summary className="cursor-pointer font-medium break-words">{c.name}</summary>
-            <p className="text-sm text-ink-60 my-2">Subject · {c.subject}</p>
-            <iframe title="Newsletter draft preview" sandbox="" className="w-full h-96" srcDoc={c.bodyHtml} />
+          <NewsletterDraftCard key={c.id} draft={c}
+            onSaved={() => reload().catch(() => setError('Draft saved. Reload Campaigns to see the changes.'))}
+            onRemoved={id => {
+              setCampaigns(current => current.filter(draft => draft.id !== id))
+              setSavedDraft(current => current === id ? '' : current)
+            }}>
             {canPreviewRecipients && <NewsletterMockBatch key={presetEmails.join(',')} id={c.id} people={newsletterPeople}
               initialEmails={presetEmails} />}
-          </details>
+          </NewsletterDraftCard>
         ))}
         {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
           <p className="text-sm text-ink-60">No newsletter drafts yet.</p>}

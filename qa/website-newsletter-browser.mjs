@@ -55,15 +55,25 @@ connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]})
 export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fixture-review'}), authHeader=async()=>({Authorization:'Bearer fixture-review'})`
 // Keep the real Campaigns page and its Firestore writes. Substitute the remote
 // editor widget with the same export/load contract and a fictional text design.
-const editor = `import React, {forwardRef,useImperativeHandle,useState} from 'react'
-export default forwardRef(function Editor(_,ref) {
+const editor = `import React, {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react'
+export default forwardRef(function Editor({onReady},ref) {
   const [body,setBody]=useState('')
+  const events=useRef({})
+  const loadDesign=design=>{
+    setBody(design.fixtureText || '')
+    events.current['design:loaded']?.()
+  }
+  useEffect(()=>onReady?.({
+    registerCallback() {},
+    addEventListener(event, callback) { events.current[event]=callback },
+    loadDesign,
+  }),[])
   useImperativeHandle(ref,()=>({editor:{
     exportHtml(callback) {
       const text=body.replaceAll('&','&amp;').replaceAll('<','&lt;')
       callback({design:{fixtureText:body},html:'<html><body><p>'+text+'</p></body></html>'})
     },
-    loadDesign(design) { setBody(design.fixtureText || '') },
+    loadDesign,
   }}),[body])
   return React.createElement('textarea',{'aria-label':'Email design text',value:body,onChange:event=>setBody(event.target.value)})
 })`
@@ -102,7 +112,8 @@ try {
   page.on('console', msg=>{if (msg.text().includes('Firestore')) console.error(msg.text().slice(0,450))})
   await ctx.route('**/*', async route => {
     const r=route.request(), u=new URL(r.url())
-    if (u.origin === oc && u.pathname.startsWith('/google.firestore.v1.Firestore/')) return route.continue()
+    if (u.origin === oc && (u.pathname.startsWith('/google.firestore.v1.Firestore/') ||
+      u.pathname.startsWith('/v1/projects/' + projectId + '/databases/(default)/documents:'))) return route.continue()
     if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
     if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-introduction'].includes(u.pathname)) {
       if (u.href === endpoint && r.method()==='POST') {
@@ -303,6 +314,80 @@ try {
   assert.match(captured.text,/An introduction for a new prospect\./)
   assert.match(captured.headers['List-Unsubscribe'],/newsletter-unsubscribe/)
   assert.equal((await db.collection('marketing_campaigns').where('subject','==','Introduction fixture').get()).docs[0].get('status'),'draft')
+  const draftRef = drafts.docs[0].ref
+  const editedCard = page.locator('#draft-' + draftRef.id)
+  await editedCard.getByRole('button',{name:'Edit',exact:true}).click()
+  const editForm = editedCard.getByRole('form',{name:'Edit newsletter draft'})
+  const saveEdit = editForm.getByRole('button',{name:'Save changes'}).and(editForm.locator('button:enabled'))
+  await saveEdit.waitFor()
+  assert.equal(await editForm.getByLabel('Email design text').inputValue(),message)
+  await editForm.getByLabel('Draft name').fill('Revised introduction')
+  await editForm.getByLabel('Subject',{exact:true}).fill('Updated subject')
+  await editForm.getByLabel('Email design text').fill('Updated newsletter body.')
+  await editForm.getByRole('button',{name:'Save changes'}).click()
+  await editedCard.frameLocator('iframe').getByText('Updated newsletter body.',{exact:true}).waitFor()
+  assert.equal((await db.collection('marketing_campaigns').get()).size,1)
+  const revised = (await draftRef.get()).data()
+  assert.equal(revised.name,'Revised introduction')
+  assert.equal(revised.subject,'Updated subject')
+  assert.equal(revised.bodyText,'Updated newsletter body.')
+  assert.equal(revised.design.fixtureText,'Updated newsletter body.')
+  assert.equal(revised.status,'draft')
+  assert.equal(revised.segment.source,'newsletter')
+  assert.deepEqual(revised.sent,{})
+  assert(revised.created_at.isEqual(drafts.docs[0].get('created_at')))
+
+  await editedCard.getByRole('button',{name:'Edit',exact:true}).click()
+  await saveEdit.waitFor()
+  assert.equal(await editForm.getByLabel('Email design text').inputValue(),'Updated newsletter body.')
+  await editForm.getByLabel('Subject',{exact:true}).fill('Stale attempted revision')
+  await draftRef.update({subject:'Concurrent change',updated_at:new Date()})
+  await editForm.getByRole('button',{name:'Save changes'}).click()
+  await editForm.getByRole('alert').filter({hasText:'This draft changed'}).waitFor()
+  assert.equal(await editForm.getByLabel('Subject',{exact:true}).inputValue(),'Stale attempted revision')
+  assert.equal((await draftRef.get()).get('subject'),'Concurrent change')
+  await editForm.getByRole('button',{name:'Cancel',exact:true}).click()
+
+  const htmlRef = db.doc('marketing_campaigns/html-only-fixture')
+  const oldHtml = '<!doctype html><html><body><h1>Original HTML newsletter</h1></body></html>'
+  await htmlRef.set({
+    name:'HTML newsletter fixture', subject:'Legacy HTML', preheader:'Kept preheader', design:null, bodyHtml:oldHtml,
+    created_at:new Date(), status:'draft', segment:{source:'newsletter'}, sent:{}, failed:{},
+  })
+  await page.reload()
+  const htmlCard = page.locator('#draft-' + htmlRef.id)
+  await htmlCard.getByText('HTML newsletter fixture',{exact:true}).click()
+  await htmlCard.getByRole('button',{name:'Edit',exact:true}).click()
+  assert.equal(await htmlCard.getByLabel('Email HTML').inputValue(),oldHtml)
+  const newHtml = oldHtml.replace('Original HTML newsletter','Updated HTML newsletter')
+  await htmlCard.getByLabel('Email HTML').fill(newHtml)
+  await htmlCard.getByRole('button',{name:'Save changes'}).click()
+  await htmlCard.frameLocator('iframe').getByRole('heading',{name:'Updated HTML newsletter'}).waitFor()
+  const htmlDraft = (await htmlRef.get()).data()
+  assert.equal(htmlDraft.bodyHtml,newHtml)
+  assert.equal(htmlDraft.bodyText,'Updated HTML newsletter')
+  assert.equal(htmlDraft.design,null)
+  assert.equal(htmlDraft.preheader,'Kept preheader')
+
+  const confirmRemove = page.getByRole('dialog',{name:'Confirm action'})
+  await htmlCard.getByRole('button',{name:'Remove',exact:true}).click()
+  await confirmRemove.getByRole('button',{name:'Cancel',exact:true}).click()
+  assert((await htmlRef.get()).exists)
+  await htmlCard.getByRole('button',{name:'Remove',exact:true}).click()
+  await confirmRemove.getByRole('button',{name:'Remove draft',exact:true}).click()
+  await htmlCard.waitFor({state:'detached'})
+  assert(!(await htmlRef.get()).exists)
+
+  // An already-open draft can become scheduled before the user confirms.
+  await editedCard.getByText('Revised introduction',{exact:true}).click()
+  await editedCard.getByRole('button',{name:'Remove',exact:true}).click()
+  await draftRef.update({status:'scheduled'})
+  await confirmRemove.getByRole('button',{name:'Remove draft',exact:true}).click()
+  await editedCard.getByRole('alert').filter({hasText:'no longer available to change'}).waitFor()
+  assert.equal((await draftRef.get()).get('status'),'scheduled')
+  await draftRef.update({status:'draft'})
+  assert.equal(mockBatches.size,1)
+  console.log('PASS saved newsletter edit/reopen in both formats, concurrent changes and confirmed removal')
   await db.doc('marketing_campaigns/older-results').set({
     name: 'Older newsletter history', created_at: new Date(), status:'completed', segment:{all:true},
     sent:{

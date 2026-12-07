@@ -1,7 +1,7 @@
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import {
-  collection, doc, addDoc, updateDoc, FieldPath, deleteDoc, getDocs, orderBy, query, serverTimestamp,
+  collection, doc, addDoc, updateDoc, FieldPath, deleteDoc, getDocs, orderBy, query, runTransaction, serverTimestamp,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 
@@ -18,8 +18,7 @@ export async function listCampaigns() {
 }
 
 // bodyHtml is the Unlayer-exported HTML (see Campaigns.jsx); design is its
-// JSON source, kept so a campaign could be reopened for editing later even
-// though that's not part of "one campaign at a time" scope yet.
+// JSON source used when reopening a newsletter draft in the editor.
 //
 // Firestore's addDoc() rejects ANY `undefined` value anywhere in a nested
 // object, and Unlayer's exported design is a large, deeply nested object with
@@ -37,6 +36,32 @@ export async function createCampaign({ name, subject, bodyHtml, bodyText, design
     updated_at: serverTimestamp(),
   })
   return ref.id
+}
+
+export function isEditableNewsletterDraft(draft) {
+  return draft?.status === 'draft' && draft.segment?.source === 'newsletter' &&
+    ![draft.sent, draft.failed, draft.queued].some(outcomes => Object.keys(outcomes || {}).length) &&
+    !draft.scheduled_at && !draft.scheduledAt && !draft.sent_at && !draft.sentAt
+}
+
+async function changeNewsletterDraft(draft, patch) {
+  const ref = doc(COL(), draft.id)
+  const version = row => String(row.updated_at ?? row.created_at ?? '')
+  return runTransaction(db, async transaction => {
+    const current = (await transaction.get(ref)).data()
+    if (!isEditableNewsletterDraft(current)) throw Error('This newsletter draft is no longer available to change.')
+    if (version(current) !== version(draft)) throw Error('This draft changed since you opened it. Reload Campaigns and try again.')
+    if (patch) transaction.update(ref, { ...patch, updated_at: serverTimestamp() })
+    else transaction.delete(ref)
+  })
+}
+
+export function updateNewsletterDraft(draft, { name, subject, bodyHtml, bodyText, design }) {
+  return changeNewsletterDraft(draft, { name, subject, bodyHtml, bodyText, design: stripUndefined(design) })
+}
+
+export function removeNewsletterDraft(draft) {
+  return changeNewsletterDraft(draft, null)
 }
 
 // Record a batch's outcomes. Firestore supports dot-path field updates within
