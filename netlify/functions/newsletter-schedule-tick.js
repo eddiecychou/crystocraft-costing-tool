@@ -1,6 +1,6 @@
 import { getFirestore } from 'firebase-admin/firestore'
 import { initAdminApp } from './lib/firebaseAdmin.js'
-import { runNewsletterSchedule } from './lib/newsletterSchedule.js'
+import { runNewsletterSchedule, runSubscriberSchedules } from './lib/newsletterSchedule.js'
 import { runOcMailQueue } from './lib/ocMailQueue.js'
 
 export default async function handler(request, context) {
@@ -14,6 +14,7 @@ export default async function handler(request, context) {
   const started = Date.now()
   await runNewsletterSchedule(options)
   if (Date.now()-started < 14000) await runOcMailQueue(options)
+  if (Date.now()-started < 14000) await runSubscriberSchedules(options)
   return new Response(null, { status: 204 })
 }
 

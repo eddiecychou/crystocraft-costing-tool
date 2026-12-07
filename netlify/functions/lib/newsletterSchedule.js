@@ -1,18 +1,17 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { continuationIssueId as issueId, scheduleInterval } from '../../../newsletter/schedule.js'
 import { legacyArchiveThrough } from '../../../newsletter/legacyForms.js'
 import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
-import { newsletterMessage } from './manualNewsletter.js'
+import { newsletterMessage, validDraft } from './manualNewsletter.js'
 import { continuationMessage, continuationReplyTo } from './newsletterFirstBatch.js'
 import { isSuppressed, newsletterSuppression } from './newsletterSuppression.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
+import { currentSubscribers, fail, hash, subscriberAudience, subscriberMessage } from './subscriberCampaign.js'
 
 const limit = 10
 const stamp = () => FieldValue.serverTimestamp()
-const hash = value => createHash('sha256').update(value).digest('hex')
-const fail = (status, message) => Object.assign(Error(message), { status })
 const nextTick = time => (Math.floor(time / scheduleInterval) + 1) * scheduleInterval
 const nextDay = time => Date.parse(newsletterQuotaDay(time) + 'T00:00:00Z') + 86400000
 const safeAddress = email => /^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/.test(email) && email === email.toLowerCase() &&
@@ -20,9 +19,9 @@ const safeAddress = email => /^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/.test(email) && emai
 const captured = (row, email) => row?.email?.trim().toLowerCase() === email && row.source_import === 'wordpress_signup' &&
   row.audiences?.includes('website') && row.wordpress_signup_at?.toMillis?.() <= Date.parse(legacyArchiveThrough)
 
-function refs(db) {
-  return { issue: db.doc('marketing_campaigns/' + issueId), schedule: db.doc('newsletter_schedules/' + issueId),
-    first: db.doc('newsletter_manual_dispatches/' + issueId) }
+function refs(db, id = issueId) {
+  return { issue: db.doc('marketing_campaigns/' + id), schedule: db.doc('newsletter_schedules/' + id),
+    first: db.doc('newsletter_manual_dispatches/' + id) }
 }
 
 function status(row) {
@@ -68,17 +67,71 @@ function immediateAllowance(usage, now) {
   return Math.min(usage.daily.limit-usage.daily.used,usage.monthly.limit-usage.monthly.used)
 }
 
+async function subscriberSchedule({db, config, now, documentId, documents, current, request, reviewer, apiFetch}) {
+  const { issue, schedule } = documents
+  const body = request.method === 'POST' ? await request.json().catch(() => null) : null
+  const action = body?.action
+  if (current && (request.method === 'GET' || ['preview','start'].includes(action))) return status(current)
+  if (['pause','resume'].includes(action)) return changeSchedule(db, schedule, action, now)
+  if (request.method !== 'GET' && !['preview','start'].includes(action)) throw fail(400,'Choose a send action.')
+  if (body?.emails !== undefined && (!Array.isArray(body.emails) ||
+    body.emails.some(value => typeof value !== 'string' || value.length > 254))) throw fail(400,'Invalid subscriber selection.')
+  const selected = body?.emails ? new Set(body.emails.map(email => email.trim().toLowerCase())) : null
+  const snapshot = await issue.get()
+  if (!snapshot.exists) throw fail(404,'Newsletter draft not found.')
+  const saved = snapshot.data()
+  if (!validDraft(saved) || Object.keys(saved.queued || {}).length) throw fail(409,'Open an unsent newsletter draft.')
+  const messageHash = hash(JSON.stringify(subscriberMessage(saved)))
+  const pending = await subscriberAudience(db, config, selected)
+  const plan = hash(JSON.stringify([messageHash,pending]))
+  if (action !== 'start') return {state:'ready',remaining:pending.length,plan,dailyLimit:NEWSLETTER_DAILY_LIMIT}
+  if (body.plan !== plan) throw fail(409,'The draft or subscriber list changed. Check the updated count before sending.')
+  if (!pending.length) throw fail(409,'There are no subscribed recipients for this draft.')
+
+  await db.runTransaction(async tx => {
+    const [existing, fresh, actor] = await tx.getAll(schedule,issue,db.doc('users/' + reviewer))
+    if (existing.exists) return
+    if (actor.get('role') !== 'admin') throw fail(403,'Administrator access required.')
+    const newsletter = fresh.data()
+    if (!validDraft(newsletter) || Object.keys(newsletter.queued || {}).length ||
+      hash(JSON.stringify(subscriberMessage(newsletter))) !== messageHash) {
+      throw fail(409,'The draft changed. Reopen it before sending.')
+    }
+    tx.create(schedule,{state:'scheduled',pending,initialSent:0,accepted:{},skipped:0,messageHash,
+      authorizedBy:reviewer,authorizedAt:stamp(),updatedAt:stamp(),nextAt:now()})
+    tx.update(issue,{status:'scheduled',updated_at:stamp()})
+  })
+  await runNewsletterSchedule({db,config,now,apiFetch,id:documentId})
+  return status((await schedule.get()).data())
+}
+
+async function changeSchedule(db, schedule, action, now) {
+  return db.runTransaction(async tx => {
+    const job = (await tx.get(schedule)).data()
+    if (!job) throw fail(409, 'There is no active schedule.')
+    const state = action === 'pause' && job.state === 'scheduled' ? 'paused' :
+      action === 'resume' && job.state === 'paused' ? 'scheduled' : job.state
+    const nextAt = state === 'paused' ? null : job.nextAt ?? now()
+    tx.update(schedule, { state, nextAt, updatedAt: stamp() })
+    return status({ ...job, state, nextAt })
+  })
+}
+
 export function scheduleNewsletter({ db, config, reviewerFor, now, apiFetch = fetch }) {
   return async (request, url) => {
     const reviewer = await reviewerFor(request)
     if (!reviewer) throw fail(403, 'Administrator access required.')
-    if (url.searchParams.get('id') !== issueId) throw fail(404, 'Newsletter schedule not found.')
+    const documentId = url.searchParams.get('id') || ''
+    if (!/^[a-z0-9_-]{1,120}$/i.test(documentId)) throw fail(404, 'Newsletter schedule not found.')
     if (!config.schedulingEnabled || config.base !== 'https://portal.crystocraft.com' || !config.secret || !config.apiKey) {
       throw fail(503, 'Newsletter scheduling is unavailable here.')
     }
-    const documents = refs(db)
+    const documents = refs(db, documentId)
     const { issue, schedule } = documents
     const current = (await schedule.get()).data()
+    if (documentId !== issueId) {
+      return subscriberSchedule({db,config,now,documentId,documents,current,request,reviewer,apiFetch})
+    }
     if (request.method === 'GET') {
       if (current) return status(current)
       const plan = await continuationPlan(db, documents, now())
@@ -126,14 +179,7 @@ export function scheduleNewsletter({ db, config, reviewerFor, now, apiFetch = fe
       })
     }
     if (!['pause','resume'].includes(body?.action)) throw fail(400, 'Choose a schedule action.')
-    return db.runTransaction(async tx => {
-      const job = (await tx.get(schedule)).data()
-      if (!job) throw fail(409, 'There is no active schedule.')
-      const state = body.action === 'pause' && job.state === 'scheduled' ? 'paused' :
-        body.action === 'resume' && job.state === 'paused' ? 'scheduled' : job.state
-      tx.update(schedule, { state, updatedAt: stamp() })
-      return status({ ...job, state })
-    })
+    return changeSchedule(db, schedule, body.action, now)
   }
 }
 
@@ -168,42 +214,75 @@ async function deliverBatch(apiFetch, apiKey, batch) {
   return { uncertain: true }
 }
 
-export async function runNewsletterSchedule({ db, config, now = Date.now, apiFetch = fetch }) {
-  const { issue, schedule } = refs(db)
+export async function runSubscriberSchedules(options) {
+  const {db, now = Date.now} = options
+  const due = await db.collection('newsletter_schedules').where('nextAt','>',0)
+    .where('nextAt','<=',now()).orderBy('nextAt').limit(2).get()
+  const next = due.docs.find(row => row.id !== issueId && row.get('state') === 'scheduled')
+  if (next) await runNewsletterSchedule({...options,id:next.id})
+}
+
+export async function runNewsletterSchedule({ db, config, now = Date.now, apiFetch = fetch, id = issueId }) {
+  const { issue, schedule } = refs(db, id)
+  const general = id !== issueId
+  const render = (message, emails) => JSON.stringify(emails.map(email =>
+    newsletterMessage(config, message, email, continuationReplyTo)))
   const lock = randomUUID()
   const batch = await db.runTransaction(async tx => {
     const tick = now(), instant = await tx.get(schedule), job = instant.data()
     if (job?.state !== 'scheduled' || job.nextAt > tick || job.batch?.leaseUntil > tick) return null
     const campaign = (await tx.get(issue)).data()
     let message
-    try { message = continuationMessage(campaign, job.messageHash) }
-    catch {
-      tx.update(schedule, { state:'attention', note:'The saved newsletter changed.', updatedAt:stamp() })
+    try {
+      if (general) {
+        message = subscriberMessage(campaign)
+        const owner = (await tx.get(db.doc('users/' + job.authorizedBy))).data()
+        if (owner?.role !== 'admin' || campaign.status !== 'scheduled' ||
+            hash(JSON.stringify(message)) !== job.messageHash) throw Error('Campaign changed')
+      } else message = continuationMessage(campaign, job.messageHash)
+    } catch {
+      tx.update(schedule, { state:'attention', nextAt:null, note:'The newsletter or its send approval changed.', updatedAt:stamp() })
       return null
     }
+    const sent = campaign.sent || {}
+    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email))) :
+      eligibility(db, tx, emails, sent)
     const day = newsletterQuotaDay(tick)
     if (job.batch) {
       const replay = job.batch
-      const stillEligible = await eligibility(db, tx, replay.recipients, campaign.sent || {})
+      const stillEligible = await check(replay.recipients)
+      const payload = general ? render(message,replay.recipients) : replay.payload
       if (replay.day !== day || nextDay(tick) - tick < 60000 || tick - replay.startedAt >= 23 * 3600000 ||
-          stillEligible.length !== replay.recipients.length) {
-        tx.update(schedule, { state:'attention', note:'An earlier provider response needs checking.', updatedAt:stamp() })
+          stillEligible.length !== replay.recipients.length || general && hash(payload) !== replay.payloadHash) {
+        tx.update(schedule, { state:'attention', nextAt:null, note:'An earlier provider response needs checking.', updatedAt:stamp() })
         return null
       }
       const claim = { ...replay, lock, leaseUntil:tick + 90000, retry:true }
       tx.update(schedule, { batch:claim, updatedAt:stamp() })
-      return claim
+      return { ...claim,payload }
     }
     const { ref:quota, reserved } = await readEmailQuota(db, tx, day)
-    const eligible = await eligibility(db, tx, job.pending, campaign.sent || {})
-    const pending = eligible.map(row => row.email)
+    if (general && (reserved >= NEWSLETTER_DAILY_LIMIT || nextDay(tick) - tick < 60000)) {
+      saveEmailQuota(tx, quota, reserved)
+      tx.update(schedule,{nextAt:nextDay(tick),updatedAt:stamp()})
+      return null
+    }
+    // For large lists, recheck the upcoming addresses rather than re-reading
+    // the entire frozen list at each tick.
+    const upcoming = general ? job.pending.slice(0, limit * 3) : job.pending
+    const eligible = await check(upcoming)
+    const pending = eligible.map(row => row.email).concat(job.pending.slice(upcoming.length))
     const skipped = job.skipped + job.pending.length - pending.length
     if (!pending.length) {
       tx.update(schedule, { state:'complete', pending, skipped, nextAt:null, updatedAt:stamp() })
       tx.update(issue, { status:'completed', updated_at:stamp() })
       return null
     }
-    const immediate = job.immediate?.day === day
+    if (!eligible.length) {
+      tx.update(schedule,{pending,skipped,nextAt:nextTick(tick),updatedAt:stamp()})
+      return null
+    }
+    const immediate = !general && job.immediate?.day === day
     const ceiling = immediate ? job.immediate.ceiling : NEWSLETTER_DAILY_LIMIT
     const slots = Math.min(limit, ceiling - reserved)
     // Leave enough time for the provider to accept before this UTC day's
@@ -215,19 +294,19 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     }
     const chosen = eligible.slice(0, slots)
     const recipients = chosen.map(row => row.email)
-    const payload = JSON.stringify(recipients.map(email => newsletterMessage(config, message, email, continuationReplyTo)))
-    const claim = { recipients, payload, day, startedAt:tick, lock, leaseUntil:tick + 90000,
-      immediate, exhausted:reserved + recipients.length === ceiling,
-      key:'oc-newsletter-schedule-' + issueId + '-' + lock }
+    const payload = render(message,recipients)
+    const claim = { recipients, ...(general ? {payloadHash:hash(payload)} : {payload}), day,
+      startedAt:tick, lock, leaseUntil:tick + 90000, immediate, exhausted:reserved + recipients.length === ceiling,
+      key:'oc-newsletter-schedule-' + hash(id).slice(0,20) + '-' + lock }
     saveEmailQuota(tx, quota, reserved + recipients.length)
     for (const { email, signup, signedUpAt } of chosen) {
-      if (!signup.exists) tx.create(signup.ref, { email, status:'documented', sources:['legacy-website'],
+      if (signup && !signup.exists) tx.create(signup.ref, { email, status:'documented', sources:['legacy-website'],
         requestedAt:signedUpAt, updatedAt:stamp(), ownerConsent:{
           source:'owner-confirmed-website-newsletter-list', attestedAt:stamp(), reviewedBy:job.authorizedBy, dispatch:issueId,
         } })
     }
     tx.update(schedule, { pending, skipped, batch:claim, updatedAt:stamp() })
-    return claim
+    return { ...claim,payload }
   })
   if (!batch) return
 
@@ -241,7 +320,8 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       const receipts = Object.fromEntries(batch.recipients.map((email, index) => [email, result.data[index].id]))
       const sent = Object.fromEntries(batch.recipients.map(email => [email, new Date(tick).toISOString()]))
       const pending = job.pending.filter(email => !Object.hasOwn(receipts,email))
-      const nextAt = pending.length ? (batch.exhausted ? nextDay(tick) : batch.immediate ? tick : nextTick(tick)) : null
+      const nextAt = pending.length && job.state === 'scheduled' ?
+        (batch.exhausted ? nextDay(tick) : batch.immediate ? tick : nextTick(tick)) : null
       tx.update(schedule, { ...fields, accepted:{ ...job.accepted, ...receipts }, pending, batch:null, note:'',
         nextAt, state:pending.length ? job.state : 'complete' })
       tx.update(issue, { sent:{ ...campaign.get('sent'), ...sent }, status:pending.length ? 'scheduled' : 'completed',
@@ -251,12 +331,12 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       const reserved = (await tx.get(quota)).get('reserved') || 0
       saveEmailQuota(tx, quota, Math.max(0, reserved - batch.recipients.length))
       tx.update(schedule, { ...fields, batch:null, state:result.rejected ? 'attention' : job.state,
-        nextAt:result.defer === 'quota' ? nextDay(tick) : nextTick(tick),
+        nextAt:result.rejected || job.state === 'paused' ? null : result.defer === 'quota' ? nextDay(tick) : nextTick(tick),
         note:result.rejected ? 'The mail provider rejected the batch.' : 'Waiting for the mail provider allowance.' })
     } else {
       const retryAt = nextTick(tick)
       const state = (batch.retry && (result.rejected || result.defer === 'quota')) ? 'attention' : job.state
-      tx.update(schedule, { ...fields, state, nextAt:retryAt, 'batch.leaseUntil':0,
+      tx.update(schedule, { ...fields, state, nextAt:state === 'scheduled' ? retryAt : null, 'batch.leaseUntil':0,
         note:'Waiting to reconcile the last provider response.' })
     }
   })

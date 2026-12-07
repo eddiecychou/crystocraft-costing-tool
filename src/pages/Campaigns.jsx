@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
 import { asOcDate, formatOcDateTime } from '../ocTime'
 import ConfirmDialog from '../components/ConfirmDialog'
-import NewsletterMockBatch from '../components/NewsletterMockBatch'
 import NewsletterSchedule from '../components/NewsletterSchedule'
 import { continuationIssueId } from '../../newsletter/schedule.js'
 import { Link, useLocation } from 'react-router-dom'
@@ -29,15 +28,6 @@ import { sendCampaignBatch } from '../campaignApi'
 // right now. See PROJECT-PLAN.md "Resend marketing campaigns" for the
 // reasoning (Resend free plan: 1 domain, 100/day, 3,000/month).
 const BATCH_SIZE = 80
-
-function peopleByEmail(people) {
-  const unique = new Map()
-  for (const person of people) {
-    const email = person.email?.trim().toLowerCase()
-    if (email && !unique.has(email)) unique.set(email, { ...person, email })
-  }
-  return [...unique.values()].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
-}
 
 // Tags come from whatever contacts actually carry, not the fixed MC_CATEGORIES
 // list — that list is only the "promoted for filtering" subset shown on the
@@ -204,6 +194,7 @@ function NewsletterDraftForm({ draft, onSave, onCancel }) {
 }
 
 function NewsletterDraftCard({ draft, onSaved, onRemoved, children }) {
+  const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [removal, setRemoval] = useState(null)
   const [removing, setRemoving] = useState(false)
@@ -224,7 +215,7 @@ function NewsletterDraftCard({ draft, onSaved, onRemoved, children }) {
     }
   }
 
-  return <details id={'draft-' + draft.id} className="card p-4">
+  return <details id={'draft-' + draft.id} className="card p-4" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer font-medium break-words">{draft.name}</summary>
     {error && <p role="alert" className="text-sm text-red-700 mt-2">{error}</p>}
     {editing ? <div className="mt-3">
@@ -241,7 +232,7 @@ function NewsletterDraftCard({ draft, onSaved, onRemoved, children }) {
         </div>}
       </div>
       <iframe title="Newsletter draft preview" sandbox="" className="w-full h-96" srcDoc={draft.bodyHtml} />
-      {children}
+      {open && children}
     </>}
     {removal && <ConfirmDialog message={`Remove “${removal.name}”? This permanently deletes the draft.`}
       confirmLabel="Remove draft" busy={removing} onConfirm={remove} onCancel={() => setRemoval(null)} />}
@@ -261,13 +252,6 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [customersLoading, setCustomersLoading] = useState(true)
   useEffect(() => { loadCustomers().then(setAllCustomers).finally(() => setCustomersLoading(false)) }, [])
   const retailCustomers = useMemo(() => allCustomers.filter(c => c.customer_type === 'retail'), [allCustomers])
-  const newsletterPeople = useMemo(() => canPreviewRecipients ? {
-    contacts: peopleByEmail(contacts.map(c => ({ name: contactName(c), email: c.email }))),
-    customers: peopleByEmail(allCustomers.flatMap(c => c.contacts.map(person => ({
-      name: [person.name, customerName(c)].filter(Boolean).join(' · '), email: person.email,
-    })))),
-  } : null, [canPreviewRecipients, contacts, allCustomers])
-
   const [campaigns, setCampaigns] = useState([])
   const [loading, setLoading] = useState(true)
   const [sendingId, setSendingId] = useState(null)
@@ -472,7 +456,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     <div className="p-4 md:p-6 max-w-5xl space-y-8">
       <AutomaticSignupEmail />
       {localPresetIds?.length > 0 && <p className="text-sm" role="status">
-        {presetEmails.length} {presetEmails.length === 1 ? 'contact' : 'contacts'} with email selected from Contacts. Open a newsletter draft to review the recipients.
+        {presetEmails.length} {presetEmails.length === 1 ? 'contact' : 'contacts'} selected from Contacts. Open a newsletter draft to send to the subscribers in this selection.
       </p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <section className="card p-5 space-y-4">
@@ -597,8 +581,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               setCampaigns(current => current.filter(draft => draft.id !== id))
               setSavedDraft(current => current === id ? '' : current)
             }}>
-            {canPreviewRecipients && <NewsletterMockBatch key={presetEmails.join(',')} id={c.id} people={newsletterPeople}
-              initialEmails={presetEmails} />}
+            {canPreviewRecipients && <NewsletterSchedule id={c.id} recipients={localPresetIds?.length ? presetEmails : undefined}
+              onChange={reload} />}
           </NewsletterDraftCard>
         ))}
         {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
@@ -642,7 +626,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
                   {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining, BATCH_SIZE)})`}
                 </button>
               )}
-              {canPreviewRecipients && c.id === continuationIssueId && <NewsletterSchedule id={c.id} onChange={reload} />}
+              {canPreviewRecipients && c.segment?.source === 'newsletter' && (c.id === continuationIssueId || c.status === 'scheduled') &&
+                <NewsletterSchedule id={c.id} onChange={reload} />}
               {(sentCount > 0 || failedCount > 0) && <CampaignRecipientHistory campaign={c} contacts={contacts} customers={allCustomers} sent={sent} failed={failed} />}
             </div>
           )

@@ -152,7 +152,7 @@ Merge tags (`{{...}}`) resolve server-side per recipient.
 
 ### Website newsletter
 
-WordPress intake, verified email consent, suppression and draft-only monthly product updates follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and monthly draft. Website signup, email preferences and link clicks confer no permission for personal outreach.
+WordPress intake, subscriber records and suppression follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and newsletter drafts. An admin can send a draft to Subscribers, or to subscribers picked in Contacts. OC uses the subscription status, skips opt-outs and suppressions, and continues approved sends under the shared daily allowance. Website signup, email preferences and link clicks confer no permission for personal outreach.
 
 ## 3. Blog → WordPress publishing & SEO
 

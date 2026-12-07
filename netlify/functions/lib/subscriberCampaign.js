@@ -1,0 +1,61 @@
+import { createHash } from 'node:crypto'
+import { isSuppressed, newsletterCustomerOptOuts } from './newsletterSuppression.js'
+
+export const hash = value => createHash('sha256').update(value).digest('hex')
+export const fail = (status, message) => Object.assign(Error(message), { status })
+const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : ''
+const accepts = (email, config) => email.length <= 254 &&
+  /^[^@\s/\x00-\x1f]+@[^@\s/\x00-\x1f]+\.[^@\s/\x00-\x1f]+$/.test(email) &&
+  (config.acceptsEmail ? config.acceptsEmail(email) : !/@(?:example\.(?:com|net|org|invalid)|[^@]+\.(?:test|invalid))$/.test(email))
+const contactSubscriber = (row, email) => normalize(row?.email) === email && row.status === 'subscribed'
+const websiteSubscriber = (row, email) => normalize(row?.email) === email &&
+  ['subscribed', 'documented', 'verified'].includes(row.status)
+const suppressionFields = ['status','tags','unsubscribed','unsubscribed_at','unsubscribedAt','email_bounced','email_complained']
+const addressFields = ['email', ...suppressionFields]
+
+export function subscriberMessage(row) {
+  if (row?.segment?.source !== 'newsletter' ||
+    typeof row.subject !== 'string' || !row.subject.trim() ||
+    typeof row.bodyHtml !== 'string' || row.bodyHtml.length > 150_000 || !/<\/body>/i.test(row.bodyHtml)) {
+    throw fail(409, 'Open a saved newsletter draft with a subject and message.')
+  }
+  return { subject: row.subject, html: row.bodyHtml,
+    ...(typeof row.bodyText === 'string' && row.bodyText.length <= 10_000 ? {text: row.bodyText} : {}) }
+}
+
+export async function subscriberAudience(db, config, selected) {
+  const [contacts, signups] = await Promise.all(['marketing_contacts','website_newsletter']
+    .map(collection => db.collection(collection).select(...addressFields).get()))
+  const subscribed = new Set(), blocked = new Set()
+  for (const [rows, matches] of [[contacts, contactSubscriber], [signups, websiteSubscriber]]) {
+    for (const doc of rows.docs) {
+      const row = doc.data(), email = normalize(row.email) || normalize(doc.id)
+      if (!accepts(email, config)) continue
+      if (isSuppressed(row)) blocked.add(email)
+      if (doc.id === email && matches(row, email)) subscribed.add(email)
+    }
+  }
+  const candidates = [...subscribed].filter(email => !blocked.has(email) && (!selected || selected.has(email))).sort()
+  if (!candidates.length) return []
+  const [history, customerBlocks] = await Promise.all([
+    db.getAll(...candidates.map(email => db.doc('contacts/' + email)), { fieldMask: suppressionFields }),
+    newsletterCustomerOptOuts(db, query => query.get(), candidates),
+  ])
+  return candidates.filter((email, index) => !isSuppressed(history[index].data()) && !customerBlocks.has(email))
+}
+
+export async function currentSubscribers(db, tx, emails) {
+  if (!emails.length) return []
+  const collections = ['marketing_contacts','website_newsletter','contacts']
+  const [docs, customerBlocks] = await Promise.all([
+    tx.getAll(...emails.flatMap(email => collections.map(name => db.doc(name + '/' + email))),
+      {fieldMask: addressFields}),
+    newsletterCustomerOptOuts(db, query => tx.get(query), emails),
+  ])
+  return emails.flatMap((email,index) => {
+    const rows = docs.slice(index * collections.length, (index + 1) * collections.length).map(doc => doc.data())
+    const [contact, signup] = rows
+    return !customerBlocks.has(email) && !rows.some(isSuppressed) &&
+      (contactSubscriber(contact,email) || websiteSubscriber(signup,email)) ? [{email}] : []
+  })
+}

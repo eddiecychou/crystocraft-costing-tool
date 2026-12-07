@@ -86,21 +86,26 @@ const {outputFiles} = await build({stdin:{contents:`import React from 'react';im
     b.onResolve({filter:/^\.\.\/access$/},()=>({path:'access',namespace:'fixture'}))
     b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path === 'firebase' ? sdk : a.path === 'editor' ? editor : a.path === 'access' ? 'export const useRole=()=>"admin";export const useAccess=()=>({});export const useCan=()=>true;' : 'export default function(){return null}',resolveDir:process.cwd()}))
   }}]})
-const mail = [], mockBatches = new Map(), inbox = 'confirm-ui@example.invalid'
+const mail = [], subscriberMail = [], inbox = 'confirm-ui@example.invalid'
 const config = { origins:[wp], base:new URL(endpoint).origin, secret:'preview-only', apiKey:'fictional', confirmation:false, welcome:false, acceptsEmail: email => email.endsWith('@example.invalid') }
 const handler = newsletterHandler({db,config,authorized:async r=>r.headers.get('authorization')==='Bearer fixture-review',
   reviewerFor:async r=>r.headers.get('authorization')==='Bearer fixture-review' ? 'mock-admin' : null,
-  manualSend:async (bytes, key) => {
-    assert(!mockBatches.has(key))
-    mockBatches.set(key, JSON.parse(bytes))
-    return {status:'sent'}
-  },
   send:async bytes => {
     const payload = JSON.parse(bytes)
     assert.deepEqual(payload.to,[inbox])
     mail.push(payload)
     return {status:'sent',provider_id:'preview-message-' + mail.length}
   }})
+const scheduleHandler = newsletterHandler({db,
+  config:{...config,base:'https://portal.crystocraft.com',schedulingEnabled:true},
+  reviewerFor:async r=>r.headers.get('authorization')==='Bearer fixture-review' ? 'mock-admin' : null,
+  batchFetch:async (url, init) => {
+    assert.equal(url,'https://api.resend.com/emails/batch')
+    const messages = JSON.parse(init.body)
+    subscriberMail.push(...messages)
+    return Response.json({data:messages.map((_,i)=>({id:'mock-campaign-'+i}))})
+  }})
+await db.doc('users/mock-admin').set({role:'admin'})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true,args:['--disable-background-networking']})
 let requests = 0, failNext = false
 try {
@@ -115,13 +120,14 @@ try {
     if (u.origin === oc && (u.pathname.startsWith('/google.firestore.v1.Firestore/') ||
       u.pathname.startsWith('/v1/projects/' + projectId + '/databases/(default)/documents:'))) return route.continue()
     if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
-    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-introduction'].includes(u.pathname)) {
+    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-schedule'].includes(u.pathname)) {
       if (u.href === endpoint && r.method()==='POST') {
         requests++
         if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
       }
       const headers = await r.allHeaders()
-      const response = await handler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
+      const selectedHandler = u.pathname === '/api/newsletter-schedule' ? scheduleHandler : handler
+      const response = await selectedHandler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()})
     }
     if (u.origin === oc && u.pathname === '/marketing') return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="root"></div><script src="/qa.js"></script>'})
@@ -285,35 +291,17 @@ try {
   const drafts = await db.collection('marketing_campaigns').get()
   assert.equal(drafts.size,1); assert.equal(drafts.docs[0].get('status'),'draft')
   assert.equal(drafts.docs[0].get('segment.source'),'newsletter')
-  assert.equal(mockBatches.size,0)
+  await page.getByRole('button',{name:/^Send to \d+ subscribers?$/}).waitFor()
+  assert.equal(subscriberMail.length,0)
   await page.getByRole('button',{name:'Contacts',exact:true}).click()
   await page.getByRole('row').filter({hasText:singleOptIn}).getByRole('checkbox').check()
   await page.getByRole('button',{name:'Draft newsletter',exact:true}).click()
-  await page.getByRole('status').filter({hasText:'1 contact with email selected from Contacts.'}).waitFor()
+  await page.getByRole('status').filter({hasText:'1 contact selected from Contacts.'}).waitFor()
   const card = page.locator('details.card').filter({has:page.getByText('Introduction fixture',{exact:true})})
   await card.locator('summary').first().click()
-  await card.getByLabel('Find a recipient').fill('Opted-in')
-  assert(await card.getByRole('checkbox',{name:/Opted-in prospect/}).isChecked())
-  await card.getByText('1 of 20 selected',{exact:true}).waitFor()
-  await card.getByRole('button',{name:'Preview recipients'}).click()
-  await card.getByRole('listitem').filter({hasText:singleOptIn}).getByText('Not sent',{exact:true}).waitFor()
-  assert.equal(mockBatches.size,0)
-  await card.getByRole('button',{name:'Customers',exact:true}).click()
-  assert(await card.getByRole('checkbox',{name:/Opted-in customer/}).isChecked())
-  await card.getByRole('checkbox',{name:/No-consent customer/}).press('Space')
-  await card.getByText('2 of 20 selected',{exact:true}).waitFor()
-  await card.getByRole('button',{name:'Preview recipients'}).click()
-  await card.getByText('1 skipped',{exact:true}).waitFor()
+  await card.getByRole('button',{name:'Send to 1 selected subscriber',exact:true}).waitFor()
+  assert.equal(subscriberMail.length,0)
   await page.setViewportSize({width:375,height:812})
-  await card.getByRole('button',{name:'Mock send to 1',exact:true}).click()
-  await card.getByRole('status').getByText('1 mock sent · 0 skipped · 0 pending',{exact:true}).waitFor()
-  await card.getByRole('listitem').filter({hasText:singleOptIn}).getByText('Mock sent',{exact:true}).waitFor()
-  assert.equal(mockBatches.size,1)
-  const captured = [...mockBatches.values()][0]
-  assert.deepEqual(captured.to,[singleOptIn])
-  assert.match(captured.text,/An introduction for a new prospect\./)
-  assert.match(captured.headers['List-Unsubscribe'],/newsletter-unsubscribe/)
-  assert.equal((await db.collection('marketing_campaigns').where('subject','==','Introduction fixture').get()).docs[0].get('status'),'draft')
   const draftRef = drafts.docs[0].ref
   const editedCard = page.locator('#draft-' + draftRef.id)
   await editedCard.getByRole('button',{name:'Edit',exact:true}).click()
@@ -386,7 +374,20 @@ try {
   await editedCard.getByRole('alert').filter({hasText:'no longer available to change'}).waitFor()
   assert.equal((await draftRef.get()).get('status'),'scheduled')
   await draftRef.update({status:'draft'})
-  assert.equal(mockBatches.size,1)
+  assert.equal(subscriberMail.length,0)
+  // Open the same draft from Contacts and use its single Send button.
+  await page.getByRole('button',{name:'Contacts',exact:true}).click()
+  await page.getByRole('row').filter({hasText:singleOptIn}).getByRole('checkbox').check()
+  await page.getByRole('button',{name:'Draft newsletter',exact:true}).click()
+  await page.getByRole('status').filter({hasText:'1 contact selected from Contacts.'}).waitFor()
+  await editedCard.locator('summary').click()
+  await editedCard.getByRole('button',{name:'Send to 1 selected subscriber',exact:true}).click()
+  const sentCard = page.locator('.card').filter({has:page.getByText('Revised introduction',{exact:true})})
+  await sentCard.getByText('Completed',{exact:true}).waitFor()
+  assert.equal(subscriberMail.length,1)
+  assert.deepEqual(subscriberMail[0].to,[singleOptIn])
+  assert.match(subscriberMail[0].text,/Updated newsletter body/)
+  assert.match(subscriberMail[0].headers['List-Unsubscribe'],/newsletter-unsubscribe/)
   console.log('PASS saved newsletter edit/reopen in both formats, concurrent changes and confirmed removal')
   await db.doc('marketing_campaigns/older-results').set({
     name: 'Older newsletter history', created_at: new Date(), status:'completed', segment:{all:true},
@@ -420,6 +421,6 @@ try {
   assert.equal((await db.collection('customers').get()).size,2)
   assert.ok((await db.collection('outreach_drafts').get()).empty)
   assert.deepEqual(errors,[])
-  console.log('PASS editor template save and reload, unsent draft, recipient selection and mock send; no Daily Drafts writes')
+  console.log('PASS editor template save and reload, unsent draft, the Subscribers button and mock delivery; no Daily Drafts writes')
   console.log('PASS localized welcome preview and automatic/manual activity filtering; transaction pages remain isolated')
 } finally { await browser.close(); await deleteApp(app) }

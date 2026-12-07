@@ -154,13 +154,13 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
     const ref = refFor(email)
     const { lang, nonce, welcome } = await db.runTransaction(async tx => {
       const row = (await tx.get(ref)).data()
-      if (!row || (kind === 'confirm' && (!row.nonce || row.expires.toMillis() <= now()))) throw bad()
+      if (kind === 'confirm' && (!row?.nonce || row.expires.toMillis() <= now())) throw bad()
       const expected = newsletterToken(config.secret, kind, email, kind === 'confirm' ? row.nonce : '')
       if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw bad()
-      const result = { lang: language(row.evidence?.locale), nonce: row.nonce }
+      const result = { lang: language(row?.evidence?.locale), nonce: row?.nonce }
       if (req.method === 'GET') return result // Link scanners cannot confirm a mailbox.
       if (kind === 'unsubscribe') {
-        tx.update(ref, { status: 'unsubscribed', unsubscribedAt: stamp(), updatedAt: stamp() })
+        tx.set(ref, { email, status: 'unsubscribed', unsubscribedAt: stamp(), updatedAt: stamp() }, { merge: true })
       } else if (['pending','verified'].includes(row.status)) {
         const previous = await history(db, tx, email)
         if (previous === 'suppressed' || (previous === 'review' && row.status === 'pending')) {

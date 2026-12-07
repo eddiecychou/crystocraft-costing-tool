@@ -1,26 +1,29 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatOcDateTime } from '../ocTime'
+import { continuationIssueId } from '../../newsletter/schedule.js'
 import { authHeader } from '../firebase'
 
 const labels = { scheduled: 'Scheduled', paused: 'Paused', attention: 'Needs attention', complete: 'Schedule completed' }
 
-export default function NewsletterSchedule({ id, onChange }) {
+export default function NewsletterSchedule({ id, recipients, onChange }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async (action, planToken, signal) => {
+    const payload = action || recipients ? { action: action || 'preview', plan: planToken,
+      ...(recipients ? {emails:recipients} : {}) } : undefined
     const res = await fetch('/api/newsletter-schedule?id=' + encodeURIComponent(id), {
-      method: action ? 'POST' : 'GET', signal, cache: 'no-store',
+      method: payload ? 'POST' : 'GET', signal, cache: 'no-store',
       headers: { ...await authHeader(), 'Content-Type': 'application/json' },
-      ...(action ? { body: JSON.stringify({ action, plan: planToken }) } : {}),
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
     })
     const result = await res.json()
     if (!res.ok) throw Error(result.error || 'Could not read the newsletter schedule.')
     setError('')
     setPlan(result)
     return result
-  }, [id])
+  }, [id, recipients])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -45,21 +48,31 @@ export default function NewsletterSchedule({ id, onChange }) {
     try {
       await load(action, plan?.plan)
       await onChange?.()
-    } catch (err) { setError(err.message) }
+    } catch (err) {
+      if (action === 'start') await load().catch(() => {})
+      setError(err.message)
+    }
     finally { setBusy(false) }
   }
 
-  return <section className="w-full border-t border-warm-grey pt-3 text-sm space-y-2" aria-label="Newsletter schedule">
+  const continuation = id === continuationIssueId
+  const label = plan?.remaining === 1 ? 'subscriber' : 'subscribers'
+  return <section className="w-full border-t border-warm-grey mt-3 pt-3 text-sm space-y-2" aria-label={continuation ? 'Newsletter schedule' : 'Subscribers'}>
     {error && <p role="alert">{error}</p>}
+    {!plan && !error && !continuation && <p role="status">Checking subscribers…</p>}
     {plan?.state === 'ready' && <>
-      <p>{plan.remaining} remaining on the approved list. Up to {plan.dailyLimit} newsletter emails per day, including welcomes.</p>
-      <button type="button" className="btn-secondary" onClick={() => change('start')} disabled={busy}>
-        Schedule remaining subscribers
+      {continuation ?
+        <p>{plan.remaining} remaining on the approved list. Up to {plan.dailyLimit} newsletter emails per day, including welcomes.</p> :
+        <p>Subscribers · Up to {plan.dailyLimit} emails per day</p>}
+      <button type="button" className={continuation ? 'btn-secondary' : 'btn-primary'}
+        onClick={() => change('start')} disabled={busy || !plan.remaining}>
+        {busy ? 'Sending…' : continuation ? 'Schedule remaining subscribers' : plan.remaining ?
+          `Send to ${plan.remaining} ${recipients ? 'selected ' : ''}${label}` : 'No subscribed recipients'}
       </button>
     </>}
     {plan && plan.state !== 'ready' && <>
       <p role="status">{labels[plan.state]} · {plan.sent} sent · {plan.remaining} remaining{plan.skipped ? ' · ' + plan.skipped + ' skipped' : ''}</p>
-      {plan.nextAt && <p>Next run {formatOcDateTime(new Date(plan.nextAt).toISOString())}</p>}
+      {plan.nextAt && <p>Next send {formatOcDateTime(new Date(plan.nextAt).toISOString())}</p>}
       {plan.note && <p>{plan.note}</p>}
       {plan.state === 'scheduled' && <button type="button" className="btn-secondary" disabled={busy} onClick={() => change('pause')}>Pause schedule</button>}
       {plan.state === 'paused' && <button type="button" className="btn-secondary" disabled={busy} onClick={() => change('resume')}>Resume schedule</button>}

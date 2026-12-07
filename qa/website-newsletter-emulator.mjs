@@ -798,6 +798,104 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   assert.equal((await db.doc('website_newsletter/'+cohort[10]).get()).exists,false)
 })
 
+test('manual newsletter trusts subscribed status, skips opt-outs and sends the frozen audience once', async () => {
+  const { runSubscriberSchedules } = await import('../netlify/functions/lib/newsletterSchedule.js')
+  const campaign = db.doc('marketing_campaigns/subscribers-draft')
+  const schedule = db.doc('newsletter_schedules/' + campaign.id)
+  const address = name => name + '@example.invalid'
+  const subscribed = name => ({email:address(name),status:'subscribed'})
+  const contact = name => db.doc('marketing_contacts/' + address(name))
+  const signup = name => db.doc('website_newsletter/' + address(name))
+  now = Date.parse('2026-12-06T17:22:51Z')
+  const batch = db.batch()
+  batch.set(campaign,{name:'Subscriber update',subject:'New designs',bodyHtml:'<html><body>Hello</body></html>',
+    status:'draft',segment:{source:'newsletter'},sent:{},failed:{}})
+  batch.set(db.doc('users/subscriber-admin'),{role:'admin'})
+  batch.set(contact('alpha'),{...subscribed('alpha'),source_import:'wordpress_signup',emailable:false})
+  batch.set(signup('alpha'),{email:address('alpha'),status:'documented'})
+  batch.set(signup('beta'),{email:address('beta'),status:'verified'})
+  batch.set(contact('gamma'),subscribed('gamma'))
+  batch.set(contact('delta'),subscribed('delta'))
+  batch.set(contact('tagged'),{...subscribed('tagged'),tags:[' Unsubscribed ']})
+  batch.set(contact('opted-out'),{...subscribed('opted-out'),status:'unsubscribed'})
+  batch.set(signup('opted-out'),{email:address('opted-out'),status:'verified'})
+  batch.set(contact('bounced'),{...subscribed('bounced'),email_bounced:true})
+  batch.set(contact('historical'),subscribed('historical'))
+  batch.set(db.doc('contacts/' + address('historical')),{tags:['unsubscribe']})
+  batch.set(contact('customer-blocked'),subscribed('customer-blocked'))
+  batch.set(db.doc('customers/customer-blocked'),{email_complained:true,contacts:[{email:address('customer-blocked')}]})
+  batch.set(signup('pending'),{email:address('pending'),status:'pending'})
+  const quota = db.doc('newsletter_send_quota/2026-12-06')
+  batch.set(quota,{reserved:29,includesManualHistory:true})
+  await batch.commit()
+
+  const settings = {...config,base:'https://portal.crystocraft.com',schedulingEnabled:true,
+    acceptsEmail:value=>value.endsWith('@example.invalid')}
+  const provider = new Map()
+  let loseResponse = false
+  const options = {db, config:settings, now:()=>now, apiFetch:async (url,init)=>{
+    assert.equal(url,'https://api.resend.com/emails/batch')
+    const key = init.headers['Idempotency-Key']
+    const deliveries=JSON.parse(init.body)
+    if (provider.has(key)) assert.deepEqual(deliveries,provider.get(key))
+    else provider.set(key,deliveries)
+    if (loseResponse) {
+      loseResponse = false
+      throw Error('Mock provider response lost')
+    }
+    return Response.json({data:deliveries.map((_,index)=>({id:'provider-'+provider.size+'-'+index}))})
+  }}
+  const appHandler = newsletterHandler({...options,batchFetch:options.apiFetch,authorized:async()=>false,
+    reviewerFor:async req=>req.headers.get('Authorization')==='Bearer subscriber-admin'?'subscriber-admin':null})
+  const invoke = (body, role='subscriber-admin') => appHandler(new Request(settings.base+'/api/newsletter-schedule?id='+campaign.id,
+    {method:body?'POST':'GET',headers:{Authorization:'Bearer '+role,'Content-Type':'application/json'},
+      ...(body ? {body:JSON.stringify(body)} : {})}))
+  assert.equal((await invoke(null,'staff')).status,403)
+  const selected = await (await invoke({action:'preview',emails:[address('beta'),address('tagged')]})).json()
+  assert.equal(selected.remaining,1)
+  const preview = await (await invoke()).json()
+  assert.equal(preview.remaining,4)
+  assert.equal(provider.size,0)
+  assert.equal((await invoke({action:'start',plan:'stale'})).status,409)
+  const start = {action:'start',plan:preview.plan}
+  const responses = await Promise.all([invoke(start),invoke(start)])
+  assert(responses.every(response=>response.ok))
+  assert.equal(provider.size,1)
+  assert.equal((await quota.get()).get('reserved'),30)
+  assert.deepEqual((await schedule.get()).get('pending'),['beta','delta','gamma'].map(address))
+
+  // New subscribers join the next issue, and later opt-outs are skipped.
+  await contact('later').set(subscribed('later'))
+  await contact('delta').update({tags:['Unsubscribed']})
+  now = Date.parse('2026-12-07T00:00:00Z')
+  loseResponse = true
+  await runSubscriberSchedules(options)
+  const held = await schedule.get()
+  assert.equal(held.get('batch.payload'),undefined)
+  assert.match(held.get('batch.payloadHash'),/^[a-f0-9]{64}$/)
+  now = held.get('nextAt')
+  await Promise.all([runSubscriberSchedules(options),runSubscriberSchedules(options)])
+  const final = (await schedule.get()).data()
+  assert.equal(final.state,'complete')
+  assert.equal(final.skipped,1)
+  const messages = [...provider.values()].flat()
+  assert.deepEqual(messages.map(message=>message.to[0]),['alpha','beta','gamma'].map(address))
+  for (const message of messages) {
+    assert.match(message.html,/Seabright Plaza/)
+    assert.equal(message.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click')
+  }
+  assert.equal(Object.keys((await campaign.get()).get('sent')).length,3)
+  const unsub = messages.at(-1).headers['List-Unsubscribe'].slice(1,-1)
+  assert(!(await signup('gamma').get()).exists)
+  assert.equal((await appHandler(new Request(unsub))).status,200)
+  assert(!(await signup('gamma').get()).exists)
+  assert.equal((await appHandler(new Request(unsub,{method:'POST'}))).status,200)
+  assert.equal((await signup('gamma').get()).get('status'),'unsubscribed')
+  assert.equal((await invoke(start)).status,200)
+  await runSubscriberSchedules(options)
+  assert.equal(provider.size,2)
+})
+
 test('the approved continuation schedules remaining recipients, obeys the daily cap and stops', async () => {
   const { runNewsletterSchedule } = await import('../netlify/functions/lib/newsletterSchedule.js')
   const { continuationIssueId } = await import('../newsletter/schedule.js')
