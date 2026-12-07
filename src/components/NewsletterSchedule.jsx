@@ -119,9 +119,9 @@ export default function NewsletterSchedule({ id, recipients, contacts, onChange 
     {!plan && !error && !continuation && <p role="status">Checking subscribers…</p>}
     {plan?.state === 'ready' && <>
       {continuation ?
-        <p>{plan.remaining} remaining on the approved list. Up to {plan.dailyLimit} newsletter emails per day, including welcomes.</p> :
+        <p>{plan.remaining} remaining on the approved list. Shared OC allowance: {plan.dailyLimit} emails per UTC day.</p> :
         <p>{choosing && plan.remaining < selected.length && `${plan.remaining} of ${selected.length} selected eligible · `}
-          Up to {plan.dailyLimit} emails per day</p>}
+          Shared OC allowance: {plan.dailyLimit} emails per UTC day.</p>}
       <button type="button" className={continuation ? 'btn-secondary' : 'btn-primary'}
         onClick={() => change('start')} disabled={busy || !plan.remaining}>
         {busy ? 'Sending…' : continuation ? 'Schedule remaining subscribers' : plan.remaining ?

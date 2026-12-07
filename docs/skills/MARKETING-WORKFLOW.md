@@ -39,6 +39,13 @@ Audience/targeting markup is in `src/components/marketing/DailyDraftsTargeting.j
 the parent still owns all state, eligibility, generation and sends. This first
 slice is released after exact-SHA CI and fresh candidate/production role gates:
 [scope and evidence](../plans/V8.20-DAILY-DRAFTS-TARGETING-CLEANUP.md).
+For a known customer, compose the message, then select **Choose exact recipients**
+under **Contact review**. Search by company, name or email and select the saved
+address for each person. **Create selected drafts** copies the message and
+attachments into editable Pending Review drafts. Each selection shows whether
+a draft was created or why it was skipped. An administrator still clicks Send
+on each reviewed draft.
+
 The released Sent-history slice uses DailyDraftsSentHistory.jsx and shared
 DailyDraftSourceBadge.jsx under src/components/marketing. Reply channels/state,
 handleLogReply and all writes remain in the page. Source/visual parity, both
@@ -152,7 +159,13 @@ Merge tags (`{{...}}`) resolve server-side per recipient.
 
 ### Website newsletter
 
-WordPress intake, subscriber records and suppression follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and newsletter drafts. An admin can send a draft to Subscribers, or to subscribers picked in Contacts. OC uses the subscription status, skips opt-outs and suppressions, and continues approved sends under the shared daily allowance. Website signup, email preferences and link clicks confer no permission for personal outreach.
+WordPress intake, subscriber records and suppression follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and newsletter drafts. An admin can send a draft to Subscribers, or to subscribers picked in Contacts. OC uses the subscription status, skips opt-outs and suppressions, and continues approved sends under the shared daily allowance of 50 emails per UTC day. Daily Drafts and
+manual campaigns use the same count and roll approved overflow into the next
+UTC day. Automatic welcomes still count toward that usage, with the same
+admission threshold of 30 shared reservations. The optional Netlify
+`OC_DAILY_EMAIL_LIMIT` environment setting applies to both Functions and Edge
+Functions. Website signup, email preferences and link clicks confer no permission
+for personal outreach.
 
 ## 3. Blog → WordPress publishing & SEO
 

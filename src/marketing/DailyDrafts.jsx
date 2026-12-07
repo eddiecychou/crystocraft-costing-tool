@@ -8,7 +8,8 @@ import { DailyDraftsTopicControls, DailyDraftsMasterFields } from '../components
 import DailyDraftsStandingRules from '../components/marketing/DailyDraftsStandingRules'
 import DailyDraftsSentHistory from '../components/marketing/DailyDraftsSentHistory'
 import DailyDraftsTargeting from '../components/marketing/DailyDraftsTargeting'
-import { outreachDaysAgo as daysAgo, outreachBlocked } from '../outreachTiming.js'
+import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachDaysAgo as daysAgo, outreachBlocked } from '../outreachTiming.js'
+import { useRole } from '../access'
 import { formatOcDate } from '../ocTime.js'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -31,7 +32,7 @@ import {
 } from '../domain/draftMemoryRules'
 import { addInteraction } from '../domain/interactionLog'
 import { listTopicTemplates, saveTopicTemplate, updateTopicTemplate, deleteTopicTemplate } from '../domain/outreachTopicTemplates'
-import { generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
+import { createExactDrafts, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
 import { isPublicVisible } from '../constants'
 import { loadBlogProducts, loadBlogImages } from '../productSource'
 
@@ -47,8 +48,6 @@ import { loadBlogProducts, loadBlogImages } from '../productSource'
 // and why topic-based candidate exclusion checks the CRM Interaction Log,
 // not just this app's own send history (see checkAlreadyContacted below).
 
-const COOLDOWN_DAYS = 14        // don't re-suggest someone within this many days of their last outreach
-const TOPIC_COOLDOWN_DAYS = 21  // don't re-suggest the SAME topic to someone already sent it recently (via outreach_drafts)
 const MAX_CANDIDATES = 60        // sent to fit-scoring; protects DeepSeek rate limits and function run time
 const MAX_HISTORY_DECISIONS = 60 // how many recent sent/skipped drafts feed the historicalHints summary
 const MAX_ATTACHED_IMAGES = 2
@@ -333,6 +332,7 @@ const REPLY_CHANNELS = ['Personal WhatsApp', 'WhatsApp Business', 'WeChat', 'Ali
 
 
 export default function DailyDrafts({initialContactMode='all'}) {
+  const canPickExact = useRole() === 'admin'
   // ── Compose phase ──────────────────────────────────────────────────────
   const [topic, setTopic] = useState('')
   const [topicTemplates, setTopicTemplates] = useState([])
@@ -439,8 +439,11 @@ export default function DailyDrafts({initialContactMode='all'}) {
   // interaction (mirrors addCustomerDone's confirmation-state pattern).
   const [whatsappOpened, setWhatsappOpened] = useState({}) // draftId -> last channel opened ('personal'|'business'|'unknown')
   const [whatsappLogged, setWhatsappLogged] = useState({}) // draftId -> true once logged
-  const [pickerCustomers, setPickerCustomers] = useState([])
-  useEffect(() => { loadCustomers().then(setPickerCustomers) }, [])
+  const [pickerCustomers, setPickerCustomers] = useState(null)
+  const [pickerCustomersError, setPickerCustomersError] = useState('')
+  useEffect(() => {
+    loadCustomers().then(setPickerCustomers).catch(() => setPickerCustomersError('Could not load customers. Reload Daily Drafts to try again.'))
+  }, [])
 
   // Draft Memory Layer (V8.9) — global writing rules, loaded once (small,
   // admin-curated list) and re-fetched after any approve/disable/delete so
@@ -757,6 +760,27 @@ export default function DailyDrafts({initialContactMode='all'}) {
     setMasterImageUrls([]); setMasterLinks([]); setMasterLinkFormOpen(false); setMasterLinkUrl(''); setMasterLinkTitle('')
     setLinkedProduct(null); setLinkProductQuery(''); setLinkProductOpen(false)
     setTargetingNote(''); setIncludeAlreadyContacted(false)
+  }
+
+  async function handleCreateSelectedDrafts(recipients) {
+    if (!canPickExact || !masterSubject.trim() || !masterBody.trim()) throw new Error('Draft and approve a message first.')
+    setGenerating(true)
+    try {
+      const results = await createExactDrafts({
+        recipients,
+        master: { subject: masterSubject, body: masterBody },
+        topicLabel: (topic.trim() || linkedProduct?.name || masterSubject).slice(0, 200),
+        productId: linkedProduct?.id,
+        productName: linkedProduct?.name,
+        productSource: linkedProduct?.source,
+        imageUrls: masterImageUrls,
+        links: masterLinks,
+      })
+      if (results.some(row => row.status === 'created')) reload()
+      return results
+    } finally {
+      setGenerating(false)
+    }
   }
 
   async function handleGenerate() {
@@ -1345,7 +1369,10 @@ export default function DailyDrafts({initialContactMode='all'}) {
 
       {/* ── 2. Target & Generate ───────────────────────────────────────── */}
       <DailyDraftsTargeting
-        contactMode={contactMode} setContactMode={mode=>{setContactMode(mode);setContactReview('')}} contactReview={contactReview}
+        exactRecipients={canPickExact ? {
+          customers: pickerCustomers, customersError: pickerCustomersError, create: handleCreateSelectedDrafts,
+        } : undefined}
+        contactMode={canPickExact || contactMode !== 'exact' ? contactMode : 'all'} setContactMode={mode=>{setContactMode(mode);setContactReview('')}} contactReview={contactReview}
         hasMaster={hasMaster}
         audienceFilter={audienceFilter}
         setAudienceFilter={setAudienceFilter}
@@ -1383,7 +1410,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
                 isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading,
                 photoPickerOpenId, linkFormOpenId, productImagesCache, draftLinkUrl,
                 draftLinkTitle, busyId, testSentId, addCustomerDone, whatsappOpened,
-                whatsappLogged, addCustomerMode, addCustomerBusy, pickerCustomers,
+                whatsappLogged, addCustomerMode, addCustomerBusy, pickerCustomers: pickerCustomers || [],
                 addCustomerPickId, addCustomerError, chatInput,
               }}
               actions={{

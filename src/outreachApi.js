@@ -24,6 +24,20 @@ export async function generateDrafts(master, topicLabel, candidates, historicalH
   return data.drafts || []
 }
 
+export async function createExactDrafts(draft) {
+  const user = await authedUser()
+  if (!user) throw new Error('Please sign in.')
+  const token = await user.getIdToken()
+  const response = await fetch('/api/daily-drafts-exact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(draft),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
+  return data.results
+}
+
 // Compose-phase "Draft with AI" — one starting draft from a free-text topic,
 // no candidates/personalization yet (see draft-outreach-topic.js).
 // memory: { globalRules: string[] } — Draft Memory Layer (V8.9).

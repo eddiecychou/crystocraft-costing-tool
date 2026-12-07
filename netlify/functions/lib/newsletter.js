@@ -3,7 +3,7 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { copy, language, renderNewsletterEmail, shop, trade, version } from '../../../newsletter/content.js'
 import { reviewLegacyConsent } from './legacyConsent.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
-import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterLink, newsletterToken } from './newsletterLinks.js'
 import { manualNewsletter } from './manualNewsletter.js'
 import { firstNewsletterBatch } from './newsletterFirstBatch.js'
@@ -11,6 +11,9 @@ import { sendPortalMail } from './portalMail.js'
 import { isSuppressed, newsletterHistory as history } from './newsletterSuppression.js'
 import { scheduleNewsletter } from './newsletterSchedule.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
+
+// Existing automatic welcome admission stays at 30 shared reservations.
+const WELCOME_ADMISSION_LIMIT = 30
 
 const DAY = 86400000
 const collection = 'website_newsletter'
@@ -83,7 +86,7 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         key: 'newsletter-' + kind + '-' + createHash('sha256').update(email + '/' + nonce).digest('hex') }
       if (isWelcome && claim.quotaDay !== day) {
         const { ref:quota, reserved } = await readEmailQuota(db,tx,day)
-        if (reserved >= NEWSLETTER_DAILY_LIMIT) {
+        if (reserved >= Math.min(WELCOME_ADMISSION_LIMIT, OC_DAILY_EMAIL_LIMIT)) {
           saveEmailQuota(tx, quota, reserved)
           if (!existing) tx.update(ref, { welcome: { state: 'daily-limit', nonce } })
           return
@@ -218,7 +221,7 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
             formOptIn: !!config.formOptIn,
             newSignupWelcome: !!(config.formOptIn && config.newSignupWelcome),
             confirmation: !!config.confirmation, confirmedWelcome: !!config.welcome,
-            manualNewsletter: !!manualSend, dailyLimit: NEWSLETTER_DAILY_LIMIT,
+            manualNewsletter: !!manualSend, dailyLimit: OC_DAILY_EMAIL_LIMIT,
             signedOptOutReady: !!(config.secret && config.base?.startsWith('https://')),
           })
         }

@@ -1,0 +1,118 @@
+import { createHash } from 'node:crypto'
+import { FieldValue } from 'firebase-admin/firestore'
+import { EXACT_DRAFT_RECIPIENT_LIMIT, exactOutreachRecipients, outreachEmail, validOutreachEmail } from '../../../src/exactOutreachRecipients.js'
+import { outreachDraftFields } from '../../../src/outreachDraftRecord.js'
+import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachBlocked, outreachDaysAgo } from '../../../src/outreachTiming.js'
+import { isSuppressed, newsletterSuppression } from './newsletterSuppression.js'
+
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+const nonempty = (value, max) => typeof value === 'string' && value.length <= max && value.trim()
+const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+
+function draftInput(data) {
+  if (!Array.isArray(data?.recipients) || !data.recipients.length ||
+      data.recipients.length > EXACT_DRAFT_RECIPIENT_LIMIT ||
+      !nonempty(data.topicLabel, 200) || !nonempty(data.master?.subject, 998) || !nonempty(data.master?.body, 30000)) return null
+
+  const recipients = data.recipients.map(row => ({ customerId: row?.customerId, email: outreachEmail(row?.email) }))
+  if (recipients.some(row => !validId(row.customerId) || !validOutreachEmail(row.email))) return null
+  const { imageUrls = [], links = [], productId, productName, productSource } = data
+  if (!Array.isArray(imageUrls) || imageUrls.length > 2 || imageUrls.some(url => !nonempty(url, 3500)) ||
+      !Array.isArray(links) || links.length > 30 ||
+      links.some(link => !nonempty(link?.url, 3500) || !nonempty(link?.title, 3500)) ||
+      (productId && !nonempty(productId, 200)) || (productName && !nonempty(productName, 350)) ||
+      (productSource && !['range', 'corporate'].includes(productSource))) return null
+  return {
+    recipients, topicLabel: data.topicLabel.trim(), master: data.master, imageUrls,
+    links: links.map(({ title, url }) => ({ title, url })),
+    productId, productName, productSource,
+  }
+}
+
+function matchingDraft(draft, { customerId, email }) {
+  const address = outreachEmail(draft.customerEmail)
+  return address ? address === email : [draft.customerId, draft.personId].includes(customerId)
+}
+
+function blockReason(row, exact, customer, legacy, blocked, optOut, prior, related, time) {
+  if (!customer) return 'Customer no longer exists.'
+  if (!exact) return 'This email is no longer on the customer record. Search again.'
+  if (exact.problem) return exact.problem
+  if (blocked.has(row.email) || isSuppressed(customer) || isSuppressed(optOut)) return 'Unsubscribed or suppressed.'
+  if ([customer, legacy].some(record => outreachBlocked(record?.blockOutreachUntil, time))) return 'Outreach is currently paused.'
+  if (related.some(draft => ['pending_review', 'scheduled'].includes(draft.status))) return 'This recipient already has a pending or scheduled draft for this topic.'
+  if (related.some(draft => draft.status === 'sent' && outreachDaysAgo(draft.sentAt, time) < TOPIC_COOLDOWN_DAYS)) {
+    return `Sent this topic within the last ${TOPIC_COOLDOWN_DAYS} days.`
+  }
+  if ([customer, legacy].some(record => outreachDaysAgo(record?.lastOutreachAt, time) < COOLDOWN_DAYS)) {
+    return `Contacted within the last ${COOLDOWN_DAYS} days.`
+  }
+  if (!prior.empty) return 'The customer’s interaction log already includes this topic.'
+  return ''
+}
+
+async function createExactDrafts(db, data, time) {
+  const customerIds = [...new Set(data.recipients.map(row => row.customerId))]
+  const emails = [...new Set(data.recipients.map(row => row.email))]
+  const drafts = db.collection('outreach_drafts')
+  return db.runTransaction(async tx => {
+    const [customers, signups, history, { legacy, blocked }, interactions] = await Promise.all([
+      tx.getAll(...customerIds.map(id => db.doc('customers/' + id))),
+      tx.getAll(...emails.map(email => db.doc('website_newsletter/' + email))),
+      tx.get(drafts.where('topicLabel', '==', data.topicLabel)),
+      newsletterSuppression(db, tx, emails),
+      Promise.all(customerIds.map(id => tx.get(db.collection('customers/' + id + '/enquiries')
+        .where('product_interest', 'array-contains', data.topicLabel).limit(1)))),
+    ])
+    const records = new Map(customers.filter(snapshot => snapshot.exists)
+      .map(snapshot => [snapshot.id, { ...snapshot.data(), id: snapshot.id }]))
+    const signupByEmail = new Map(signups.map(snapshot => [snapshot.id, snapshot.data()]))
+    const priorByCustomer = new Map(customerIds.map((id, index) => [id, interactions[index]]))
+    const past = history.docs.map(snapshot => ({ ...snapshot.data(), id: snapshot.id }))
+    const createdEmails = new Set()
+
+    return data.recipients.map(row => {
+      const customer = records.get(row.customerId)
+      const exact = customer && exactOutreachRecipients(customer).find(contact => contact.email === row.email)
+      const related = past.filter(draft => matchingDraft(draft, row))
+      const reason = blockReason(row, exact, customer, legacy.get(row.email), blocked,
+        signupByEmail.get(row.email), priorByCustomer.get(row.customerId), related, time)
+      if (reason) return { ...row, status: 'skipped', reason }
+      if (createdEmails.has(row.email)) return { ...row, status: 'skipped', reason: 'This address was already selected.' }
+
+      createdEmails.add(row.email)
+      // Use the same document for concurrent attempts, while allowing a later draft after the cooldown.
+      const id = createHash('sha256').update(JSON.stringify([
+        data.topicLabel, row.email, related.map(draft => draft.id).sort(),
+      ])).digest('hex')
+      tx.create(drafts.doc(id), {
+        ...outreachDraftFields(data, {
+          ...exact,
+          customerEmail: row.email,
+          customerName: exact.name || exact.company || row.email,
+          customerContext: [exact.name, exact.company].filter(Boolean).join(' · '),
+          draftSubject: data.master.subject,
+          draftBody: data.master.body,
+        }, data),
+        createdAt: FieldValue.serverTimestamp(),
+      })
+      return { ...row, status: 'created', draftId: id }
+    })
+  })
+}
+
+export function exactDailyDraftsHandler({ db, verify, now = Date.now }) {
+  return async request => {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
+    const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+    const identity = token && await verify(token).catch(() => null)
+    if (!identity) return json({ error: 'Please sign in.' }, 401)
+    if (identity.uid === 'mcp-range-upload-service' ||
+        (await db.doc('users/' + identity.uid).get()).get('role') !== 'admin') {
+      return json({ error: 'Only administrators can create drafts from exact recipients.' }, 403)
+    }
+    const data = draftInput(await request.json().catch(() => null))
+    if (!data) return json({ error: `Include a message and up to ${EXACT_DRAFT_RECIPIENT_LIMIT} saved customer addresses.` }, 400)
+    return json({ results: await createExactDrafts(db, data, now()) })
+  }
+}

@@ -1,4 +1,4 @@
-import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { manualSendCount } from '../../../newsletter/sharedQuota.js'
 
 function unpack(fields = {}) {
@@ -62,7 +62,7 @@ async function changeQuota(project, token, day, change, request) {
 export async function reserveOcEmail(project, token, count, { now = Date.now, request = fetch } = {}) {
   const day = newsletterQuotaDay(now())
   const slots = await changeQuota(project,token,day,current => current +
-    Math.max(0, Math.min(count, NEWSLETTER_DAILY_LIMIT - current)),request)
+    Math.max(0, Math.min(count, OC_DAILY_EMAIL_LIMIT - current)),request)
   return { slots, day }
 }
 

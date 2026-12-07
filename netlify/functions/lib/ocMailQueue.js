@@ -1,5 +1,5 @@
 import { FieldPath, FieldValue } from 'firebase-admin/firestore'
-import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { legacyCampaignEligible } from '../../../newsletter/eligibility.js'
 import { scheduleInterval } from '../../../newsletter/schedule.js'
 import { campaignOutcomes } from '../../../newsletter/campaignOutcomes.js'
@@ -79,7 +79,7 @@ async function processQueueItem(db, ref, config, now, apiFetch) {
     }
     if (!retry) {
       const {ref:quota,reserved}=await readEmailQuota(db,tx,day)
-      if (reserved >= NEWSLETTER_DAILY_LIMIT || nextDay(instant)-instant < 60000) {
+      if (reserved >= OC_DAILY_EMAIL_LIMIT || nextDay(instant)-instant < 60000) {
         saveEmailQuota(tx,quota,reserved)
         tx.update(ref,{nextAt:nextDay(instant),updatedAt:stamp()})
         return null

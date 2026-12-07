@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { continuationIssueId as issueId, scheduleInterval } from '../../../newsletter/schedule.js'
 import { legacyArchiveThrough } from '../../../newsletter/legacyForms.js'
-import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
 import { newsletterMessage, validDraft } from './manualNewsletter.js'
 import { continuationMessage, continuationReplyTo } from './newsletterFirstBatch.js'
@@ -52,7 +52,7 @@ async function continuationPlan(db, { issue, first }, now) {
     .map(doc => doc.id)
   return { pending, messageHash: batch.messageHash, initialSent: Object.keys(saved.sent).length,
     plan: hash(JSON.stringify([batch.messageHash, pending])),
-    availableToday: Math.max(0, NEWSLETTER_DAILY_LIMIT - quota.reserved),
+    availableToday: Math.max(0, OC_DAILY_EMAIL_LIMIT - quota.reserved),
   }
 }
 
@@ -86,7 +86,7 @@ async function subscriberSchedule({db, config, now, documentId, documents, curre
   const messageHash = hash(JSON.stringify(subscriberMessage(saved)))
   const pending = await subscriberAudience(db, config, source, selected)
   const plan = hash(JSON.stringify([messageHash,source,pending]))
-  if (action !== 'start') return {state:'ready',remaining:pending.length,plan,dailyLimit:NEWSLETTER_DAILY_LIMIT}
+  if (action !== 'start') return {state:'ready',remaining:pending.length,plan,dailyLimit:OC_DAILY_EMAIL_LIMIT}
   if (body.plan !== plan) throw fail(409,'The draft or subscriber list changed. Check the updated count before sending.')
   if (!pending.length) throw fail(409,'There are no subscribed recipients for this draft.')
 
@@ -138,7 +138,7 @@ export function scheduleNewsletter({ db, config, reviewerFor, now, apiFetch = fe
       if (current) return status(current)
       const plan = await continuationPlan(db, documents, now())
       return { state: 'ready', remaining: plan.pending.length, sent: plan.initialSent, plan: plan.plan,
-        availableToday: plan.availableToday, dailyLimit: NEWSLETTER_DAILY_LIMIT }
+        availableToday: plan.availableToday, dailyLimit: OC_DAILY_EMAIL_LIMIT }
     }
 
     const body = await request.json().catch(() => null)
@@ -264,7 +264,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return { ...claim,payload }
     }
     const { ref:quota, reserved } = await readEmailQuota(db, tx, day)
-    if (general && (reserved >= NEWSLETTER_DAILY_LIMIT || nextDay(tick) - tick < 60000)) {
+    if (general && (reserved >= OC_DAILY_EMAIL_LIMIT || nextDay(tick) - tick < 60000)) {
       saveEmailQuota(tx, quota, reserved)
       tx.update(schedule,{nextAt:nextDay(tick),updatedAt:stamp()})
       return null
@@ -285,7 +285,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return null
     }
     const immediate = !general && job.immediate?.day === day
-    const ceiling = immediate ? job.immediate.ceiling : NEWSLETTER_DAILY_LIMIT
+    const ceiling = immediate ? job.immediate.ceiling : OC_DAILY_EMAIL_LIMIT
     const slots = Math.min(limit, ceiling - reserved)
     // Leave enough time for the provider to accept before this UTC day's
     // reservation resets.

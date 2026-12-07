@@ -1,3 +1,4 @@
+import { OC_DAILY_EMAIL_LIMIT } from './manualLimits.js'
 import { campaignOutcomes } from './campaignOutcomes.js'
 
 export function manualSendCount(draftCount, campaigns, day) {
@@ -11,4 +12,4 @@ export function manualSendCount(draftCount, campaigns, day) {
   }, 0)
 }
 
-export const dailyEmailLimitMessage = 'OC’s 30-per-day email limit has been reached. The allowance resets at midnight UTC.'
+export const dailyEmailLimitMessage = `OC’s ${OC_DAILY_EMAIL_LIMIT}-per-day email limit has been reached. The allowance resets at midnight UTC.`

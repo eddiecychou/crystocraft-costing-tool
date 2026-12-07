@@ -7,6 +7,7 @@ export function dailyDraftsFixturePlugin() {
   const boundary = names => names.map(name => `export const ${name}=(...args)=>globalThis.__dailyDraftsFixture.call(${JSON.stringify(name)},...args);`).join('\n')
   const syncBoundary = names => names.map(name => `export const ${name}=(...args)=>globalThis.__dailyDraftsFixture.syncCall(${JSON.stringify(name)},...args);`).join('\n')
   const stubs = new Map([
+    ['src/access', 'export const useRole=()=>globalThis.__dailyDraftsFixture.role;'],
     ['src/firebase', 'export const db={};export const storage={};' + boundary(['authedUser'])],
     ['src/domain/customer', categories + ';\nexport const primaryContact=contacts=>contacts?.find(c=>c.is_primary)||contacts?.[0];\n' + boundary(['loadCustomers', 'getCustomer', 'saveCustomer'])],
     ['src/domain/marketingContact', 'export const normalizeContact=(id,data)=>({id,...data});\n' + boundary(['markContactOutreach', 'blockContactOutreach', 'promoteContactsToCustomers', 'linkContactToCustomer'])],
@@ -15,7 +16,7 @@ export function dailyDraftsFixturePlugin() {
     ['src/domain/interactionLog', boundary(['addInteraction'])],
     ['src/domain/outreachTopicTemplates', boundary(['listTopicTemplates', 'saveTopicTemplate', 'updateTopicTemplate', 'deleteTopicTemplate'])],
     ['src/customerActivityApi', boundary(['fetchCustomerActivity'])],
-    ['src/outreachApi', boundary(['generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
+    ['src/outreachApi', boundary(['createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
     ['src/productSource', boundary(['loadBlogProducts', 'loadBlogImages'])],
     ['src/pages/CustomerAccounts', 'import {createElement as h} from "react"; export const CustomerPicker=({customers,value,onChange})=>h("select",{"aria-label":"Fictional customer picker",value,onChange:e=>onChange(e.target.value)},h("option",{value:""},"Choose fictional customer"),...customers.map(c=>h("option",{key:c.id,value:c.id},c.company_name)));'],
   ].map(([path, contents]) => [resolve(path), contents]))
@@ -37,7 +38,7 @@ export function createDailyDraftsFixture() {
   const customer = (id, category, customer_type = null) => ({ id, company_name: 'Fictional ' + id,
     contacts: [{ name: 'Test contact', email: id + '@example.test', is_primary: true }],
     crm_category: category, crm_status: 'Active', customer_type })
-  const f = { calls: [], handlers: {}, customers: [customer('trade', 'Distributor'), customer('gift', 'Gift / OEM'), customer('retail', '', 'retail')],
+  const f = { role: 'admin', calls: [], handlers: {}, customers: [customer('trade', 'Distributor'), customer('gift', 'Gift / OEM'), customer('retail', '', 'retail')],
     contacts: [], prior: [], existing: [], pending: [], sent: [], rules: [] }
   f.syncCall = (name, ...args) => {
     f.calls.push([name, ...args])

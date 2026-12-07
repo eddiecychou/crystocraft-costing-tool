@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act } from 'react'
-import { setupDailyDraftsTests, host, f, button, click, change } from './daily-drafts-test-harness.mjs'
+import { setupDailyDraftsTests, host, f, button, click, change, remount } from './daily-drafts-test-harness.mjs'
 
 const panel = () => [...host.querySelectorAll('h2')].find(e => e.textContent === '2. Who do you want to reach?').parentElement
 const targeting = () => panel().querySelector('input:not([type])')
@@ -107,4 +107,46 @@ test('quiet mode preserves outreach/topic cooldowns and includes current work in
  f.prior=[{id:'prior',parentId:'trade',date:{toDate:()=>new Date()}}]
  await readyMaster();await change(contactMode(),'quiet90');await click(button('Generate Drafts'));assert.equal(generated(),undefined,'Topic exclusion remains in force')
  await click(includePrior());await click(button('Generate Drafts'));assert.deepEqual(candidateIds(),['trade']);assert.match(generated()[3][0].notes,/long-running custom sample/)
+})
+
+test('admin searches saved names, selects exact addresses and creates pending drafts only', async () => {
+  f.customers.push({ id: 'alamo', company_name: 'Fictional Alamo Trading', contacts: [
+    { name: 'First person', email: 'first@example.test' },
+    { name: 'Second person', email: ' SECOND@Example.Test ' },
+    { name: 'No address' },
+  ] })
+  f.customers.push({ id: 'dazzling', company_name: 'Fictional Dazzling Giftz', contacts: [
+    { name: 'Purchaser', email: 'buyer@example.test' },
+  ] })
+  f.handlers.createExactDrafts = async () => [
+    { customerId: 'alamo', email: 'second@example.test', status: 'created', draftId: 'fictional-pending' },
+    { customerId: 'dazzling', email: 'buyer@example.test', status: 'skipped', reason: 'Outreach is currently paused.' },
+  ]
+  await remount()
+  await readyMaster()
+  await change(contactMode(), 'exact')
+  const search = panel().querySelector('input[type="search"]')
+  await change(search, 'alamo')
+  assert.match(panel().textContent, /No email on file/)
+  await click(panel().querySelector('button[aria-label="Select second@example.test"]'))
+  await change(search, 'buyer@example.test')
+  await click(panel().querySelector('button[aria-label="Select buyer@example.test"]'))
+  await click(button('Create selected drafts'))
+  const [request] = f.calls.filter(call => call[0] === 'createExactDrafts')
+  assert.deepEqual(request[1].recipients, [
+    { customerId: 'alamo', email: 'second@example.test' },
+    { customerId: 'dazzling', email: 'buyer@example.test' },
+  ])
+  assert.equal(request[1].master.subject, 'Fictional master subject')
+  assert.match(panel().textContent, /Draft created/)
+  assert.match(panel().textContent, /Outreach is currently paused/)
+  assert.equal(generated(), undefined)
+  assert(!f.calls.some(call => call[0] === 'sendPersonalEmail'))
+})
+
+test('staff cannot open the exact customer picker', async () => {
+  f.role = 'staff'
+  await remount()
+  await readyMaster()
+  assert(![...contactMode().options].some(option => option.value === 'exact'))
 })

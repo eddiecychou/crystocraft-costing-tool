@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { copy, escapeHtml, newsletterFooterLink } from '../../../newsletter/content.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
-import { NEWSLETTER_DAILY_LIMIT, NEWSLETTER_SELECTION_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, NEWSLETTER_SELECTION_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterLink } from './newsletterLinks.js'
 
 const NEWEST_LIMIT = 10
@@ -120,7 +120,7 @@ export function manualNewsletter({ db, config, send, reviewerFor, history, isSup
       const day = newsletterQuotaDay(now())
       const quota = db.doc('newsletter_send_quota/' + day)
       const reserved = mock ? (await tx.get(quota)).get('reserved') || 0 : 0
-      const available = Math.max(0, NEWSLETTER_DAILY_LIMIT - reserved)
+      const available = Math.max(0, OC_DAILY_EMAIL_LIMIT - reserved)
       const reserve = job?.quotaDay === day ? 0 : result.pending
       if (preview) return { result: { ...result, ticket, mode: mock ? 'mock' : 'preview',
         recipients, selection: chosen, frozen: !!job,
@@ -130,7 +130,7 @@ export function manualNewsletter({ db, config, send, reviewerFor, history, isSup
       if (body?.ticket !== ticket) throw error(409, 'The draft or audience changed. Preview recipients again.')
       if (!result.pending) return { result }
       if (job?.leaseUntil > now()) return { result: { ...result, busy: true } }
-      if (reserve > available) throw error(409, 'Only ' + available + ' of today’s ' + NEWSLETTER_DAILY_LIMIT + ' newsletter places remain.')
+      if (reserve > available) throw error(409, 'Only ' + available + ' of today’s ' + OC_DAILY_EMAIL_LIMIT + ' newsletter places remain.')
       if (reserve) tx.set(quota, { reserved: reserved + reserve })
       const lock = { lease, leaseUntil: now() + LEASE_MS, quotaDay: day }
       if (job) tx.update(dispatch, lock)

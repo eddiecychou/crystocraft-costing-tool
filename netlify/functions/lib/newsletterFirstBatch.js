@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
-import { NEWSLETTER_DAILY_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
+import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { validDraft, newsletterMessage } from './manualNewsletter.js'
 import { continuationIssueId as draftId } from '../../../newsletter/schedule.js'
 
@@ -134,7 +134,7 @@ export function firstNewsletterBatch({
         chosen.push({ email, subscription, signedUpAt: record.wordpress_signup_at })
       }
       if (!chosen.length) throw fail(409, 'None of the selected addresses is eligible.')
-      if (chosen.length > available || chosen.length + reserved > NEWSLETTER_DAILY_LIMIT) {
+      if (chosen.length > available || chosen.length + reserved > OC_DAILY_EMAIL_LIMIT) {
         throw fail(409, 'There is insufficient email capacity for the approved batch.')
       }
       const recipients = chosen.map(row => row.email)
