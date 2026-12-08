@@ -1,5 +1,6 @@
 import { AutomaticSignupEmail, AutomaticWelcomeHistory } from '../components/WebsiteNewsletter'
 import { campaignOutcomes } from '../../newsletter/campaignOutcomes.js'
+import { newsletterAssignedName } from '../../newsletter/greeting.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
@@ -245,7 +246,8 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const retailCustomers = useMemo(() => allCustomers.filter(c => c.customer_type === 'retail'), [allCustomers])
   const subscriberContacts = useMemo(() => contacts.flatMap(contact => {
     const email = contact.email.trim().toLowerCase()
-    return email ? [{id:contact.id, email, name:contactName(contact) || email}] : []
+    return email ? [{id:contact.id, email, name:contactName(contact) || email,
+      salutationOption:newsletterAssignedName(contact)}] : []
   }), [contacts])
 
   const [campaigns, setCampaigns] = useState([])

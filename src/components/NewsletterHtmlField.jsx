@@ -1,8 +1,11 @@
 import { useRef } from 'react'
-import { firstNameToken } from '../../newsletter/greeting.js'
+import { firstNameToken, salutationToken } from '../../newsletter/greeting.js'
 
 export const newsletterEditorOptions = {
-  mergeTags: { first_name: { name: 'First name', value: firstNameToken, sample: 'Viviana' } },
+  mergeTags: {
+    first_name: { name: 'First name', value: firstNameToken, sample: 'Viviana' },
+    salutation: { name: 'Salutation', value: salutationToken, sample: 'Dear Viviana' },
+  },
 }
 
 export function newsletterBody(html) {
@@ -16,18 +19,25 @@ export function newsletterBody(html) {
 export default function NewsletterHtmlField({ value, onChange, disabled }) {
   const input = useRef(null)
 
-  function insert() {
+  function insert(token) {
     const field = input.current
     const start = field.selectionStart
-    onChange(value.slice(0, start) + firstNameToken + value.slice(field.selectionEnd))
+    onChange(value.slice(0, start) + token + value.slice(field.selectionEnd))
     requestAnimationFrame(() => {
       field.focus()
-      field.setSelectionRange(start + firstNameToken.length, start + firstNameToken.length)
+      field.setSelectionRange(start + token.length, start + token.length)
     })
   }
 
   return <div className="space-y-1">
-    <button type="button" className="btn-secondary text-sm" onClick={insert} disabled={disabled}>Insert first name</button>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="btn-secondary text-sm" onClick={() => insert(salutationToken)} disabled={disabled}>
+        Insert salutation
+      </button>
+      <button type="button" className="btn-secondary text-sm" onClick={() => insert(firstNameToken)} disabled={disabled}>
+        Insert first name
+      </button>
+    </div>
     <label className="block"><span className="label">Email HTML</span>
       <textarea ref={input} value={value} onChange={event => onChange(event.target.value)} rows={14} spellCheck={false}
         className="input w-full font-mono text-sm" disabled={disabled} required />

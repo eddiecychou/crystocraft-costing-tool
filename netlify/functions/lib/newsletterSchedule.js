@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { continuationIssueId as issueId, scheduleInterval } from '../../../newsletter/schedule.js'
-import { renderNewsletterGreeting } from '../../../newsletter/greeting.js'
+import { hasNewsletterSalutation, renderNewsletterGreeting, renderNewsletterSalutation } from '../../../newsletter/greeting.js'
 import { legacyArchiveThrough } from '../../../newsletter/legacyForms.js'
 import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { newsletterConsentBasis } from '../../../newsletter/eligibility.js'
@@ -100,7 +100,8 @@ async function subscriberSchedule({db, config, now, documentId, documents, curre
       hash(JSON.stringify(subscriberMessage(newsletter))) !== messageHash) {
       throw fail(409,'The draft changed. Reopen it before sending.')
     }
-    tx.create(schedule,{state:'scheduled',source,pending,personalize:true,initialSent:0,accepted:{},skipped:0,messageHash,
+    tx.create(schedule,{state:'scheduled',source,pending,personalize:true,
+      ...(hasNewsletterSalutation(subscriberMessage(newsletter)) && {salutations:true}),initialSent:0,accepted:{},skipped:0,messageHash,
       authorizedBy:reviewer,authorizedAt:stamp(),updatedAt:stamp(),nextAt:now()})
     tx.update(issue,{status:'scheduled',updated_at:stamp()})
   })
@@ -228,13 +229,15 @@ export async function runSubscriberSchedules(options) {
 export async function runNewsletterSchedule({ db, config, now = Date.now, apiFetch = fetch, id = issueId }) {
   const { issue, schedule } = refs(db, id)
   const general = id !== issueId
-  const render = (message, emails, firstNames) => JSON.stringify(emails.map((email, index) => {
-    const firstName = firstNames?.[index]
-    const personalized = firstName ? {
-      ...message,
-      html: renderNewsletterGreeting(message.html, firstName, true),
-      ...(message.text && {text: renderNewsletterGreeting(message.text, firstName)}),
-    } : message
+  const render = (message, emails, firstNames, salutations) => JSON.stringify(emails.map((email, index) => {
+    const firstName = firstNames?.[index], salutation = salutations?.[index]
+    const personalize = (value, html = false) => {
+      const legacy = firstName ? renderNewsletterGreeting(value, firstName, html) : value
+      return salutation ? renderNewsletterSalutation(legacy, salutation, html) : legacy
+    }
+    const personalized = {
+      ...message, html: personalize(message.html, true), ...(message.text && {text:personalize(message.text)}),
+    }
     return newsletterMessage(config, personalized, email, continuationReplyTo)
   }))
   const lock = randomUUID()
@@ -255,14 +258,15 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return null
     }
     const sent = campaign.sent || {}
-    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,job.recipientRefs,job.personalize) :
+    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,job.recipientRefs,job.personalize,job.salutations) :
       eligibility(db, tx, emails, sent)
     const day = newsletterQuotaDay(tick)
     if (job.batch) {
       const replay = job.batch
       const stillEligible = await check(replay.recipients)
-      const payload = general ? render(message,replay.recipients,replay.firstNames) : replay.payload
-      if (replay.day !== day || nextDay(tick) - tick < 60000 || tick - replay.startedAt >= 23 * 3600000 ||
+      const payload = general ? render(message,replay.recipients,replay.firstNames,replay.salutations) : replay.payload
+      const changedSalutation = replay.salutations && stillEligible.some((row,index) => row.salutation !== replay.salutations[index])
+      if (changedSalutation || replay.day !== day || nextDay(tick) - tick < 60000 || tick - replay.startedAt >= 23 * 3600000 ||
           stillEligible.length !== replay.recipients.length || general && hash(payload) !== replay.payloadHash) {
         tx.update(schedule, { state:'attention', nextAt:null, note:'An earlier provider response needs checking.', updatedAt:stamp() })
         return null
@@ -309,8 +313,9 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     const chosen = eligible.slice(0, slots)
     const recipients = chosen.map(row => row.email)
     const firstNames = job.personalize && chosen.map(row => row.firstName || 'Hi')
-    const payload = render(message,recipients,firstNames)
-    const claim = { recipients, ...(firstNames && { firstNames }), ...(general ? {payloadHash:hash(payload)} : {payload}), day,
+    const salutations = job.salutations && chosen.map(row => row.salutation || 'Hi')
+    const payload = render(message,recipients,firstNames,salutations)
+    const claim = { recipients, ...(firstNames && { firstNames }), ...(salutations && { salutations }), ...(general ? {payloadHash:hash(payload)} : {payload}), day,
       startedAt:tick, lock, leaseUntil:tick + 90000, immediate, exhausted:reserved + recipients.length === ceiling,
       key:'oc-newsletter-schedule-' + hash(id).slice(0,20) + '-' + lock }
     saveEmailQuota(tx, quota, reserved + recipients.length)
@@ -337,7 +342,9 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       const pending = job.pending.filter(email => !Object.hasOwn(receipts,email))
       const nextAt = pending.length && job.state === 'scheduled' ?
         (batch.exhausted ? nextDay(tick) : batch.immediate ? tick : nextTick(tick)) : null
+      const sentSalutations = batch.salutations && Object.fromEntries(batch.recipients.map((email, index) => [email, batch.salutations[index]]))
       tx.update(schedule, { ...fields, accepted:{ ...job.accepted, ...receipts }, pending, batch:null, note:'',
+        ...(sentSalutations && {sentSalutations:{...job.sentSalutations,...sentSalutations}}),
         nextAt, state:pending.length ? job.state : 'complete' })
       tx.update(issue, { sent:{ ...campaign.get('sent'), ...sent }, status:pending.length ? 'scheduled' : 'completed',
         updated_at:stamp() })

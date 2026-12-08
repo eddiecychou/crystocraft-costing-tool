@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { newsletterFirstName } from '../../../newsletter/greeting.js'
+import { isGenericNewsletterAddress, newsletterAssignedName, newsletterFirstName, newsletterSalutation, sameNewsletterAssignedName } from '../../../newsletter/greeting.js'
 import { newsletterContactCollections } from '../../../newsletter/batch.js'
 import { isSuppressed, newsletterCustomerOptOuts } from './newsletterSuppression.js'
 
@@ -58,11 +58,12 @@ export async function subscriberAudience(db, config, source, selected) {
   return candidates.filter((email, index) => !isSuppressed(history[index].data()) && !customerBlocks.has(email))
 }
 
-export async function currentSubscribers(db, tx, emails, source = 'all', exact, personalize = false) {
+export async function currentSubscribers(db, tx, emails, source = 'all', exact, personalize = false, salutations = false) {
   if (!emails.length) return []
   const collections = ['marketing_contacts','website_newsletter','contacts']
   const exactPairs = exact ? emails.filter(email => Object.hasOwn(exact, email)).map(email => [email, exact[email]]) : []
-  const fields = personalize ? [...addressFields, 'first_name', 'company', 'role_address'] : addressFields
+  const fields = personalize ?
+    [...addressFields, 'first_name', 'company', 'role_address', ...(salutations ? ['last_name'] : [])] : addressFields
   const [docs, customerBlocks, selectedDocs] = await Promise.all([
     tx.getAll(...emails.flatMap(email => collections.map(name => db.doc(name + '/' + email))),
       {fieldMask: fields}),
@@ -78,12 +79,22 @@ export async function currentSubscribers(db, tx, emails, source = 'all', exact, 
       const match = selected.get(email)
       const subscribed = match && (match.source === 'marketing' ? contactSubscriber : websiteSubscriber)(match.row, email)
       if (!subscribed || isSuppressed(match.row) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
-      const firstName = newsletterFirstName(match.row)
-      return [{ email, firstName: firstName === exact[email].firstName ? firstName : 'Hi' }]
+      const profile = exact[email]
+      const currentName = newsletterFirstName(match.row)
+      const firstName = currentName === profile.firstName ? currentName : 'Hi'
+      if (!salutations) return [{email, firstName}]
+      const reviewed = profile.assignedName
+      if (reviewed) {
+        const assigned = newsletterAssignedName(match.row)
+        return [{email, firstName, salutation:sameNewsletterAssignedName(assigned, reviewed) ? newsletterSalutation(firstName, reviewed) : 'Hi'}]
+      }
+      return [{email, firstName, salutation:newsletterSalutation(isGenericNewsletterAddress(email) ? null : firstName)}]
     }
     const marketing = includesSource(source,'marketing') && contactSubscriber(contact,email)
     const website = includesSource(source,'website') && websiteSubscriber(signup,email)
     if (!(marketing || website) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
-    return [personalize ? {email, firstName: newsletterFirstName(marketing ? contact : signup)} : {email}]
+    if (!personalize) return [{email}]
+    const firstName = newsletterFirstName(marketing ? contact : signup)
+    return [{email, firstName, ...(salutations && {salutation:newsletterSalutation(isGenericNewsletterAddress(email) ? null : firstName)})}]
   })
 }

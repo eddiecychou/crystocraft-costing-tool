@@ -173,10 +173,21 @@ newsletter batches** to review or edit it. **Send batch now** or **Schedule
 batch** sends only from that batch. The queue records any ineligible recipients
 as skipped and uses the shared UTC-day limit.
 
-In a newsletter text block, open **Merge Tags → First name** at the cursor.
-Add a comma after the field for a standalone greeting. The saved batch preview
-can render the greeting for each recipient. OC uses the contact's explicit
-personal given name when it is reliable. Otherwise the greeting is **Hi,**.
+In a newsletter text block, replace the opening with **Merge Tags → Salutation**
+and add a comma. In an HTML-only draft or saved batch, use **Insert salutation**.
+The field already includes **Dear** when OC has an explicit personal given name.
+Use the recipient selector in the saved batch to preview the greeting.
+
+For a shared address assigned to an identified person, open **Edit batch** and
+select **Use Dear … for this shared address** beside that contact. The option
+requires separate given and family name fields and is unavailable for records
+marked as role addresses. A shared mailbox without a reviewed assignment and a
+contact without a reliable given name both get **Hi,**. An unsupported assignment
+at dispatch falls back to that greeting and the sent preview records it.
+
+Saving a template or source draft leaves existing batch copies intact. For an
+existing unsent batch, edit the batch itself. The older **First name** field and
+all previously scheduled batches keep their existing rendering.
 
 ## 3. Blog → WordPress publishing & SEO
 

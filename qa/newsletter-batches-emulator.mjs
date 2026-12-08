@@ -166,3 +166,83 @@ test('only an explicit personal given name is substituted and HTML is escaped', 
   assert.equal(renderNewsletterGreeting('{{first_name}},', "A'isha", true),'A&#39;isha,')
   assert.equal(renderNewsletterGreeting('{{first_name}},', "A'isha"),"A'isha,")
 })
+
+test('an older unsent batch can review an assigned shared address and its queued HTML and text use the saved salutation', async () => {
+  const people = [
+    [contact('viviana'), {first_name:'Viviana',last_name:'Example'}],
+    [contact('shop','explicit-shop-contact'), {first_name:'Christa',last_name:'Sommer',company:'Music House'}],
+    [contact('sales'), {first_name:'Sarah',last_name:'Example'}],
+    [contact('blank'), {company:'Example Corporation'}],
+    [contact('ambiguous'), {first_name:'Avery Example'}],
+    [contact('info'), {first_name:'Donna',last_name:'Example',role_address:true}],
+    [contact('orders'), {first_name:'Mia',last_name:'Example'}],
+  ]
+  await Promise.all(people.map(([person,fields])=>db.doc('marketing_contacts/'+person.id)
+    .set({email:person.email,status:'subscribed',...fields})))
+  const id = randomUUID(), initial = await (await invoke(id,await saveInput(people.map(([person])=>person)))).json()
+  // Pre-existing saved batches only carry the stored display name and the legacy first name.
+  const batch = db.doc('newsletter_batches/'+id)
+  assert(initial.recipients.every(person=>!person.assignedName))
+  assert(!((await batch.get()).get('recipients').some(person=>person.salutationOption)))
+  const reopened = await (await invoke(id,null,'second-admin')).json()
+  assert.deepEqual(reopened.recipients[1].salutationOption,{firstName:'Christa',lastName:'Sommer'})
+  assert.equal(reopened.recipients[5].salutationOption,undefined)
+  const recipients = people.map(([person],index)=>({ ...person,
+    ...([1,6].includes(index) && {assignedName:reopened.recipients[index].salutationOption}),
+  }))
+  const text = '{{salutation}}, a reviewed note. Legacy field: {{first_name}}.'
+  const update = {action:'save',revision:initial.revision,name:'Salutation fixture',subject:'Reviewed message',
+    bodyHtml:'<html><body><p>'+text+'</p></body></html>',bodyText:text,recipients}
+  const forged = (index, assignedName) => ({
+    ...update, recipients:recipients.map((person,i)=>i===index ? {...person,assignedName} : person),
+  })
+  assert.equal((await invoke(id,forged(1,{firstName:'Someone',lastName:'Else'}))).status,409)
+  assert.equal((await invoke(id,forged(5,{firstName:'Donna',lastName:'Example'}))).status,409)
+  const response = await invoke(id,update,'second-admin')
+  assert.equal(response.status,200)
+  const edited = await response.json()
+  assert.deepEqual(edited.recipients[1].assignedName,{firstName:'Christa',lastName:'Sommer'})
+  assert.equal(edited.recipients[1].firstName,'Hi')
+  assert.equal((await batch.get()).get('recipients')[1].salutationOption,undefined)
+  assert.ok((await db.collection('newsletter_schedules').get()).empty)
+  const start = now + 60000
+  const launch = await invoke(id,{action:'schedule',revision:edited.revision,sendAt:start})
+  assert.equal(launch.status,200)
+  assert.equal((await launch.json()).delivery.salutations,true)
+  assert.equal((await invoke(id,{...update,revision:edited.revision,recipients:people.map(([person]) => person)})).status,409)
+  await Promise.all([
+    template.update({subject:'Changed template after schedule'}),
+    source.update({subject:'Changed draft after schedule',bodyHtml:'<html><body>Changed content</body></html>'}),
+    selected('orders').update({role_address:true}),
+  ])
+  assert.equal(provider.size,0)
+  now = start
+  await tick(id)
+  const expected = ['Dear Viviana','Dear Christa','Hi','Hi','Hi','Hi','Hi']
+  assert.deepEqual(messages().map(message=>message.text.split(',')[0]),expected)
+  assert.deepEqual(messages().map(message=>message.html.match(/<p>([^,]+), a reviewed note/)[1]),expected)
+  assert(messages().every(message=>message.subject==='Reviewed message'))
+  assert.match(messages()[1].text,/Legacy field: Hi\./)
+  const history = await (await invoke(id,null,'second-admin')).json()
+  assert.equal(history.delivery.state,'complete')
+  assert.deepEqual(history.recipients.map(person=>history.delivery.sentSalutations[person.email]),expected)
+})
+
+test('the queue leaves schedules without the salutation version on the original renderer', async () => {
+  const shared = contact('shop')
+  await selected('shop').set({email:shared.email,first_name:'Christa',last_name:'Sommer',status:'subscribed'})
+  await source.update({bodyHtml:'<html><body>{{first_name}}, legacy {{salutation}}</body></html>',
+    bodyText:'{{first_name}}, legacy {{salutation}}'})
+  const id = randomUUID(), initial = await (await invoke(id,await saveInput([shared]))).json()
+  const start = now+60000
+  await invoke(id,{action:'schedule',revision:initial.revision,sendAt:start})
+  // Simulate a schedule created by the prior release, which omitted the version.
+  const oldJob = db.doc('newsletter_schedules/'+id)
+  const snapshot = (await oldJob.get()).data()
+  delete snapshot.salutations
+  await oldJob.set(snapshot)
+  now = start
+  await tick(id)
+  assert.match(messages()[0].text,/^Hi, legacy \{\{salutation\}\}/)
+  assert.equal((await oldJob.get()).get('sentSalutations'),undefined)
+})

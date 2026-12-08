@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore'
 import { newsletterBatchRecipientLimit, newsletterContactCollections, newsletterDraftVersion } from '../../../newsletter/batch.js'
-import { newsletterFirstName } from '../../../newsletter/greeting.js'
+import { hasNewsletterSalutation, isGenericNewsletterAddress, newsletterAssignedName, newsletterFirstName, sameNewsletterAssignedName } from '../../../newsletter/greeting.js'
 import { runNewsletterSchedule } from './newsletterSchedule.js'
 import { acceptsSubscriberEmail, fail, hash, subscriberMessage } from './subscriberCampaign.js'
 
@@ -9,8 +9,8 @@ const validBatchId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f
 const validDocId = value => typeof value === 'string' && value.length <= 254 && /^[^/\x00-\x1f]+$/.test(value) &&
   value !== '.' && value !== '..' && !/^__.*__$/.test(value)
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
-const contactName = (row, email) => clean(row.display_name || row.name ||
-  [row.first_name, row.last_name].filter(Boolean).join(' ') || row.company, 200) || email
+const contactName = (row, email) => clean(row?.display_name || row?.name ||
+  [row?.first_name, row?.last_name].filter(Boolean).join(' ') || row?.company, 200) || email
 
 function batchFields(data, config) {
   const name = clean(data.name, 160)
@@ -27,7 +27,15 @@ function batchFields(data, config) {
         !acceptsSubscriberEmail(email, config)) throw fail(400, 'Select a valid saved contact for each recipient.')
     if (emails.has(email)) throw fail(400, 'An address appears more than once. Keep one contact for each address.')
     emails.add(email)
-    return { source, id, email }
+    let assignedName
+    if (row.assignedName != null) {
+      const { firstName, lastName } = row.assignedName
+      if (source !== 'marketing' || ![firstName,lastName].every(value => typeof value === 'string' && value && value.length <= 60)) {
+        throw fail(400, 'Review the assigned contact before using a named salutation.')
+      }
+      assignedName = { firstName, lastName }
+    }
+    return { source, id, email, ...(assignedName && { assignedName }) }
   })
   return { name, recipients }
 }
@@ -50,22 +58,39 @@ function editableContent(data) {
   return values
 }
 
+const contactRef = (db, { source, id }) => db.doc(newsletterContactCollections[source] + '/' + id)
+const emailMatches = (row, email) => typeof row?.email === 'string' && row.email.trim().toLowerCase() === email
+
 async function readRecipients(db, tx, refs, previous = []) {
-  const known = new Map(previous.map(row => [JSON.stringify([row.source, row.id, row.email]), row]))
-  const selections = refs.map(row => known.get(JSON.stringify([row.source, row.id, row.email])))
-  const fresh = refs.filter((_, index) => !selections[index])
-  if (!fresh.length) return selections
-  const documents = await tx.getAll(...fresh.map(({ source, id }) =>
-    db.doc(newsletterContactCollections[source] + '/' + id)))
-  let index = 0
-  return selections.map((saved, i) => {
-    if (saved) return saved
-    const row = refs[i], doc = documents[index++].data()
-    if (!doc || (typeof doc.email !== 'string' || doc.email.trim().toLowerCase() !== row.email)) {
+  const key = ({ source, id, email }) => JSON.stringify([source, id, email])
+  const known = new Map(previous.map(row => [key(row), row]))
+  const needed = refs.filter(row => !known.has(key(row)) || row.assignedName)
+  const documents = needed.length ? await tx.getAll(...needed.map(row => contactRef(db, row))) : []
+  const current = new Map(needed.map((row, index) => [key(row), documents[index].data()]))
+  return refs.map(row => {
+    const saved = known.get(key(row)), contact = current.get(key(row))
+    if ((!saved || row.assignedName) && !emailMatches(contact, row.email)) {
       throw fail(409, 'A selected contact is missing or its address changed. Check the selection and save again.')
     }
-    return { ...row, name: contactName(doc, row.email), firstName: newsletterFirstName(doc) }
+    if (row.assignedName && !sameNewsletterAssignedName(newsletterAssignedName(contact), row.assignedName)) {
+      throw fail(409, 'The named contact changed or is marked as a role address. Reopen the batch and review the salutation.')
+    }
+    return {...row, name:saved?.name ?? contactName(contact, row.email),
+      firstName:saved?.firstName ?? newsletterFirstName(contact)}
   })
+}
+
+async function salutationOptions(db, recipients) {
+  const shared = recipients.filter(row => row.source === 'marketing' && isGenericNewsletterAddress(row.email))
+  if (!shared.length) return recipients
+  const docs = await db.getAll(...shared.map(row => contactRef(db, row)), {
+    fieldMask:['email','first_name','last_name','company','role_address'],
+  })
+  const options = new Map(shared.map((row, index) => {
+    const contact = docs[index].data()
+    return [row.email, emailMatches(contact, row.email) ? newsletterAssignedName(contact) : null]
+  }))
+  return recipients.map(row => options.get(row.email) ? {...row, salutationOption:options.get(row.email)} : row)
 }
 
 const summary = (id, row) => ({ id, name: row.name, recipientCount: row.recipients.length, status: row.status })
@@ -75,8 +100,9 @@ async function detail(db, ref) {
   if (!row) throw fail(404, 'Saved batch not found.')
   const schedule = row.status === 'launched' ? (await db.doc('newsletter_schedules/' + ref.id).get()).data() : null
   return { ...summary(ref.id, row), ...content(row), revision: row.revision,
-    recipients: row.recipients, ...(schedule && { delivery: {
+    recipients: row.status === 'draft' ? await salutationOptions(db, row.recipients) : row.recipients, ...(schedule && { delivery: {
       state: schedule.state, nextAt: schedule.nextAt, remaining: schedule.pending.length, note: schedule.note || '',
+      salutations: schedule.salutations === true, sentSalutations: schedule.sentSalutations || {},
       sent: Object.keys(schedule.accepted), skipped: schedule.skippedEmails || [],
     } }) }
 }
@@ -126,13 +152,14 @@ async function launch({db, ref, data, actor, config, now, apiFetch}) {
     if (!Number.isSafeInteger(nextAt) || (data.action === 'schedule' && nextAt <= now())) {
       throw fail(400, 'Choose a future date and time.')
     }
-    const messageHash = hash(JSON.stringify(preview(row)))
+    const message = preview(row)
+    const messageHash = hash(JSON.stringify(message))
     const campaign = db.doc('marketing_campaigns/' + ref.id), schedule = db.doc('newsletter_schedules/' + ref.id)
     tx.create(campaign, { ...content(row), name: row.name, status: 'scheduled', segment: { source: 'newsletter' },
       sent: {}, failed: {}, created_at: stamp(), updated_at: stamp() })
     tx.create(schedule, { state: 'scheduled', source: 'all', pending: row.recipients.map(person => person.email),
-      recipientRefs: Object.fromEntries(row.recipients.map(({ email, id, source, firstName }) => [email, { id, source, firstName }])),
-      personalize: true, initialSent: 0, accepted: {}, skipped: 0, skippedEmails: [], messageHash,
+      recipientRefs: Object.fromEntries(row.recipients.map(({ email, id, source, firstName, assignedName }) => [email, { id, source, firstName, ...(assignedName && {assignedName}) }])),
+      personalize: true, ...(hasNewsletterSalutation(message) && {salutations:true}), initialSent: 0, accepted: {}, skipped: 0, skippedEmails: [], messageHash,
       authorizedBy: actor, authorizedAt: stamp(), updatedAt: stamp(), nextAt })
     tx.update(ref, { status: 'launched', updatedAt: stamp() })
     return true
