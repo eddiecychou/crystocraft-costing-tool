@@ -229,11 +229,12 @@ export async function runSubscriberSchedules(options) {
 export async function runNewsletterSchedule({ db, config, now = Date.now, apiFetch = fetch, id = issueId }) {
   const { issue, schedule } = refs(db, id)
   const general = id !== issueId
-  const render = (message, emails, firstNames, salutations) => JSON.stringify(emails.map((email, index) => {
+  const render = (message, emails, firstNames, salutations, recipientRefs) => JSON.stringify(emails.map((email, index) => {
     const firstName = firstNames?.[index], salutation = salutations?.[index]
     const personalize = (value, html = false) => {
       const legacy = firstName ? renderNewsletterGreeting(value, firstName, html) : value
-      return salutation ? renderNewsletterSalutation(legacy, salutation, html) : legacy
+      const override = salutation === recipientRefs?.[email]?.salutationOverride
+      return salutation ? renderNewsletterSalutation(legacy, salutation, html, override) : legacy
     }
     const personalized = {
       ...message, html: personalize(message.html, true), ...(message.text && {text:personalize(message.text)}),
@@ -265,7 +266,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     if (job.batch) {
       const replay = job.batch
       const stillEligible = await check(replay.recipients)
-      const payload = general ? render(message,replay.recipients,replay.firstNames,replay.salutations) : replay.payload
+      const payload = general ? render(message,replay.recipients,replay.firstNames,replay.salutations,job.recipientRefs) : replay.payload
       const changedSalutation = replay.salutations && stillEligible.some((row,index) => row.salutation !== replay.salutations[index])
       if (changedSalutation || replay.day !== day || nextDay(tick) - tick < 60000 || tick - replay.startedAt >= 23 * 3600000 ||
           stillEligible.length !== replay.recipients.length || general && hash(payload) !== replay.payloadHash) {
@@ -315,7 +316,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     const recipients = chosen.map(row => row.email)
     const firstNames = job.personalize && chosen.map(row => row.firstName || 'Hi')
     const salutations = job.salutations && chosen.map(row => row.salutation || 'Hi')
-    const payload = render(message,recipients,firstNames,salutations)
+    const payload = render(message,recipients,firstNames,salutations,job.recipientRefs)
     const claim = { recipients, ...(firstNames && { firstNames }), ...(salutations && { salutations }), ...(general ? {payloadHash:hash(payload)} : {payload}), day,
       startedAt:tick, lock, leaseUntil:tick + 90000, immediate, exhausted:reserved + recipients.length === ceiling,
       key:'oc-newsletter-schedule-' + hash(id).slice(0,20) + '-' + lock }

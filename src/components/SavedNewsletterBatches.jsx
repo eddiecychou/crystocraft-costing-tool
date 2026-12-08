@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { newsletterBatchRecipientLimit } from '../../newsletter/batch.js'
-import { isGenericNewsletterAddress, newsletterSalutation, renderNewsletterGreeting, renderNewsletterSalutation, sameNewsletterAssignedName } from '../../newsletter/greeting.js'
+import { isGenericNewsletterAddress, newsletterSalutation, newsletterSalutationLimit, renderNewsletterGreeting, renderNewsletterSalutation, sameNewsletterAssignedName } from '../../newsletter/greeting.js'
 import { newsletterBatchRequest } from '../newsletterBatchApi'
 import { asOcDate, formatOcDateTime } from '../ocTime'
 import NewsletterHtmlField, { newsletterBody } from './NewsletterHtmlField'
@@ -33,10 +33,22 @@ function BatchAudience({ recipients, contacts, setRecipients, disabled }) {
               <input type="checkbox" className="mt-1" checked={!!person.assignedName}
                 onChange={event => setRecipients(recipients.map(row => row.email === person.email ? {
                   ...row, assignedName: event.target.checked ? row.salutationOption : undefined,
+                  salutationOverride: event.target.checked ? row.salutationOverride : undefined,
                 } : row))} />
               Use {newsletterSalutation(null, option)} for this shared address
             </label>}
             {outdated && <p className="text-ink-60">The contact details changed. Clear this choice and review the current name.</p>}
+            {(!isGenericNewsletterAddress(person.email) || person.assignedName) && <details>
+              <summary className="cursor-pointer underline">
+                {person.salutationOverride ? 'Edit custom greeting' : 'Custom greeting'}
+              </summary>
+              <input className="input mt-1 block w-full" aria-label={'Custom greeting for ' + person.email}
+                placeholder="Automatic greeting" value={person.salutationOverride || ''} maxLength={newsletterSalutationLimit}
+                onChange={event => setRecipients(recipients.map(row => row.email === person.email ? {
+                  ...row, salutationOverride: event.target.value,
+                } : row))} />
+              <p className="text-ink-60">Enter the approved greeting with its punctuation. Uses the Salutation field.</p>
+            </details>}
           </div>
           <button type="button" className="btn-secondary" aria-label={'Remove ' + person.email}
             onClick={() => setRecipients(recipients.filter(other => other.email !== person.email))}>Remove</button>
@@ -75,7 +87,8 @@ function BatchEditor({ batch, contacts, busy, onSave, onCancel }) {
     setError('')
     try {
       await onSave({name: name.trim(), subject: subject.trim(), ...newsletterBody(html),
-        recipients: recipients.map(({id, source, email, assignedName}) => ({id, source, email, assignedName}))})
+        recipients: recipients.map(({id, source, email, assignedName, salutationOverride}) =>
+          ({id, source, email, assignedName, salutationOverride}))})
     } catch (err) { setError(err.message) }
   }
 
@@ -89,7 +102,7 @@ function BatchEditor({ batch, contacts, busy, onSave, onCancel }) {
     </div>
     <NewsletterHtmlField value={html} onChange={setHtml} disabled={busy} />
     <BatchAudience recipients={recipients} contacts={contacts} setRecipients={setRecipients} disabled={busy} />
-    <p className="text-ink-60">Saving refreshes greetings from the selected contact records.</p>
+    <p className="text-ink-60">Saving refreshes automatic greetings unless you change a custom greeting.</p>
     <div className="flex flex-wrap gap-2">
       <button className="btn-primary" type="submit" disabled={busy || !recipients.length || !name.trim() || !subject.trim()}>Save changes</button>
       <button className="btn-secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
@@ -109,11 +122,11 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
   const [time, setTime] = useState('')
   const state = batch?.delivery?.state
   const preview = batch?.recipients.find(row => row.email === recipient) || batch?.recipients[0]
-  const greeting = batch?.delivery?.sentSalutations?.[preview?.email] ||
+  const greeting = batch?.delivery?.sentSalutations?.[preview?.email] || preview?.salutationOverride ||
     newsletterSalutation(isGenericNewsletterAddress(preview?.email) ? null : preview?.firstName, preview?.assignedName)
   const legacyPreview = batch && renderNewsletterGreeting(batch.bodyHtml, preview?.firstName, true)
   const messagePreview = batch?.status === 'draft' || batch?.delivery?.salutations
-    ? renderNewsletterSalutation(legacyPreview, greeting, true) : legacyPreview
+    ? renderNewsletterSalutation(legacyPreview, greeting, true, greeting === preview?.salutationOverride) : legacyPreview
 
   useEffect(() => {
     if (reveal) {

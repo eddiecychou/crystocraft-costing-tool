@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore'
 import { newsletterBatchRecipientLimit, newsletterContactCollections, newsletterDraftVersion } from '../../../newsletter/batch.js'
-import { hasNewsletterSalutation, isGenericNewsletterAddress, newsletterAssignedName, newsletterFirstName, sameNewsletterAssignedName } from '../../../newsletter/greeting.js'
+import { hasNewsletterSalutation, isGenericNewsletterAddress, newsletterAssignedName, newsletterFirstName, newsletterSalutationLimit, sameNewsletterAssignedName } from '../../../newsletter/greeting.js'
 import { runNewsletterSchedule } from './newsletterSchedule.js'
 import { acceptsSubscriberEmail, fail, hash, subscriberMessage } from './subscriberCampaign.js'
 
@@ -35,7 +35,13 @@ function batchFields(data, config) {
       }
       assignedName = { firstName, lastName }
     }
-    return { source, id, email, ...(assignedName && { assignedName }) }
+    const custom = row.salutationOverride
+    if (custom != null && (typeof custom !== 'string' || custom.length > newsletterSalutationLimit ||
+        /[\p{Cc}\p{Zl}\p{Zp}]/u.test(custom))) {
+      throw fail(400, `Enter a single-line greeting of up to ${newsletterSalutationLimit} characters.`)
+    }
+    const salutationOverride = custom?.trim()
+    return { source, id, email, ...(assignedName && { assignedName }), ...(salutationOverride && { salutationOverride }) }
   })
   return { name, recipients }
 }
@@ -65,20 +71,28 @@ const contactFields = ['email','first_name','last_name','company','role_address'
 async function readRecipients(db, tx, refs, previous = []) {
   const key = ({ source, id, email }) => JSON.stringify([source, id, email])
   const known = new Map(previous.map(row => [key(row), row]))
+  const editingGreeting = refs.some(row => {
+    const saved = known.get(key(row))
+    return saved && saved.salutationOverride !== row.salutationOverride
+  })
   const documents = await tx.getAll(...refs.map(row => contactRef(db, row)), {
     fieldMask:[...contactFields, 'display_name', 'name'],
   })
   return refs.map((row, index) => {
     const saved = known.get(key(row)), contact = documents[index].data()
     const sameAddress = emailMatches(contact, row.email)
-    if ((!saved || row.assignedName) && !sameAddress) {
+    if ((!saved || row.assignedName || row.salutationOverride) && !sameAddress) {
       throw fail(409, 'A selected contact is missing or its address changed. Check the selection and save again.')
     }
     if (row.assignedName && !sameNewsletterAssignedName(newsletterAssignedName(contact), row.assignedName)) {
       throw fail(409, 'The named contact changed or is marked as a role address. Reopen the batch and review the salutation.')
     }
+    if (row.salutationOverride && (contact.role_address || isGenericNewsletterAddress(row.email) && !row.assignedName)) {
+      throw fail(409, 'A custom greeting needs a named contact for this address.')
+    }
+    const automaticName = sameAddress ? newsletterFirstName(contact) : 'Hi'
     return {...row, name:saved?.name ?? contactName(contact, row.email),
-      firstName:sameAddress ? newsletterFirstName(contact) : 'Hi'}
+      firstName:editingGreeting ? saved?.firstName ?? automaticName : automaticName}
   })
 }
 
@@ -132,6 +146,11 @@ async function save(db, ref, data, actor, config) {
       message = content(draft)
     } else message = editableContent(data)
 
+    if (recipients.some(row => row.salutationOverride) &&
+        (!hasNewsletterSalutation({html: message.bodyHtml}) ||
+          message.bodyText && !hasNewsletterSalutation({html: message.bodyText}))) {
+      throw fail(400, 'Insert the Salutation field in the email opening before saving a custom greeting.')
+    }
     const selected = await readRecipients(db, tx, recipients, existing?.recipients)
     const patch = { name, ...message, recipients: selected, updatedAt: stamp(), revision: (existing?.revision || 0) + 1 }
     if (fromDraft) tx.create(ref, { ...patch, status: 'draft', draftId: data.draftId, createRequest: requestHash, createdBy: actor, createdAt: stamp() })
@@ -160,7 +179,9 @@ async function launch({db, ref, data, actor, config, now, apiFetch}) {
     tx.create(campaign, { ...content(row), name: row.name, status: 'scheduled', segment: { source: 'newsletter' },
       sent: {}, failed: {}, created_at: stamp(), updated_at: stamp() })
     tx.create(schedule, { state: 'scheduled', source: 'all', pending: row.recipients.map(person => person.email),
-      recipientRefs: Object.fromEntries(row.recipients.map(({ email, id, source, firstName, assignedName }) => [email, { id, source, firstName, ...(assignedName && {assignedName}) }])),
+      recipientRefs: Object.fromEntries(row.recipients.map(({ email, id, source, firstName, assignedName, salutationOverride }) => [
+        email, { id, source, firstName, ...(assignedName && {assignedName}), ...(salutationOverride && {salutationOverride}) },
+      ])),
       personalize: true, compoundGivenNames: true, ...(hasNewsletterSalutation(message) && {salutations:true}), initialSent: 0, accepted: {}, skipped: 0, skippedEmails: [], messageHash,
       authorizedBy: actor, authorizedAt: stamp(), updatedAt: stamp(), nextAt })
     tx.update(ref, { status: 'launched', updatedAt: stamp() })

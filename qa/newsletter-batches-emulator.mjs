@@ -4,7 +4,7 @@ import { after, beforeEach, test } from 'node:test'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { newsletterDraftVersion } from '../newsletter/batch.js'
-import { newsletterAssignedName, newsletterFirstName, renderNewsletterGreeting, renderNewsletterSalutation } from '../newsletter/greeting.js'
+import { newsletterAssignedName, newsletterFirstName, newsletterSalutationLimit, renderNewsletterGreeting, renderNewsletterSalutation } from '../newsletter/greeting.js'
 import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
 import { runNewsletterSchedule } from '../netlify/functions/lib/newsletterSchedule.js'
 import { hash, subscriberMessage } from '../netlify/functions/lib/subscriberCampaign.js'
@@ -184,6 +184,77 @@ test('compound given names require a credible separate surname and preserve shar
   const given = newsletterFirstName({...person,first_name:"D'Arcy May"})
   assert.equal(renderNewsletterSalutation('{{salutation}},', 'Dear ' + given, true),'Dear D&#39;Arcy May,')
   assert.equal(renderNewsletterSalutation('{{salutation}},', 'Dear ' + given),"Dear D'Arcy May,")
+})
+
+test('a custom greeting replaces the template comma and escapes HTML', () => {
+  const html = '<p><b>{{salutation}}</b>, a reviewed note.</p>'
+  assert.equal(renderNewsletterSalutation(html, 'Dear Mr. Shi,', true, true),
+    '<p><b>Dear Mr. Shi,</b> a reviewed note.</p>')
+  assert.equal(renderNewsletterSalutation(html, 'Dear Mr. Shi', true, true),
+    '<p><b>Dear Mr. Shi</b> a reviewed note.</p>')
+  assert.equal(renderNewsletterSalutation(html, 'Dear Shao Chu', true),
+    '<p><b>Dear Shao Chu</b>, a reviewed note.</p>')
+  assert.equal(renderNewsletterSalutation('{{salutation}},', '<D’Arcy> & "Family",', true, true),
+    '&lt;D’Arcy&gt; &amp; &quot;Family&quot;,')
+})
+
+test('a reviewed custom greeting is limited to one recipient in an unsent batch', async () => {
+  const person = contact('compound'), other = contact('other'), role = contact('store'), shared = contact('orders')
+  const profile = {email:person.email,first_name:'Shao Chu',last_name:'Shi',status:'subscribed'}
+  const otherProfile = {email:other.email,first_name:'Anna Maria',last_name:'Sommer',status:'subscribed'}
+  await Promise.all([
+    selected('compound').set(profile),
+    selected('other').set(otherProfile),
+    selected('store').set({email:role.email,status:'subscribed',role_address:true}),
+    selected('orders').set({email:shared.email,status:'subscribed'}),
+  ])
+  const id = randomUUID(), initial = await (await invoke(id,await saveInput([person,other,role,shared]))).json()
+  const approved = 'Dear Mr. Shi,'
+  const edit = (revision, recipients) => ({action:'save',revision,name:initial.name,subject:initial.subject,
+    bodyHtml:'<html><body><b>{{salutation}}</b>, a reviewed note.</body></html>',
+    bodyText:'{{salutation}}, a reviewed note.',recipients})
+  const withGreeting = (contact, salutationOverride) => [person,other,role,shared].map(row =>
+    row.id === contact.id ? {...row,salutationOverride} : row)
+  for (const invalid of [12,'X'.repeat(newsletterSalutationLimit+1),'Dear\nMr. Shi,']) {
+    assert.equal((await invoke(id,edit(initial.revision,withGreeting(person,invalid)))).status,400)
+  }
+  for (const invalid of [role,shared]) {
+    assert.equal((await invoke(id,edit(initial.revision,withGreeting(invalid,approved)))).status,409)
+  }
+  assert.equal((await invoke(id,{...edit(initial.revision,withGreeting(person,approved)),
+    bodyHtml:initial.bodyHtml})).status,400)
+  await selected('other').update({first_name:'Changed Given Name'})
+  const saved = await (await invoke(id,edit(initial.revision,withGreeting(person,approved)))).json()
+  assert.deepEqual(saved.recipients,initial.recipients.map(row =>
+    row.id === person.id ? {...row,salutationOverride:approved} : row))
+  assert.deepEqual((await selected('compound').get()).data(),profile)
+  const cleared = await (await invoke(id,edit(saved.revision,withGreeting(person,'')))).json()
+  assert.deepEqual(cleared.recipients,initial.recipients)
+  assert.equal(provider.size,0)
+  assert.ok((await db.collection('newsletter_schedules').get()).empty)
+
+  await selected('other').set(otherProfile)
+  const restored = await (await invoke(id,edit(cleared.revision,withGreeting(person,approved)))).json()
+  const start = now + 60000
+  assert.equal((await invoke(id,{action:'schedule',revision:restored.revision,sendAt:start})).status,200)
+  assert.equal((await invoke(id,edit(restored.revision,withGreeting(person,'Another greeting,')))).status,409)
+  now = start
+  uncertain = true
+  await tick(id)
+  let history = await (await invoke(id,null,'second-admin')).json()
+  now = history.delivery.nextAt
+  await tick(id)
+  assert.deepEqual(traces,[traces[0],traces[0]])
+  assert.equal(provider.size,1)
+  assert.deepEqual(messages().map(message=>message.text.split('\n')[0]),[
+    'Dear Mr. Shi, a reviewed note.', 'Dear Anna Maria, a reviewed note.',
+    'Hi, a reviewed note.', 'Hi, a reviewed note.',
+  ])
+  assert.match(messages()[0].html,/<b>Dear Mr\. Shi,<\/b> a reviewed note\./)
+  history = await (await invoke(id,null,'second-admin')).json()
+  assert.equal(history.delivery.state,'complete')
+  assert.equal(history.delivery.sentSalutations[person.email],approved)
+  assert.deepEqual((await selected('compound').get()).data(),profile)
 })
 
 test('an older unsent batch can review an assigned shared address and its queued HTML and text use the saved salutation', async () => {

@@ -188,6 +188,13 @@ marked as role addresses. A shared mailbox without a reviewed assignment and a
 contact without a reliable given name both get **Hi,**. An unsupported assignment
 at dispatch falls back to that greeting and the sent preview records it.
 
+For an approved honorific or exact greeting, open **Edit batch**, expand
+**Custom greeting** beside that person, and enter the full greeting with its
+punctuation. The email opening needs the **Salutation** field. Save the batch and
+select that person under **Preview for**. Clearing the custom greeting restores
+the automatic one. Changing a custom greeting preserves the other saved
+greetings. A shared address still needs a reviewed named contact.
+
 Saving a template or source draft leaves existing batch copies intact. For an
 existing unsent batch, choose **Edit batch → Save changes** to refresh the
 greetings while keeping the same audience. Reopen **Preview for** to review the

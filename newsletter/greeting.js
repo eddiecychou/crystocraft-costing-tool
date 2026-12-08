@@ -2,7 +2,10 @@ import { escapeHtml } from './content.js'
 
 export const firstNameToken = '{{first_name}}'
 export const salutationToken = '{{salutation}}'
+export const newsletterSalutationLimit = 80
 const salutationPattern = /\{\{\s*salutation\s*\}\}/
+// A complete custom greeting takes the place of the token and its default comma.
+const overridePattern = new RegExp(salutationPattern.source + '(?:((?:</[a-zA-Z]+>)*)[ \t]*[,，])?', 'g')
 const token = /\{\{\s*first_name\s*\}\}/g
 const shared = /^(?:admin|accounts?|billing|care|contact|customer(?:[_.-]?service)?|enquir(?:y|ies)|finance|hello|help|hr|info|mail|marketing|no[_.-]?reply|office|orders?|reception|sales|service|shop|support|team|webmaster|wholesale)(?:[.+_-]|\d|$)/i
 const ordinaryName = /^\p{L}[\p{L}\p{M}]*(?:['’\-]\p{L}[\p{L}\p{M}]*)*$/u
@@ -62,8 +65,11 @@ export function newsletterSalutation(firstName, assignedName) {
 
 export const hasNewsletterSalutation = message => salutationPattern.test(message.html) || salutationPattern.test(message.text || '')
 
-export function renderNewsletterSalutation(value, salutation, html = false) {
-  return value.replace(new RegExp(salutationPattern, 'g'), () => html ? escapeHtml(salutation || 'Hi') : salutation || 'Hi')
+export function renderNewsletterSalutation(value, salutation, html = false, override = false) {
+  const greeting = salutation || 'Hi'
+  const rendered = html ? escapeHtml(greeting) : greeting
+  if (override) return value.replace(overridePattern, (_, closingTags = '') => rendered + closingTags)
+  return value.replace(new RegExp(salutationPattern, 'g'), () => rendered)
 }
 
 export function renderNewsletterGreeting(value, firstName, html = false) {

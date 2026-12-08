@@ -86,9 +86,13 @@ export async function currentSubscribers(db, tx, emails, source = 'all', {exact,
       const reviewed = profile.assignedName
       if (reviewed) {
         const assigned = newsletterAssignedName(match.row, compoundGivenNames)
-        return [{email, firstName, salutation:sameNewsletterAssignedName(assigned, reviewed) ? newsletterSalutation(firstName, reviewed) : 'Hi'}]
+        const salutation = sameNewsletterAssignedName(assigned, reviewed)
+          ? profile.salutationOverride || newsletterSalutation(firstName, reviewed) : 'Hi'
+        return [{email, firstName, salutation}]
       }
-      return [{email, firstName, salutation:newsletterSalutation(isGenericNewsletterAddress(email) ? null : firstName)}]
+      const generic = isGenericNewsletterAddress(email)
+      const override = !generic && !match.row.role_address && profile.salutationOverride
+      return [{email, firstName, salutation:override || newsletterSalutation(generic ? null : firstName)}]
     }
     const marketing = includesSource(source,'marketing') && contactSubscriber(contact,email)
     const website = includesSource(source,'website') && websiteSubscriber(signup,email)
