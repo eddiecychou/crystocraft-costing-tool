@@ -10,6 +10,7 @@ import { JSDOM } from 'jsdom'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { chromium } from '../.qa-playwright/node_modules/playwright-core/index.mjs'
+import { runNewsletterSchedule } from '../netlify/functions/lib/newsletterSchedule.js'
 import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
 import { copy, renderNewsletterEmail } from '../newsletter/content.js'
 
@@ -56,9 +57,9 @@ export const storage={}, auth={}, authedUser=async()=>({getIdToken:async()=>'fix
 // Keep the real Campaigns page and its Firestore writes. Substitute the remote
 // editor widget with the same export/load contract and a fictional text design.
 const editor = `import React, {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react'
-export default forwardRef(function Editor({onReady},ref) {
+export default forwardRef(function Editor({onReady,options},ref) {
   const [body,setBody]=useState('')
-  const events=useRef({})
+  const events=useRef({}), input=useRef(null)
   const loadDesign=design=>{
     setBody(design.fixtureText || '')
     events.current['design:loaded']?.()
@@ -75,7 +76,13 @@ export default forwardRef(function Editor({onReady},ref) {
     },
     loadDesign,
   }}),[body])
-  return React.createElement('textarea',{'aria-label':'Email design text',value:body,onChange:event=>setBody(event.target.value)})
+  const parameter = options?.mergeTags?.first_name
+  return React.createElement('div',null,
+    React.createElement('textarea',{ref:input,'aria-label':'Email design text',value:body,onChange:event=>setBody(event.target.value)}),
+    parameter && React.createElement('button',{type:'button',onClick:()=>{
+      const {selectionStart,selectionEnd}=input.current
+      setBody(body.slice(0,selectionStart)+parameter.value+body.slice(selectionEnd))
+    }},'Merge Tags › '+parameter.name))
 })`
 const {outputFiles} = await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import Marketing from './src/pages/Marketing';import {recordBatchResults} from './src/domain/campaigns';globalThis.qaRecordCampaignResults=recordBatchResults;createRoot(document.getElementById('root')).render(<BrowserRouter><Marketing/></BrowserRouter>)`,resolveDir:process.cwd(),loader:'jsx'},
   platform:'browser',format:'iife',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{"VITE_FIREBASE_PROJECT_ID":"crystocraft-newsletter-stage"}'},
@@ -96,15 +103,18 @@ const handler = newsletterHandler({db,config,authorized:async r=>r.headers.get('
     mail.push(payload)
     return {status:'sent',provider_id:'preview-message-' + mail.length}
   }})
+let scheduleNow = Date.parse('2026-12-08T03:00:00Z')
+const scheduleConfig = {...config,base:'https://portal.crystocraft.com',schedulingEnabled:true}
+const mockCampaignFetch = async (url, init) => {
+  assert.equal(url,'https://api.resend.com/emails/batch')
+  const messages = JSON.parse(init.body)
+  subscriberMail.push(...messages)
+  return Response.json({data:messages.map((_,i)=>({id:'mock-campaign-'+i}))})
+}
 const scheduleHandler = newsletterHandler({db,
-  config:{...config,base:'https://portal.crystocraft.com',schedulingEnabled:true},
+  config:scheduleConfig,now:()=>scheduleNow,
   reviewerFor:async r=>r.headers.get('authorization')==='Bearer fixture-review' ? 'mock-admin' : null,
-  batchFetch:async (url, init) => {
-    assert.equal(url,'https://api.resend.com/emails/batch')
-    const messages = JSON.parse(init.body)
-    subscriberMail.push(...messages)
-    return Response.json({data:messages.map((_,i)=>({id:'mock-campaign-'+i}))})
-  }})
+  batchFetch:mockCampaignFetch})
 await db.doc('users/mock-admin').set({role:'admin'})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true,args:['--disable-background-networking']})
 let requests = 0, failNext = false
@@ -120,13 +130,13 @@ try {
     if (u.origin === oc && (u.pathname.startsWith('/google.firestore.v1.Firestore/') ||
       u.pathname.startsWith('/v1/projects/' + projectId + '/databases/(default)/documents:'))) return route.continue()
     if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
-    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-schedule'].includes(u.pathname)) {
+    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-schedule','/api/newsletter-batches'].includes(u.pathname)) {
       if (u.href === endpoint && r.method()==='POST') {
         requests++
         if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
       }
       const headers = await r.allHeaders()
-      const selectedHandler = u.pathname === '/api/newsletter-schedule' ? scheduleHandler : handler
+      const selectedHandler = ['/api/newsletter-schedule','/api/newsletter-batches'].includes(u.pathname) ? scheduleHandler : handler
       const response = await selectedHandler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()})
     }
@@ -435,6 +445,112 @@ try {
   assert.equal(recorded[dotted.split('.')[0]],undefined)
   assert.equal((await db.collection('customers').get()).size,2)
   assert.ok((await db.collection('outreach_drafts').get()).empty)
+  const dummyContacts = [
+    {id:'chosen-viviana',email:'viviana@example.invalid',first_name:'Viviana',last_name:'Example'},
+    {id:'sales@example.invalid',email:'sales@example.invalid',first_name:'Sophie',company:'Fictional Trading'},
+    {id:'ambiguous@example.invalid',email:'ambiguous@example.invalid',first_name:'Avery Example'},
+    {id:'soon-bounced@example.invalid',email:'soon-bounced@example.invalid',first_name:'Brian'},
+    {id:'remove-from-batch@example.invalid',email:'remove-from-batch@example.invalid',first_name:'Reggie'},
+  ]
+  await Promise.all(dummyContacts.map(person => db.doc('marketing_contacts/' + person.id).set({
+    ...person,status:'subscribed',audiences:['trade'],
+  })))
+  await db.doc('marketing_contacts/viviana@example.invalid').set({
+    email:'viviana@example.invalid',first_name:'Alternate',last_name:'Contact',status:'subscribed',audiences:['trade'],
+  })
+  await db.doc('website_newsletter/blank-name@example.invalid').set({email:'blank-name@example.invalid',status:'subscribed'})
+
+  await page.goto(oc + '/marketing?tab=campaigns')
+  const compose = page.locator('section').filter({has:page.getByRole('heading',{name:'Newsletter editor',exact:true})})
+  await compose.getByLabel('Draft name').fill('Batch source fixture')
+  await compose.getByLabel('Subject',{exact:true}).fill('Snapshot subject')
+  const sourceEditor = compose.getByLabel('Email design text')
+  await sourceEditor.fill(', from the reviewed template.')
+  await sourceEditor.evaluate(field => field.setSelectionRange(0, 0))
+  await compose.getByRole('button',{name:'Merge Tags › First name',exact:true}).click()
+  assert.equal(await sourceEditor.inputValue(),'{{first_name}}, from the reviewed template.')
+  page.once('dialog',dialog=>dialog.accept('Personalization fixture template'))
+  await compose.getByRole('button',{name:'Save as new template',exact:true}).click()
+  await compose.getByRole('option',{name:'Personalization fixture template',exact:true}).waitFor({state:'attached'})
+  const template = (await db.collection('campaign_templates').where('name','==','Personalization fixture template').get()).docs[0]
+  assert.equal(template.get('design.fixtureText'),'{{first_name}}, from the reviewed template.')
+  await compose.getByLabel('Template',{exact:true}).selectOption(template.id)
+  await compose.getByRole('button',{name:'Save newsletter draft',exact:true}).click()
+  await compose.getByRole('link',{name:'Open saved newsletter draft',exact:true}).click()
+  const sourceCard = page.locator('details').filter({has:page.getByText('Batch source fixture',{exact:true})})
+  await sourceCard.getByRole('button',{name:'Choose people',exact:true}).click()
+  for (const [value, button] of [['Viviana','Viviana Example'],['sales@example.invalid','Sophie'],
+      ['Avery','Avery Example'],['Brian','Brian'],['Reggie','Reggie']]) {
+    await sourceCard.getByLabel('Find people by name or email').fill(value)
+    await sourceCard.getByRole('button',{name:button,exact:true}).click()
+  }
+  const schedulesBefore = (await db.collection('newsletter_schedules').get()).size
+  const mailBefore = subscriberMail.length
+  await sourceCard.getByRole('button',{name:'Save batch',exact:true}).click()
+  await sourceCard.getByLabel('Batch name').fill('Reviewed prospects fixture')
+  await sourceCard.getByRole('button',{name:'Save batch',exact:true}).click()
+  await page.getByText('Reviewed prospects fixture',{exact:true}).waitFor()
+  const batch = (await db.collection('newsletter_batches').where('name','==','Reviewed prospects fixture').get()).docs[0]
+  const batchCard = page.locator('#batch-' + batch.id)
+  await batchCard.getByLabel('Preview for').waitFor()
+  assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
+  assert.equal(subscriberMail.length,mailBefore)
+  assert.deepEqual(batch.get('recipients').map(row=>row.id),dummyContacts.map(row=>row.id))
+  assert.equal(batch.get('status'),'draft')
+  await template.ref.update({subject:'A newer reusable subject',design:{fixtureText:'Edited reusable template'}})
+  await db.doc('marketing_campaigns/' + batch.get('draftId')).update({subject:'A newer newsletter draft'})
+  await page.reload()
+  await batchCard.locator('summary').getByText('Reviewed prospects fixture',{exact:true}).click()
+  await batchCard.getByText('Subject · Snapshot subject',{exact:true}).waitFor()
+  const preview = batchCard.frameLocator('iframe[title="Saved batch preview"]')
+  for (const [email, greeting] of [['viviana@example.invalid','Viviana'], ['sales@example.invalid','Hi'],
+      ['ambiguous@example.invalid','Hi']]) {
+    await batchCard.getByLabel('Preview for').selectOption(email)
+    await preview.getByText(greeting + ', from the reviewed template.',{exact:true}).waitFor()
+  }
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
+  const batchEdit = batchCard.getByRole('form',{name:'Edit saved batch',exact:true})
+  await batchEdit.getByLabel('Batch name').fill('Edited prospects fixture')
+  await batchEdit.getByLabel('Subject',{exact:true}).fill('Edited batch subject')
+  const htmlField = batchEdit.getByLabel('Email HTML')
+  await htmlField.fill('<html><body><p>, from the edited batch.</p></body></html>')
+  await htmlField.evaluate(field => {
+    const start = field.value.indexOf(',')
+    field.setSelectionRange(start,start)
+  })
+  await batchEdit.getByRole('button',{name:'Insert first name',exact:true}).click()
+  assert.match(await htmlField.inputValue(),/\{\{first_name\}\}, from the edited batch/)
+  await batchEdit.getByRole('button',{name:'Remove remove-from-batch@example.invalid'}).click()
+  await batchEdit.getByLabel('Add from').selectOption('website')
+  await batchEdit.getByLabel('Find website signup by email').fill('blank-name@example.invalid')
+  await batchEdit.getByRole('button',{name:'Add blank-name@example.invalid',exact:true}).click()
+  await batchEdit.getByRole('button',{name:'Save changes',exact:true}).click()
+  await batchCard.getByText('Subject · Edited batch subject',{exact:true}).waitFor()
+  await batchCard.getByLabel('Preview for').selectOption('blank-name@example.invalid')
+  await preview.getByText('Hi, from the edited batch.',{exact:true}).waitFor()
+  assert.equal(subscriberMail.length,mailBefore)
+  assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
+  assert.equal((await template.ref.get()).get('subject'),'A newer reusable subject')
+
+  await db.doc('marketing_contacts/soon-bounced@example.invalid').update({status:'bounced'})
+  await db.doc('website_newsletter/soon-bounced@example.invalid').set({email:'soon-bounced@example.invalid',status:'subscribed'})
+  await batchCard.getByRole('button',{name:'Schedule batch',exact:true}).click()
+  const localTime = new Date(scheduleNow + 9*3600000).toISOString().slice(0,16)
+  await batchCard.getByLabel('Send date and time (Hong Kong)').fill(localTime)
+  await batchCard.getByRole('button',{name:'Confirm scheduled send',exact:true}).click()
+  await batchCard.getByRole('status').filter({hasText:'Scheduled · 0 sent · 5 pending'}).waitFor()
+  assert.equal(subscriberMail.length,mailBefore)
+  const schedule = await db.doc('newsletter_schedules/' + batch.id).get()
+  scheduleNow = schedule.get('nextAt')
+  await runNewsletterSchedule({db, id:batch.id, config:scheduleConfig, now:()=>scheduleNow, apiFetch:mockCampaignFetch})
+  await page.reload()
+  await batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
+  await batchCard.getByRole('status').filter({hasText:'Completed · 4 sent · 0 pending · 1 skipped'}).waitFor()
+  const personalized = subscriberMail.slice(mailBefore)
+  assert.deepEqual(personalized.map(message=>message.to[0]),['viviana','sales','ambiguous','blank-name'].map(name=>name+'@example.invalid'))
+  assert.deepEqual(personalized.map(message=>message.text.split(',')[0]),['Viviana','Hi','Hi','Hi'])
+  assert.ok(personalized.every(message=>!message.html.includes('{{first_name}}') && message.subject === 'Edited batch subject'))
+  console.log('PASS saved exact batch, reload after template edit, editable snapshot, first-name menu and recipient previews, scheduled mock-only dispatch and a visible bounce skip')
   assert.deepEqual(errors,[])
   console.log('PASS editor template save and reload, unsent draft, the Subscribers button and mock delivery; no Daily Drafts writes')
   console.log('PASS localized welcome preview and automatic/manual activity filtering; transaction pages remain isolated')

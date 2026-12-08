@@ -9,6 +9,7 @@ import { manualNewsletter } from './manualNewsletter.js'
 import { firstNewsletterBatch } from './newsletterFirstBatch.js'
 import { sendPortalMail } from './portalMail.js'
 import { isSuppressed, newsletterHistory as history } from './newsletterSuppression.js'
+import { newsletterBatches } from './newsletterBatches.js'
 import { scheduleNewsletter } from './newsletterSchedule.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
 
@@ -54,6 +55,7 @@ function message(kind, row, config) {
 export function newsletterHandler({ db, config, authorized, reviewerFor = async () => null, now = Date.now, send = sendPortalMail, manualSend, batchFetch }) {
   const refFor = email => db.collection(collection).doc(email)
   const firstBatch = firstNewsletterBatch({ db, config, reviewerFor, history, isSuppressed, now, validEmail, apiFetch: batchFetch })
+  const batches = newsletterBatches({ db, config, reviewerFor, now, apiFetch:batchFetch })
   const scheduling = scheduleNewsletter({ db, config, reviewerFor, now, apiFetch:batchFetch })
   const introduction = manualNewsletter({ db, config, send: manualSend, reviewerFor, history, isSuppressed, now, validEmail })
   // Store the first exact request bytes and key. Ambiguous deliveries can be
@@ -194,6 +196,9 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         if (req.method !== 'POST') throw problem(405, 'POST required.')
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/newsletter-batches' && ['GET', 'POST'].includes(req.method)) {
+        return json(await batches(req, url))
       }
       if (url.pathname === '/api/newsletter-schedule' && ['GET', 'POST'].includes(req.method)) {
         return json(await scheduling(req, url))

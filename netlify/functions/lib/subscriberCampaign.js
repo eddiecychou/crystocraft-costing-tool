@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
+import { newsletterFirstName } from '../../../newsletter/greeting.js'
+import { newsletterContactCollections } from '../../../newsletter/batch.js'
 import { isSuppressed, newsletterCustomerOptOuts } from './newsletterSuppression.js'
 
 export const hash = value => createHash('sha256').update(value).digest('hex')
 export const fail = (status, message) => Object.assign(Error(message), { status })
 const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : ''
-const accepts = (email, config) => email.length <= 254 &&
+export const acceptsSubscriberEmail = (email, config) => email.length <= 254 &&
   /^[^@\s/\x00-\x1f]+@[^@\s/\x00-\x1f]+\.[^@\s/\x00-\x1f]+$/.test(email) &&
   (config.acceptsEmail ? config.acceptsEmail(email) : !/@(?:example\.(?:com|net|org|invalid)|[^@]+\.(?:test|invalid))$/.test(email))
 const contactSubscriber = (row, email) => normalize(row?.email) === email && row.status === 'subscribed'
@@ -28,7 +30,7 @@ const includesSource = (source, collection) => source === 'all' || source === co
 
 export async function subscriberAudience(db, config, source, selected) {
   if (selected) {
-    const emails = [...selected].filter(email => accepts(email, config)).sort()
+    const emails = [...selected].filter(email => acceptsSubscriberEmail(email, config)).sort()
     if (!emails.length) return []
     const rows = await db.runTransaction(tx => currentSubscribers(db, tx, emails, source), { readOnly:true })
     return rows.map(row => row.email)
@@ -42,7 +44,7 @@ export async function subscriberAudience(db, config, source, selected) {
   ]) {
     for (const doc of rows.docs) {
       const row = doc.data(), email = normalize(row.email) || normalize(doc.id)
-      if (!accepts(email, config)) continue
+      if (!acceptsSubscriberEmail(email, config)) continue
       if (isSuppressed(row)) blocked.add(email)
       if (includesSource(source, collection) && doc.id === email && matches(row, email)) subscribed.add(email)
     }
@@ -56,19 +58,32 @@ export async function subscriberAudience(db, config, source, selected) {
   return candidates.filter((email, index) => !isSuppressed(history[index].data()) && !customerBlocks.has(email))
 }
 
-export async function currentSubscribers(db, tx, emails, source = 'all') {
+export async function currentSubscribers(db, tx, emails, source = 'all', exact, personalize = false) {
   if (!emails.length) return []
   const collections = ['marketing_contacts','website_newsletter','contacts']
-  const [docs, customerBlocks] = await Promise.all([
+  const exactPairs = exact ? emails.filter(email => Object.hasOwn(exact, email)).map(email => [email, exact[email]]) : []
+  const fields = personalize ? [...addressFields, 'first_name', 'company', 'role_address'] : addressFields
+  const [docs, customerBlocks, selectedDocs] = await Promise.all([
     tx.getAll(...emails.flatMap(email => collections.map(name => db.doc(name + '/' + email))),
-      {fieldMask: addressFields}),
+      {fieldMask: fields}),
     newsletterCustomerOptOuts(db, query => tx.get(query), emails),
+    exactPairs.length ? tx.getAll(...exactPairs.map(([,row]) =>
+      db.doc(newsletterContactCollections[row.source] + '/' + row.id)), {fieldMask: fields}) : [],
   ])
+  const selected = new Map(exactPairs.map(([email, { source }], index) => [email, {source, row: selectedDocs[index].data()}]))
   return emails.flatMap((email,index) => {
     const rows = docs.slice(index * collections.length, (index + 1) * collections.length).map(doc => doc.data())
     const [contact, signup] = rows
-    const subscribed = (includesSource(source,'marketing') && contactSubscriber(contact,email)) ||
-      (includesSource(source,'website') && websiteSubscriber(signup,email))
-    return subscribed && !customerBlocks.has(email) && !rows.some(isSuppressed) ? [{email}] : []
+    if (exact) {
+      const match = selected.get(email)
+      const subscribed = match && (match.source === 'marketing' ? contactSubscriber : websiteSubscriber)(match.row, email)
+      if (!subscribed || isSuppressed(match.row) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
+      const firstName = newsletterFirstName(match.row)
+      return [{ email, firstName: firstName === exact[email].firstName ? firstName : 'Hi' }]
+    }
+    const marketing = includesSource(source,'marketing') && contactSubscriber(contact,email)
+    const website = includesSource(source,'website') && websiteSubscriber(signup,email)
+    if (!(marketing || website) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
+    return [personalize ? {email, firstName: newsletterFirstName(marketing ? contact : signup)} : {email}]
   })
 }

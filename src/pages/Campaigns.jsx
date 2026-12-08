@@ -6,6 +6,8 @@ import { useRole } from '../access'
 import { asOcDate, formatOcDateTime } from '../ocTime'
 import ConfirmDialog from '../components/ConfirmDialog'
 import NewsletterSchedule from '../components/NewsletterSchedule'
+import SavedNewsletterBatches from '../components/SavedNewsletterBatches'
+import NewsletterHtmlField, { newsletterBody, newsletterEditorOptions } from '../components/NewsletterHtmlField'
 import { continuationIssueId } from '../../newsletter/schedule.js'
 import { Link, useLocation } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
@@ -127,14 +129,6 @@ function exportDesign(editor) {
   })
 }
 
-function newsletterBody(html) {
-  if (typeof html !== 'string' || html.length > 150_000 || !/<\/body>/i.test(html))
-    throw Error('The newsletter is too large or incomplete. Check the design in the editor.')
-  const plain = new DOMParser().parseFromString(html, 'text/html')
-  plain.querySelectorAll('script,style').forEach(node => node.remove())
-  return { bodyHtml: html, bodyText: plain.body.textContent.trim().slice(0, 10_000) }
-}
-
 function NewsletterDraftForm({ draft, onSave, onCancel }) {
   const [name, setName] = useState(draft.name || '')
   const [subject, setSubject] = useState(draft.subject || '')
@@ -179,11 +173,8 @@ function NewsletterDraftForm({ draft, onSave, onCancel }) {
       </label>
     </div>
     {draft.design ? <div className="border border-ivory-dark overflow-hidden" style={{ height: 600 }}>
-      <EmailEditor ref={editorRef} onReady={loadDraftDesign} minHeight="600px" />
-    </div> : <label className="block"><span className="label">Email HTML</span>
-      <textarea value={html} onChange={e => setHtml(e.target.value)} rows={14} spellCheck={false}
-        className="input w-full font-mono text-sm" disabled={saving} required />
-    </label>}
+      <EmailEditor ref={editorRef} options={newsletterEditorOptions} onReady={loadDraftDesign} minHeight="600px" />
+    </div> : <NewsletterHtmlField value={html} onChange={setHtml} disabled={saving} />}
     <div className="flex flex-wrap gap-2">
       <button type="submit" className="btn-primary" disabled={saving || !ready || !name.trim() || !subject.trim()}>
         {saving ? 'Saving…' : 'Save changes'}
@@ -252,14 +243,10 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [customersLoading, setCustomersLoading] = useState(true)
   useEffect(() => { loadCustomers().then(setAllCustomers).finally(() => setCustomersLoading(false)) }, [])
   const retailCustomers = useMemo(() => allCustomers.filter(c => c.customer_type === 'retail'), [allCustomers])
-  const subscriberContacts = useMemo(() => {
-    const people = new Map()
-    for (const contact of contacts) {
-      const email = contact.email.trim().toLowerCase()
-      if (email && !people.has(email)) people.set(email, {email, name:contactName(contact) || email})
-    }
-    return [...people.values()]
-  }, [contacts])
+  const subscriberContacts = useMemo(() => contacts.flatMap(contact => {
+    const email = contact.email.trim().toLowerCase()
+    return email ? [{id:contact.id, email, name:contactName(contact) || email}] : []
+  }), [contacts])
 
   const [campaigns, setCampaigns] = useState([])
   const [loading, setLoading] = useState(true)
@@ -278,6 +265,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [subject, setSubject] = useState('')
   const [creating, setCreating] = useState(false)
   const [savedDraft, setSavedDraft] = useState('')
+  const [savedBatch, setSavedBatch] = useState(null)
   const [historyFilter, setHistoryFilter] = useState('all')
   const editorRef = useRef(null)
 
@@ -319,12 +307,13 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     }
   }, [presetContactIds])
 
-  const presetEmails = useMemo(() => {
+  const presetContacts = useMemo(() => {
     if (!localPresetIds?.length) return []
     const ids = new Set(localPresetIds)
-    return [...new Set(contacts.filter(contact => ids.has(contact.id))
-      .map(contact => contact.email.trim().toLowerCase()).filter(Boolean))]
+    return contacts.filter(contact => ids.has(contact.id) && contact.email.trim())
+      .map(contact => ({id:contact.id, email:contact.email.trim().toLowerCase(), name:contactName(contact)}))
   }, [contacts, localPresetIds])
+  const presetEmails = [...new Set(presetContacts.map(contact => contact.email))]
   const segOptions = useMemo(() => segmentOptions(contacts, localPresetIds?.length), [contacts, localPresetIds])
   const segment = audienceSource === 'customers'
     ? { source: 'customers', all: true }
@@ -510,7 +499,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               server-side (send-campaign.js) regardless of what's built here,
               so compliance doesn't depend on the sender remembering it. */}
           <div className="border border-ivory-dark rounded-none overflow-hidden" style={{ height: 600 }}>
-            <EmailEditor ref={editorRef} onReady={handleEditorReady} minHeight="600px" />
+            <EmailEditor ref={editorRef} options={newsletterEditorOptions} onReady={handleEditorReady} minHeight="600px" />
           </div>
         </div>
 
@@ -591,12 +580,15 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
               setSavedDraft(current => current === id ? '' : current)
             }}>
             {canPreviewRecipients && <NewsletterSchedule key={localPresetIds?.join(',') || c.id} id={c.id}
-              contacts={subscriberContacts} recipients={localPresetIds?.length ? presetEmails : undefined} onChange={reload} />}
+              contacts={subscriberContacts} recipients={localPresetIds?.length ? presetEmails : undefined}
+              presetContacts={presetContacts} draft={c} onBatchSaved={setSavedBatch} onChange={reload} />}
           </NewsletterDraftCard>
         ))}
         {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
           <p className="text-sm text-ink-60">No newsletter drafts yet.</p>}
       </section>
+
+      {canPreviewRecipients && <SavedNewsletterBatches contacts={subscriberContacts} newest={savedBatch} onActivity={reload} />}
 
       <section className="space-y-3">
         <h2 className="text-lg">Email activity</h2>

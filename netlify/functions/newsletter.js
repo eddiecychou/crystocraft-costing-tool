@@ -42,4 +42,4 @@ export default async function handler(req, context) {
     return Response.json({ error: 'Newsletter service unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
 }
-export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review','/api/newsletter-introduction','/api/newsletter-introduction-once','/api/newsletter-schedule'] }
+export const config = { path: ['/api/subscribe','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-review','/api/newsletter-introduction','/api/newsletter-introduction-once','/api/newsletter-schedule','/api/newsletter-batches'] }

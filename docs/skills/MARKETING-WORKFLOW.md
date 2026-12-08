@@ -167,6 +167,17 @@ admission threshold of 30 shared reservations. The optional Netlify
 Functions. Website signup, email preferences and link clicks confer no permission
 for personal outreach.
 
+Open a newsletter draft, choose people, then use **Save batch**. The saved batch
+holds the exact contacts and a copy of the message. Reopen it under **Saved
+newsletter batches** to review or edit it. **Send batch now** or **Schedule
+batch** sends only from that batch. The queue records any ineligible recipients
+as skipped and uses the shared UTC-day limit.
+
+In a newsletter text block, open **Merge Tags → First name** at the cursor.
+Add a comma after the field for a standalone greeting. The saved batch preview
+can render the greeting for each recipient. OC uses the contact's explicit
+personal given name when it is reliable. Otherwise the greeting is **Hi,**.
+
 ## 3. Blog → WordPress publishing & SEO
 
 `BlogGenerator.jsx` + edge fns `generate-blog.js`, `rewrite-section.js`,

@@ -1,18 +1,28 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { formatOcDateTime } from '../ocTime'
 import { continuationIssueId } from '../../newsletter/schedule.js'
 import { authHeader } from '../firebase'
+import { newsletterBatchRecipientLimit, newsletterDraftVersion } from '../../newsletter/batch.js'
+import { newsletterBatchRequest } from '../newsletterBatchApi'
 
 const labels = { scheduled: 'Scheduled', paused: 'Paused', attention: 'Needs attention', complete: 'Schedule completed' }
 
-export default function NewsletterSchedule({ id, recipients, contacts, onChange }) {
+export default function NewsletterSchedule({ id, recipients, contacts, presetContacts, draft, onBatchSaved, onChange }) {
   const audienceId = useId()
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState(recipients ? 'marketing' : 'all')
-  const [selected, setSelected] = useState(recipients)
+  const [chosen, setChosen] = useState(() => recipients?.map(email => {
+    const preset = presetContacts?.filter(contact => contact.email === email) || []
+    if (preset.length > 1) return {email, name:email, ambiguous:true}
+    return preset[0] || contacts?.find(contact => contact.email === email) || {email, name:email}
+  }))
+  const selected = useMemo(() => chosen?.map(person => person.email), [chosen])
   const [search, setSearch] = useState('')
+  const [batchName, setBatchName] = useState(null)
+  const [batchError, setBatchError] = useState('')
+  const batchId = useRef(null)
   const choosing = selected !== undefined
   const term = search.trim().toLowerCase()
   const words = term.split(/\s+/)
@@ -25,7 +35,7 @@ export default function NewsletterSchedule({ id, recipients, contacts, onChange 
 
   function choose(next) {
     setPlan(null)
-    setSelected(next)
+    setChosen(next)
     setSearch('')
   }
 
@@ -74,6 +84,27 @@ export default function NewsletterSchedule({ id, recipients, contacts, onChange 
     finally { setBusy(false) }
   }
 
+  async function saveBatch(event) {
+    event.preventDefault()
+    if (busy || !batchName?.trim() || !selected?.length) return
+    setBusy(true)
+    setBatchError('')
+    try {
+      batchId.current ||= crypto.randomUUID()
+      const audience = chosen.map(person => {
+        if (source !== 'website' && person.ambiguous) throw Error('Multiple selected contacts share this address. Remove the address and choose one record.')
+        const collection = source === 'all' ? (person.id ? 'marketing' : 'website') : source
+        return { source:collection, id:collection === 'marketing' ? person.id || person.email : person.email, email:person.email }
+      })
+      const saved = await newsletterBatchRequest({id:batchId.current, action:'save', draftId:draft.id,
+        draftVersion:newsletterDraftVersion(draft), name:batchName.trim(), recipients:audience})
+      onBatchSaved(saved)
+      setBatchName(null)
+      batchId.current = null
+    } catch (err) { setBatchError(err.message) }
+    finally { setBusy(false) }
+  }
+
   const continuation = id === continuationIssueId
   const label = plan?.remaining === 1 ? 'subscriber' : 'subscribers'
   return <section className="w-full border-t border-warm-grey mt-3 pt-3 text-sm space-y-2" aria-label={continuation ? 'Newsletter schedule' : 'Subscribers'}>
@@ -101,21 +132,36 @@ export default function NewsletterSchedule({ id, recipients, contacts, onChange 
           <input className="input w-full md:w-80" value={search} disabled={busy} onChange={event => setSearch(event.target.value)} />
         </label>
         {(matches.length > 0 || directEmail) && <ul className="divide-y divide-warm-grey">
-          {[...matches, ...(directEmail ? [{email:term,name:term}] : [])].map(person => <li key={person.email}>
+          {[...matches, ...(directEmail ? [{email:term,name:term}] : [])].map(person => <li key={person.id || person.email}>
             <button type="button" className="text-left py-1 underline" disabled={busy}
-              onClick={() => choose([...selected, person.email])}>{person.name}</button>
+              onClick={() => choose([...chosen, person])}>{person.name}</button>
           </li>)}
         </ul>}
         <div className="flex flex-wrap items-center gap-2">
-          {selected.map(email => {
-            const name = contacts.find(person => person.email === email)?.name || email
-            return <button key={email} type="button" className="btn-secondary" disabled={busy}
-              aria-label={'Remove ' + name} onClick={() => choose(selected.filter(value => value !== email))}>{name} ×</button>
-          })}
+          {chosen.map(person => <button key={person.email} type="button" className="btn-secondary" disabled={busy}
+            aria-label={'Remove ' + person.name} onClick={() => choose(chosen.filter(value => value.email !== person.email))}>{person.name} ×</button>)}
           <button type="button" className="underline" disabled={busy} onClick={() => choose(undefined)}>Use whole audience</button>
         </div>
       </>}
     </div>}
+    {draft && choosing && selected.length > 0 && (!plan || plan.state === 'ready') && (
+      batchName === null ? <button type="button" className="btn-secondary" disabled={busy || selected.length > newsletterBatchRecipientLimit}
+        onClick={() => setBatchName(draft.name)}>Save batch</button> :
+        <form className="flex flex-wrap gap-2 items-end" onSubmit={saveBatch}>
+          {batchError && <p role="alert" className="w-full text-red-700">{batchError}</p>}
+          <label>Batch name<input className="input block" value={batchName} maxLength={160}
+            onChange={event => setBatchName(event.target.value)} disabled={busy} required /></label>
+          <button type="submit" className="btn-primary" disabled={busy || !batchName.trim()}>{busy ? 'Saving…' : 'Save batch'}</button>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+            setBatchName(null)
+            setBatchError('')
+            batchId.current = null
+          }}>Cancel</button>
+        </form>
+    )}
+    {draft && selected?.length > newsletterBatchRecipientLimit && <p role="status">
+      Choose up to {newsletterBatchRecipientLimit} people to save a batch.
+    </p>}
     {!plan && !error && !continuation && <p role="status">Checking subscribers…</p>}
     {plan?.state === 'ready' && <>
       {continuation ?
