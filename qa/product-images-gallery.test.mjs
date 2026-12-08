@@ -20,8 +20,8 @@ before(async()=>{
  b.onResolve({filter:/^(react(?:\/.*)?|lucide-react)$/},a=>({path:require.resolve(a.path),external:true}))
  b.onResolve({filter:/^firebase\/|\/firebase$|\/i18n$|\/ManualAdjust$|^@dnd-kit\//},a=>({path:a.path,namespace:'fixture'}))
  b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'jsx',contents:a.path==='firebase/firestore'?`
- export const collection=(db,...p)=>p.join('/');export const doc=(db,...p)=>typeof db==='string'?db+'/new-image':p.join('/');export const serverTimestamp=()=>'SERVER';export const updateDoc=async()=>{};export const addDoc=async(path,data)=>{globalThis.__imageAccessWrites.push({path,data})};export const runTransaction=async(db,fn)=>fn({get:async path=>({exists:()=>true,data:()=>path==='products/qa_product'?{heroImage:globalThis.__imageAccessHero}:globalThis.__imageAccessCurrent}),update:(path,data)=>globalThis.__imageAccessWrites.push({path,data}),set:(path,data)=>globalThis.__imageAccessWrites.push({path,data})});export const writeBatch=()=>({update:(path,data)=>globalThis.__imageAccessWrites.push({path,data}),set:()=>{},delete:()=>{},commit:async()=>{}});
- `:a.path==='firebase/storage'?`export const ref=(s,p)=>p;export const uploadBytes=async()=>{};export const getDownloadURL=async p=>'https://example.test/'+p;export const deleteObject=async()=>{};`
+ export const collection=(db,...p)=>p.join('/');export const doc=(db,...p)=>typeof db==='string'?db+'/new-image':p.join('/');export const serverTimestamp=()=>'SERVER';export const updateDoc=async()=>{};export const addDoc=async(path,data)=>{globalThis.__imageAccessWrites.push({path,data})};export const runTransaction=async(db,fn)=>fn({get:async path=>({exists:()=>true,data:()=>path==='products/qa_product'?{heroImage:globalThis.__imageAccessHero}:globalThis.__imageAccessCurrent}),update:(path,data)=>globalThis.__imageAccessWrites.push({path,data}),set:(path,data)=>globalThis.__imageAccessWrites.push({path,data})});export const writeBatch=()=>({update:(path,data)=>globalThis.__imageAccessWrites.push({path,data}),set:(path,data)=>globalThis.__imageAccessWrites.push({path,data}),delete:()=>{},commit:async()=>{}});
+ `:a.path==='firebase/storage'?`export const ref=(s,p)=>p;export const uploadBytes=async(path,blob,metadata)=>{globalThis.__galleryUploads?.push({path,blob,metadata})};export const getDownloadURL=async p=>'https://example.test/'+p;export const deleteObject=async()=>{};`
  :a.path.endsWith('/firebase')?'export const db={},storage={};'
  :a.path.endsWith('/i18n')?'export const useT=()=>s=>s;'
  :a.path.endsWith('/ManualAdjust')?`import React from 'react';export default ({onResult})=><button onClick={()=>onResult('data:image/png;base64,AQID')}>Produce fictional edit</button>;`
@@ -45,4 +45,36 @@ for(const action of ['Replace original','Save as new'])for(const scenario of ['u
  if(action==='Replace original'&&scenario!=='hero-changed'){const product=globalThis.__imageAccessWrites.find(w=>w.path==='products/qa_product');assert.equal(product.data.heroImage_visibility,scenario==='retagged'?'internal':'private');assert.equal(product.data.heroImage_branded_for_customer_id,scenario==='retagged'?'new-client':'client');assert.equal(mirrored.visibility,scenario==='retagged'?'internal':'private')}
  assert.equal(host.querySelector('button')?.textContent==='Produce fictional edit',false)
  }finally{await act(async()=>root.unmount());host.remove()}
+})
+
+test('gallery uploads every GIF frame and mirrors the same original URL as hero', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  globalThis.__imageAccessWrites = []
+  globalThis.__galleryUploads = []
+  const bytes = Buffer.from('R0lGODlhBgAEAIEAAP///wAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAABgAEAAAICwABCBxIsKDBgQEBACH5BAEPAAEALAAAAAAGAAQAgQAA/wAAAAAAAAAAAAgLAAEIHEiwoMGBAQEAOw==', 'base64')
+  const file = new File([bytes], 'snow.GIF')
+  try {
+    await act(async () => root.render(React.createElement(Gallery, {
+      images: [], firestorePath: 'products/qa_product/images',
+      storagePath: 'products/qa_product/images', showVisibility: true, onHeroChange: () => {},
+    })))
+    const input = host.querySelector('input[type=file]')
+    Object.defineProperty(input, 'files', { value: [file] })
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+    const [upload] = globalThis.__galleryUploads
+    assert.equal(upload.metadata.contentType, 'image/gif')
+    assert.match(upload.path, /\.gif$/)
+    assert.deepEqual(Buffer.from(await upload.blob.arrayBuffer()), bytes)
+    const image = globalThis.__imageAccessWrites.find(write => write.data.file_url).data
+    assert.equal(image.orientation, 'landscape')
+    assert.equal(image.visibility, 'internal')
+    assert.equal(image.is_hero, true)
+    assert.equal(globalThis.__imageAccessWrites.find(write => write.data.heroImage).data.heroImage, image.file_url)
+  } finally {
+    delete globalThis.__galleryUploads
+    await act(async () => root.unmount())
+    host.remove()
+  }
 })

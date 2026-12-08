@@ -127,3 +127,14 @@ test('shared image download URL normalizes only approved storage images', () => 
   const pdf = imageDownloadUrl('https://firebasestorage.googleapis.com/v0/b/demo/o/guide.pdf', 'guide.pdf', false)
   assert.equal(new URLSearchParams(pdf.split('?')[1]).has('normalize'), false)
 })
+
+test('catalogue GIF cards and downloads keep the original animation', async () => {
+  const { cardImageUrl } = await import('../src/cardImageUrl.js')
+  const { imageDownloadUrl } = await import('../src/imageDownloadUrl.js')
+  const url = 'https://firebasestorage.googleapis.com/v0/b/demo/o/products%2Fsnow.gif?alt=media'
+  assert.equal(cardImageUrl(url), url)
+  const download = new URL(imageDownloadUrl(url, 'Nativity - 1.jpg', true), 'https://example.test')
+  assert.equal(download.searchParams.get('url'), url)
+  assert.equal(download.searchParams.get('filename'), 'Nativity - 1.gif')
+  assert.equal(download.searchParams.has('normalize'), false)
+})

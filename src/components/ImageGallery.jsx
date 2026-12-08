@@ -16,6 +16,7 @@ import { enhanceProductImage } from '../enhanceImage'
 import ManualAdjust from './ManualAdjust'
 import { useT } from '../i18n'
 import { imageDownloadUrl } from '../imageDownloadUrl'
+import { prepareCatalogueImage } from '../imageResize'
 import { catalogueUploadMetadata, isCurrentHero, productHeroPatch, editedImageAccess } from '../catalogueImagePolicy'
 
 // Sample both images at 150×150 and count pixels that were clearly coloured in
@@ -70,9 +71,6 @@ function makeDownloadName(prefix, index) {
 }
 
 function downloadImage(img, filename) {
-  // Product-gallery uploads are JPEGs in Firebase Storage. Re-encode them via
-  // Netlify Image CDN before download so managed Chrome content scanning sees
-  // a clean JPEG rather than preserving a source binary it may false-positive.
   const proxyUrl = imageDownloadUrl(img.file_url, filename, true)
   const a = document.createElement('a')
   a.href = proxyUrl
@@ -439,10 +437,11 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
     setUploading(true)
     try {
       await Promise.all(files.map(async (file, i) => {
-        const { blob, orientation } = await resizeToJpeg(file)
-        const path = `${storagePath}/${Date.now()}_${++fileIdRef.current}.jpg`
+        const { blob, orientation, type = 'image/jpeg' } = await prepareCatalogueImage(file, resizeToJpeg)
+        const extension = type === 'image/gif' ? 'gif' : 'jpg'
+        const path = `${storagePath}/${Date.now()}_${++fileIdRef.current}.${extension}`
         const sRef = storageRef(storage, path)
-        await uploadBytes(sRef, blob, catalogueUploadMetadata(path))
+        await uploadBytes(sRef, blob, catalogueUploadMetadata(path, type))
         const url = await getDownloadURL(sRef)
         const firstHero = !!onHeroChange && images.length === 0 && i === 0
         const image = {
