@@ -445,18 +445,18 @@ try {
   assert.equal((await db.collection('customers').get()).size,2)
   assert.ok((await db.collection('outreach_drafts').get()).empty)
   const dummyContacts = [
-    {id:'chosen-viviana',email:'viviana@example.invalid',first_name:'Viviana',last_name:'Example'},
+    {id:'chosen-compound',email:'compound@example.invalid',first_name:'Shao Chu',last_name:'Shi'},
     {id:'shop@example.invalid',email:'shop@example.invalid',first_name:'Christa',last_name:'Sommer',company:'Fictional Music Shop'},
     {id:'sales@example.invalid',email:'sales@example.invalid',first_name:'Sophie',last_name:'Store',company:'Fictional Trading',role_address:true},
-    {id:'ambiguous@example.invalid',email:'ambiguous@example.invalid',first_name:'Avery Example'},
+    {id:'ambiguous@example.invalid',email:'ambiguous@example.invalid',first_name:'Shao Chu Shi'},
     {id:'soon-bounced@example.invalid',email:'soon-bounced@example.invalid',first_name:'Brian'},
     {id:'remove-from-batch@example.invalid',email:'remove-from-batch@example.invalid',first_name:'Reggie'},
   ]
   await Promise.all(dummyContacts.map(person => db.doc('marketing_contacts/' + person.id).set({
     ...person,status:'subscribed',audiences:['trade'],
   })))
-  await db.doc('marketing_contacts/viviana@example.invalid').set({
-    email:'viviana@example.invalid',first_name:'Alternate',last_name:'Contact',status:'subscribed',audiences:['trade'],
+  await db.doc('marketing_contacts/compound@example.invalid').set({
+    email:'compound@example.invalid',first_name:'Alternate',last_name:'Contact',status:'subscribed',audiences:['trade'],
   })
   await db.doc('website_newsletter/blank-name@example.invalid').set({email:'blank-name@example.invalid',status:'subscribed'})
 
@@ -479,8 +479,8 @@ try {
   await compose.getByRole('link',{name:'Open saved newsletter draft',exact:true}).click()
   const sourceCard = page.locator('details').filter({has:page.getByText('Batch source fixture',{exact:true})})
   await sourceCard.getByRole('button',{name:'Choose people',exact:true}).click()
-  for (const [value, button] of [['Viviana','Viviana Example'],['shop@example.invalid','Christa Sommer'],['sales@example.invalid','Sophie Store'],
-      ['Avery','Avery Example'],['Brian','Brian'],['Reggie','Reggie']]) {
+  for (const [value, button] of [['compound@example.invalid','Shao Chu Shi'],['shop@example.invalid','Christa Sommer'],['sales@example.invalid','Sophie Store'],
+      ['ambiguous@example.invalid','Shao Chu Shi'],['Brian','Brian'],['Reggie','Reggie']]) {
     await sourceCard.getByLabel('Find people by name or email').fill(value)
     await sourceCard.getByRole('button',{name:button,exact:true}).click()
   }
@@ -497,19 +497,15 @@ try {
   assert.equal(subscriberMail.length,mailBefore)
   assert.deepEqual(batch.get('recipients').map(row=>row.id),dummyContacts.map(row=>row.id))
   assert.equal(batch.get('status'),'draft')
+  const batchEdit = batchCard.getByRole('form',{name:'Edit saved batch',exact:true})
+  const assigned = batchEdit.getByRole('checkbox',{name:'Use Dear Christa for this shared address'})
+  const preview = batchCard.frameLocator('iframe[title="Saved batch preview"]')
   await template.ref.update({subject:'A newer reusable subject',design:{fixtureText:'Edited reusable template'}})
   await db.doc('marketing_campaigns/' + batch.get('draftId')).update({subject:'A newer newsletter draft'})
   await page.reload()
   await batchCard.locator('summary').getByText('Reviewed prospects fixture',{exact:true}).click()
   await batchCard.getByText('Subject · Snapshot subject',{exact:true}).waitFor()
-  const preview = batchCard.frameLocator('iframe[title="Saved batch preview"]')
-  for (const [email, greeting] of [['viviana@example.invalid','Dear Viviana'], ['shop@example.invalid','Hi'], ['sales@example.invalid','Hi'],
-      ['ambiguous@example.invalid','Hi']]) {
-    await batchCard.getByLabel('Preview for').selectOption(email)
-    await preview.getByText(greeting + ', from the reviewed template.',{exact:true}).waitFor()
-  }
   await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
-  const batchEdit = batchCard.getByRole('form',{name:'Edit saved batch',exact:true})
   await batchEdit.getByLabel('Batch name').fill('Edited prospects fixture')
   await batchEdit.getByLabel('Subject',{exact:true}).fill('Edited batch subject')
   const htmlField = batchEdit.getByLabel('Email HTML')
@@ -520,7 +516,6 @@ try {
   })
   await batchEdit.getByRole('button',{name:'Insert salutation',exact:true}).click()
   assert.match(await htmlField.inputValue(),/\{\{salutation\}\}, from the edited batch/)
-  const assigned = batchEdit.getByRole('checkbox',{name:'Use Dear Christa for this shared address'})
   assert.equal(await batchEdit.getByRole('checkbox',{name:/Dear Sophie/}).count(),0)
   await assigned.check()
   await batchEdit.getByRole('button',{name:'Remove remove-from-batch@example.invalid'}).click()
@@ -529,10 +524,29 @@ try {
   await batchEdit.getByRole('button',{name:'Add blank-name@example.invalid',exact:true}).click()
   await batchEdit.getByRole('button',{name:'Save changes',exact:true}).click()
   await batchCard.getByText('Subject · Edited batch subject',{exact:true}).waitFor()
-  await batchCard.getByLabel('Preview for').selectOption('blank-name@example.invalid')
+
+  const identityAndOverride = rows => rows.map(({id,email,source,assignedName})=>({id,email,source,assignedName}))
+  const savedRecipients = (await batch.ref.get()).get('recipients')
+  const savedSelection = identityAndOverride(savedRecipients)
+  // Model an unsent batch saved before compound given names were supported.
+  await batch.ref.update({recipients:savedRecipients.map(row =>
+    row.id === 'chosen-compound' ? {...row,firstName:'Hi'} : row)})
+  await page.reload()
+  await batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
+  await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
   await preview.getByText('Hi, from the edited batch.',{exact:true}).waitFor()
-  await batchCard.getByLabel('Preview for').selectOption('shop@example.invalid')
-  await preview.getByText('Dear Christa, from the edited batch.',{exact:true}).waitFor()
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
+  assert.equal(await assigned.isChecked(),true)
+  await batchEdit.getByRole('button',{name:'Save changes',exact:true}).click()
+  await batchCard.getByLabel('Preview for').waitFor()
+  await page.reload()
+  await batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
+  for (const [email, greeting] of [['compound@example.invalid','Dear Shao Chu'], ['shop@example.invalid','Dear Christa'],
+      ['sales@example.invalid','Hi'], ['ambiguous@example.invalid','Hi'], ['blank-name@example.invalid','Hi']]) {
+    await batchCard.getByLabel('Preview for').selectOption(email)
+    await preview.getByText(greeting + ', from the edited batch.',{exact:true}).waitFor()
+  }
+  assert.deepEqual(identityAndOverride((await batch.ref.get()).get('recipients')),savedSelection)
   assert.equal(subscriberMail.length,mailBefore)
   assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
   assert.equal((await template.ref.get()).get('subject'),'A newer reusable subject')
@@ -546,16 +560,20 @@ try {
   await batchCard.getByRole('status').filter({hasText:'Scheduled · 0 sent · 6 pending'}).waitFor()
   assert.equal(subscriberMail.length,mailBefore)
   const schedule = await db.doc('newsletter_schedules/' + batch.id).get()
+  assert.deepEqual(schedule.get('pending'),savedSelection.map(row=>row.email))
+  assert.deepEqual(schedule.get('recipientRefs')['shop@example.invalid'].assignedName,
+    savedSelection.find(row=>row.email==='shop@example.invalid').assignedName)
   scheduleNow = schedule.get('nextAt')
   await runNewsletterSchedule({db, id:batch.id, config:scheduleConfig, now:()=>scheduleNow, apiFetch:mockCampaignFetch})
   await page.reload()
   await batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
   await batchCard.getByRole('status').filter({hasText:'Completed · 5 sent · 0 pending · 1 skipped'}).waitFor()
   const personalized = subscriberMail.slice(mailBefore)
-  assert.deepEqual(personalized.map(message=>message.to[0]),['viviana','shop','sales','ambiguous','blank-name'].map(name=>name+'@example.invalid'))
-  assert.deepEqual(personalized.map(message=>message.text.split(',')[0]),['Dear Viviana','Dear Christa','Hi','Hi','Hi'])
+  assert.deepEqual(personalized.map(message=>message.to[0]),['compound','shop','sales','ambiguous','blank-name'].map(name=>name+'@example.invalid'))
+  assert.deepEqual(personalized.map(message=>message.text.split(',')[0]),['Dear Shao Chu','Dear Christa','Hi','Hi','Hi'])
   assert.ok(personalized.every(message=>!message.html.includes('{{salutation}}') && message.subject === 'Edited batch subject'))
-  console.log('PASS saved exact batch, reload after template edit, editable snapshot, salutation menu and reviewed recipient preview, scheduled mock-only dispatch and a visible bounce skip')
+  assert.match(personalized[0].html,/Dear Shao Chu, from the edited batch\./)
+  console.log('PASS saved exact batch, unchanged audience and shared-inbox override after refresh, compound-name preview and mock delivery, and a visible bounce skip')
   assert.deepEqual(errors,[])
   console.log('PASS editor template save and reload, unsent draft, the Subscribers button and mock delivery; no Daily Drafts writes')
   console.log('PASS localized welcome preview and automatic/manual activity filtering; transaction pages remain isolated')

@@ -100,7 +100,7 @@ async function subscriberSchedule({db, config, now, documentId, documents, curre
       hash(JSON.stringify(subscriberMessage(newsletter))) !== messageHash) {
       throw fail(409,'The draft changed. Reopen it before sending.')
     }
-    tx.create(schedule,{state:'scheduled',source,pending,personalize:true,
+    tx.create(schedule,{state:'scheduled',source,pending,personalize:true,compoundGivenNames:true,
       ...(hasNewsletterSalutation(subscriberMessage(newsletter)) && {salutations:true}),initialSent:0,accepted:{},skipped:0,messageHash,
       authorizedBy:reviewer,authorizedAt:stamp(),updatedAt:stamp(),nextAt:now()})
     tx.update(issue,{status:'scheduled',updated_at:stamp()})
@@ -258,8 +258,9 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return null
     }
     const sent = campaign.sent || {}
-    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,job.recipientRefs,job.personalize,job.salutations) :
-      eligibility(db, tx, emails, sent)
+    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,{
+      exact:job.recipientRefs, personalize:job.personalize, salutations:job.salutations, compoundGivenNames:job.compoundGivenNames,
+    }) : eligibility(db, tx, emails, sent)
     const day = newsletterQuotaDay(tick)
     if (job.batch) {
       const replay = job.batch

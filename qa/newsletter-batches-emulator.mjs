@@ -4,9 +4,10 @@ import { after, beforeEach, test } from 'node:test'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { newsletterDraftVersion } from '../newsletter/batch.js'
-import { newsletterFirstName, renderNewsletterGreeting } from '../newsletter/greeting.js'
+import { newsletterAssignedName, newsletterFirstName, renderNewsletterGreeting, renderNewsletterSalutation } from '../newsletter/greeting.js'
 import { newsletterHandler } from '../netlify/functions/lib/newsletter.js'
 import { runNewsletterSchedule } from '../netlify/functions/lib/newsletterSchedule.js'
+import { hash, subscriberMessage } from '../netlify/functions/lib/subscriberCampaign.js'
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 assert.match(host || '', /^127\.0\.0\.1:\d+$/)
@@ -167,10 +168,28 @@ test('only an explicit personal given name is substituted and HTML is escaped', 
   assert.equal(renderNewsletterGreeting('{{first_name}},', "A'isha"),"A'isha,")
 })
 
+test('compound given names require a credible separate surname and preserve shared inbox safeguards', () => {
+  const person = {email:address('compound'),first_name:'Shao  Chu',last_name:'Shi',company:'Fictional Imports'}
+  assert.equal(newsletterFirstName(person),'Shao Chu')
+  assert.equal(newsletterFirstName(person,false),'Hi')
+  for (const fields of [
+    {last_name:''}, {last_name:'Surname'}, {last_name:'Unknown'},
+    {first_name:'Shao Chu Shi'}, {first_name:'Sales Team'},
+    {company:'Shao Chu Shi'}, {role_address:true}, {email:address('shop')},
+  ]) assert.equal(newsletterFirstName({...person,...fields}),'Hi')
+  const shared = {...person,email:address('shop')}
+  assert.deepEqual(newsletterAssignedName(shared),{firstName:'Shao Chu',lastName:'Shi'})
+  assert.equal(newsletterAssignedName(shared,false),null)
+  assert.equal(newsletterAssignedName({...shared,role_address:true}),null)
+  const given = newsletterFirstName({...person,first_name:"D'Arcy May"})
+  assert.equal(renderNewsletterSalutation('{{salutation}},', 'Dear ' + given, true),'Dear D&#39;Arcy May,')
+  assert.equal(renderNewsletterSalutation('{{salutation}},', 'Dear ' + given),"Dear D'Arcy May,")
+})
+
 test('an older unsent batch can review an assigned shared address and its queued HTML and text use the saved salutation', async () => {
   const people = [
-    [contact('viviana'), {first_name:'Viviana',last_name:'Example'}],
-    [contact('shop','explicit-shop-contact'), {first_name:'Christa',last_name:'Sommer',company:'Music House'}],
+    [contact('viviana'), {first_name:'Shao Chu',last_name:'Shi'}],
+    [contact('shop','explicit-shop-contact'), {first_name:'Anna Maria',last_name:'Sommer',company:'Music House'}],
     [contact('sales'), {first_name:'Sarah',last_name:'Example'}],
     [contact('blank'), {company:'Example Corporation'}],
     [contact('ambiguous'), {first_name:'Avery Example'}],
@@ -185,7 +204,7 @@ test('an older unsent batch can review an assigned shared address and its queued
   assert(initial.recipients.every(person=>!person.assignedName))
   assert(!((await batch.get()).get('recipients').some(person=>person.salutationOption)))
   const reopened = await (await invoke(id,null,'second-admin')).json()
-  assert.deepEqual(reopened.recipients[1].salutationOption,{firstName:'Christa',lastName:'Sommer'})
+  assert.deepEqual(reopened.recipients[1].salutationOption,{firstName:'Anna Maria',lastName:'Sommer'})
   assert.equal(reopened.recipients[5].salutationOption,undefined)
   const recipients = people.map(([person],index)=>({ ...person,
     ...([1,6].includes(index) && {assignedName:reopened.recipients[index].salutationOption}),
@@ -201,7 +220,7 @@ test('an older unsent batch can review an assigned shared address and its queued
   const response = await invoke(id,update,'second-admin')
   assert.equal(response.status,200)
   const edited = await response.json()
-  assert.deepEqual(edited.recipients[1].assignedName,{firstName:'Christa',lastName:'Sommer'})
+  assert.deepEqual(edited.recipients[1].assignedName,{firstName:'Anna Maria',lastName:'Sommer'})
   assert.equal(edited.recipients[1].firstName,'Hi')
   assert.equal((await batch.get()).get('recipients')[1].salutationOption,undefined)
   assert.ok((await db.collection('newsletter_schedules').get()).empty)
@@ -218,10 +237,11 @@ test('an older unsent batch can review an assigned shared address and its queued
   assert.equal(provider.size,0)
   now = start
   await tick(id)
-  const expected = ['Dear Viviana','Dear Christa','Hi','Hi','Hi','Hi','Hi']
+  const expected = ['Dear Shao Chu','Dear Anna Maria','Hi','Hi','Hi','Hi','Hi']
   assert.deepEqual(messages().map(message=>message.text.split(',')[0]),expected)
   assert.deepEqual(messages().map(message=>message.html.match(/<p>([^,]+), a reviewed note/)[1]),expected)
   assert(messages().every(message=>message.subject==='Reviewed message'))
+  assert.match(messages()[0].text,/Legacy field: Shao Chu\./)
   assert.match(messages()[1].text,/Legacy field: Hi\./)
   const history = await (await invoke(id,null,'second-admin')).json()
   assert.equal(history.delivery.state,'complete')
@@ -240,9 +260,26 @@ test('the queue leaves schedules without the salutation version on the original 
   const oldJob = db.doc('newsletter_schedules/'+id)
   const snapshot = (await oldJob.get()).data()
   delete snapshot.salutations
+  delete snapshot.compoundGivenNames
   await oldJob.set(snapshot)
   now = start
   await tick(id)
   assert.match(messages()[0].text,/^Hi, legacy \{\{salutation\}\}/)
   assert.equal((await oldJob.get()).get('sentSalutations'),undefined)
+})
+
+test('existing schedules with salutations keep the original single-word name behavior', async () => {
+  const email = address('compound')
+  await selected('compound').set({email,first_name:'Shao Chu',last_name:'Shi',status:'subscribed'})
+  const text = '{{salutation}}, a reviewed note.'
+  await source.update({status:'scheduled',bodyHtml:'<html><body><p>'+text+'</p></body></html>',bodyText:text})
+  const message = subscriberMessage((await source.get()).data())
+  const schedule = db.doc('newsletter_schedules/'+source.id)
+  await schedule.set({
+    state:'scheduled',source:'marketing',pending:[email],personalize:true,salutations:true,
+    initialSent:0,accepted:{},skipped:0,messageHash:hash(JSON.stringify(message)),authorizedBy:'admin',nextAt:now,
+  })
+  await tick(source.id)
+  assert.match(messages()[0].text,/^Hi, a reviewed note\./)
+  assert.equal((await schedule.get()).get('sentSalutations')[email],'Hi')
 })

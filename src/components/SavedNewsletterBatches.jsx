@@ -89,6 +89,7 @@ function BatchEditor({ batch, contacts, busy, onSave, onCancel }) {
     </div>
     <NewsletterHtmlField value={html} onChange={setHtml} disabled={busy} />
     <BatchAudience recipients={recipients} contacts={contacts} setRecipients={setRecipients} disabled={busy} />
+    <p className="text-ink-60">Saving refreshes greetings from the selected contact records.</p>
     <div className="flex flex-wrap gap-2">
       <button className="btn-primary" type="submit" disabled={busy || !recipients.length || !name.trim() || !subject.trim()}>Save changes</button>
       <button className="btn-secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</button>

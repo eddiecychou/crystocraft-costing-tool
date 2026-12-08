@@ -60,23 +60,25 @@ function editableContent(data) {
 
 const contactRef = (db, { source, id }) => db.doc(newsletterContactCollections[source] + '/' + id)
 const emailMatches = (row, email) => typeof row?.email === 'string' && row.email.trim().toLowerCase() === email
+const contactFields = ['email','first_name','last_name','company','role_address']
 
 async function readRecipients(db, tx, refs, previous = []) {
   const key = ({ source, id, email }) => JSON.stringify([source, id, email])
   const known = new Map(previous.map(row => [key(row), row]))
-  const needed = refs.filter(row => !known.has(key(row)) || row.assignedName)
-  const documents = needed.length ? await tx.getAll(...needed.map(row => contactRef(db, row))) : []
-  const current = new Map(needed.map((row, index) => [key(row), documents[index].data()]))
-  return refs.map(row => {
-    const saved = known.get(key(row)), contact = current.get(key(row))
-    if ((!saved || row.assignedName) && !emailMatches(contact, row.email)) {
+  const documents = await tx.getAll(...refs.map(row => contactRef(db, row)), {
+    fieldMask:[...contactFields, 'display_name', 'name'],
+  })
+  return refs.map((row, index) => {
+    const saved = known.get(key(row)), contact = documents[index].data()
+    const sameAddress = emailMatches(contact, row.email)
+    if ((!saved || row.assignedName) && !sameAddress) {
       throw fail(409, 'A selected contact is missing or its address changed. Check the selection and save again.')
     }
     if (row.assignedName && !sameNewsletterAssignedName(newsletterAssignedName(contact), row.assignedName)) {
       throw fail(409, 'The named contact changed or is marked as a role address. Reopen the batch and review the salutation.')
     }
     return {...row, name:saved?.name ?? contactName(contact, row.email),
-      firstName:saved?.firstName ?? newsletterFirstName(contact)}
+      firstName:sameAddress ? newsletterFirstName(contact) : 'Hi'}
   })
 }
 
@@ -84,7 +86,7 @@ async function salutationOptions(db, recipients) {
   const shared = recipients.filter(row => row.source === 'marketing' && isGenericNewsletterAddress(row.email))
   if (!shared.length) return recipients
   const docs = await db.getAll(...shared.map(row => contactRef(db, row)), {
-    fieldMask:['email','first_name','last_name','company','role_address'],
+    fieldMask:contactFields,
   })
   const options = new Map(shared.map((row, index) => {
     const contact = docs[index].data()
@@ -159,7 +161,7 @@ async function launch({db, ref, data, actor, config, now, apiFetch}) {
       sent: {}, failed: {}, created_at: stamp(), updated_at: stamp() })
     tx.create(schedule, { state: 'scheduled', source: 'all', pending: row.recipients.map(person => person.email),
       recipientRefs: Object.fromEntries(row.recipients.map(({ email, id, source, firstName, assignedName }) => [email, { id, source, firstName, ...(assignedName && {assignedName}) }])),
-      personalize: true, ...(hasNewsletterSalutation(message) && {salutations:true}), initialSent: 0, accepted: {}, skipped: 0, skippedEmails: [], messageHash,
+      personalize: true, compoundGivenNames: true, ...(hasNewsletterSalutation(message) && {salutations:true}), initialSent: 0, accepted: {}, skipped: 0, skippedEmails: [], messageHash,
       authorizedBy: actor, authorizedAt: stamp(), updatedAt: stamp(), nextAt })
     tx.update(ref, { status: 'launched', updatedAt: stamp() })
     return true

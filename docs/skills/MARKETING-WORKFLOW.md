@@ -176,7 +176,10 @@ as skipped and uses the shared UTC-day limit.
 In a newsletter text block, replace the opening with **Merge Tags → Salutation**
 and add a comma. In an HTML-only draft or saved batch, use **Insert salutation**.
 The field already includes **Dear** when OC has an explicit personal given name.
-Use the recipient selector in the saved batch to preview the greeting.
+Use the recipient selector in the saved batch to preview the greeting. A
+compound given name, such as **Shao Chu**, keeps both words when the contact
+also has a separate credible surname. An unsplit full name with no surname
+field gets **Hi,**.
 
 For a shared address assigned to an identified person, open **Edit batch** and
 select **Use Dear … for this shared address** beside that contact. The option
@@ -186,8 +189,9 @@ contact without a reliable given name both get **Hi,**. An unsupported assignmen
 at dispatch falls back to that greeting and the sent preview records it.
 
 Saving a template or source draft leaves existing batch copies intact. For an
-existing unsent batch, edit the batch itself. The older **First name** field and
-all previously scheduled batches keep their existing rendering.
+existing unsent batch, choose **Edit batch → Save changes** to refresh the
+greetings while keeping the same audience. Reopen **Preview for** to review the
+updated greeting. Previously scheduled batches keep their existing rendering.
 
 ## 3. Blog → WordPress publishing & SEO
 
