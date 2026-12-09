@@ -121,6 +121,7 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
   const [choosingTime, setChoosingTime] = useState(false)
   const [time, setTime] = useState('')
   const state = batch?.delivery?.state
+  const editable = batch?.status === 'draft' && !batch.archived
   const preview = batch?.recipients.find(row => row.email === recipient) || batch?.recipients[0]
   const greeting = batch?.delivery?.sentSalutations?.[preview?.email] || preview?.salutationOverride ||
     newsletterSalutation(isGenericNewsletterAddress(preview?.email) ? null : preview?.firstName, preview?.assignedName)
@@ -195,12 +196,18 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
           {batch.delivery.nextAt && <p>Next send · {formatOcDateTime(batch.delivery.nextAt)} Hong Kong time</p>}
           {batch.delivery.note && <p>{batch.delivery.note}</p>}
         </div>}
-        {batch.status === 'draft' && <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit batch</button>
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => change('send')}>Send batch now</button>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setChoosingTime(v => !v)}>Schedule batch</button>
+        {(editable || batch.canArchive || batch.archived) && <div className="flex flex-wrap gap-2">
+          {editable && <>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit batch</button>
+            <button type="button" className="btn-primary" disabled={busy} onClick={() => change('send')}>Send batch now</button>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setChoosingTime(v => !v)}>Schedule batch</button>
+          </>}
+          {batch.canArchive && <button type="button" className="btn-secondary" disabled={busy}
+            onClick={() => change('archive')}>Archive batch</button>}
+          {batch.archived && <button type="button" className="btn-secondary" disabled={busy}
+            onClick={() => change('restore')}>Restore batch</button>}
         </div>}
-        {batch.status === 'draft' && choosingTime && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+        {editable && choosingTime && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
           event.preventDefault()
           change('schedule', {sendAt:asOcDate(time).getTime()})
         }}>
@@ -214,37 +221,83 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
   </details>
 }
 
-export default function SavedNewsletterBatches({ contacts, newest, onActivity }) {
+function BatchList({ contacts, newest, onActivity, archived, movedToView, onMove }) {
   const [rows, setRows] = useState([])
   const [next, setNext] = useState(null)
   const [loaded, setLoaded] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const latest = useRef(0)
 
-  function load(after) {
-    newsletterBatchRequest({after}).then(data => {
-      setRows(current => after ? [...current, ...data.rows.filter(row => !current.some(prior => prior.id === row.id))]
-        : [...data.rows, ...current.filter(row => !data.rows.some(loadedRow => loadedRow.id === row.id))])
+  async function load(after) {
+    const request = ++latest.current
+    setLoading(true)
+    setError('')
+    try {
+      const data = await newsletterBatchRequest({after, view:archived ? 'archived' : undefined})
+      if (request !== latest.current) return
+      setRows(current => after ? [...current, ...data.rows.filter(row => !current.some(prior => prior.id === row.id))] : data.rows)
       setNext(data.next)
       setLoaded(true)
-      setError('')
-    }).catch(err => setError(err.message))
+    } catch (err) {
+      if (request === latest.current) setError(err.message)
+    } finally {
+      if (request === latest.current) setLoading(false)
+    }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    return () => { latest.current++ }
+  }, [newest?.id, movedToView])
 
   function update(batch, action) {
+    if (action === 'archive' || action === 'restore') {
+      latest.current++
+      setLoading(false)
+      setRows(current => current.filter(row => row.id !== batch.id))
+      onMove(action === 'archive')
+      return
+    }
     setRows(current => current.map(row => row.id === batch.id ? batch : row))
-    if (action !== 'save') onActivity()
+    if (action === 'send' || action === 'schedule') onActivity()
   }
+
+  return <>
+    {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" className="underline" onClick={() => load()}>Try again</button></p>}
+    {!loaded && loading && <p className="text-sm text-ink-60" role="status">Loading batches…</p>}
+    {loaded && !loading && !rows.length && !next && <p className="text-sm text-ink-60">
+      {archived ? 'No archived batches.' : 'No saved batches yet.'}
+    </p>}
+    {rows.map(row => <BatchCard key={row.id} summary={row} contacts={contacts} onChanged={update} reveal={newest?.id === row.id} />)}
+    {next && <button type="button" className="btn-secondary" disabled={loading}
+      onClick={() => load(next)}>{loading ? 'Loading…' : 'Load more batches'}</button>}
+  </>
+}
+
+export default function SavedNewsletterBatches({ contacts, newest, onActivity }) {
+  const [archived, setArchived] = useState(false)
+  const [move, setMove] = useState(null)
   useEffect(() => {
-    if (newest) setRows(current => current.some(row => row.id === newest.id) ? current : [newest, ...current])
-  }, [newest])
+    if (newest) {
+      setArchived(false)
+      setMove(null)
+    }
+  }, [newest?.id])
 
   return <section className="space-y-3">
     <h2 className="text-lg">Saved newsletter batches</h2>
-    {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" className="underline" onClick={() => load()}>Try again</button></p>}
-    {loaded && !rows.length && <p className="text-sm text-ink-60">No saved batches yet.</p>}
-    {rows.map(row => <BatchCard key={row.id} summary={row} contacts={contacts} onChanged={update} reveal={newest?.id === row.id} />)}
-    {next && <button type="button" className="btn-secondary" onClick={() => load(next)}>Load more batches</button>}
+    <div role="group" aria-label="Saved batch views" className="flex flex-wrap gap-2">
+      <button type="button" className={'btn-secondary' + (!archived ? ' border-brand-600 text-brand-600' : '')}
+        aria-pressed={!archived} onClick={() => setArchived(false)}>Saved</button>
+      <button type="button" className={'btn-secondary' + (archived ? ' border-brand-600 text-brand-600' : '')}
+        aria-pressed={archived} onClick={() => setArchived(true)}>Archived</button>
+    </div>
+    {move && <p className="text-sm text-ink-60" role="status">
+      {move.archived ? 'Batch moved to Archived.' : 'Batch restored.'}
+    </p>}
+    <BatchList key={String(archived)} contacts={contacts} newest={archived ? null : newest}
+      onActivity={onActivity} archived={archived} movedToView={move?.archived === archived ? move : null}
+      onMove={destinationArchived => setMove({archived:destinationArchived})} />
   </section>
 }

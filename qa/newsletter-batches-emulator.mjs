@@ -24,10 +24,13 @@ const selected = local => db.doc('marketing_contacts/' + address(local))
 const saveInput = async (recipients, name = 'Exact batch fixture') =>
   ({action:'save',draftId:source.id,draftVersion:newsletterDraftVersion((await source.get()).data()),name,recipients})
 
-const invoke = (id, data, token = 'admin') => handler(new Request(config.base + '/api/newsletter-batches' + (id ? '?id=' + id : ''), {
-  method:data ? 'POST' : 'GET', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-  ...(data && {body:JSON.stringify(data)}),
-}))
+const invoke = (id, data, token = 'admin', query = {}) => {
+  const params = new URLSearchParams({...query, ...(id && {id})})
+  return handler(new Request(config.base + '/api/newsletter-batches?' + params, {
+    method:data ? 'POST' : 'GET', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    ...(data && {body:JSON.stringify(data)}),
+  }))
+}
 const mockProvider = async (url, init) => {
   assert.equal(url,'https://api.resend.com/emails/batch')
   const key = init.headers['Idempotency-Key'], messages = JSON.parse(init.body)
@@ -89,6 +92,147 @@ test('an administrator can reopen an exact draft batch, while source edits and d
   assert.equal((await invoke(id,edit,'second-admin')).status,200)
   assert.equal((await invoke(id,edit)).status,409)
   assert.equal((await source.get()).get('subject'),'New draft subject')
+})
+
+test('an admin can archive and restore an unsent batch without changing its content or queue', async () => {
+  const person = contact('archive')
+  await selected('archive').set({email:person.email,first_name:'Riley',status:'subscribed'})
+  const id = randomUUID(), input = await saveInput([person])
+  const saved = await (await invoke(id,input)).json()
+  assert.equal(saved.canArchive,true)
+  const ref = db.doc('newsletter_batches/'+id)
+  const original = (await ref.get()).data()
+  const originalTemplate = (await template.get()).data()
+  const originalDraft = (await source.get()).data()
+  assert.equal(Object.hasOwn(original,'archived'),false)
+  const archive = {action:'archive',revision:saved.revision}
+  assert.equal((await invoke(id,archive,'staff')).status,403)
+  await db.doc('users/second-admin').update({role:'staff'})
+  assert.equal((await invoke(id,archive,'second-admin')).status,403)
+  await db.doc('users/second-admin').update({role:'admin'})
+
+  const archived = await (await invoke(id,archive)).json()
+  assert.equal(archived.archived,true)
+  assert.equal(archived.status,'draft')
+  assert.equal(archived.revision,saved.revision+1)
+  assert.equal(archived.canArchive,false)
+  assert.deepEqual(archived.recipients,saved.recipients)
+  assert.equal(archived.bodyHtml,saved.bodyHtml)
+  assert.equal(archived.delivery,undefined)
+  assert.deepEqual((await (await invoke(null)).json()).rows,[])
+  assert.deepEqual((await (await invoke(null,null,'admin',{view:'archived'})).json()).rows,[
+    {id,name:saved.name,recipientCount:1,status:'draft',archived:true},
+  ])
+  assert.equal((await invoke(id,archive)).status,409)
+  assert.equal((await invoke(id,{action:'restore',revision:saved.revision})).status,409)
+  assert.equal((await invoke(id,{action:'save',revision:archived.revision,name:'No edit',subject:saved.subject,
+    bodyHtml:saved.bodyHtml,bodyText:saved.bodyText,recipients:[person]})).status,409)
+  assert.equal((await invoke(id,{action:'schedule',revision:archived.revision,sendAt:now+60000})).status,409)
+  assert.equal((await invoke(id,{action:'send',revision:archived.revision})).status,409)
+  assert.equal((await (await invoke(id,input)).json()).archived,true)
+
+  const restored = await (await invoke(id,{action:'restore',revision:archived.revision},'second-admin')).json()
+  assert.deepEqual(restored,{...saved,revision:saved.revision+2})
+  assert.equal((await invoke(id,{action:'send',revision:saved.revision})).status,409)
+  assert.deepEqual((await (await invoke(null,null,'admin',{view:'archived'})).json()).rows,[])
+  assert.deepEqual((await (await invoke(null)).json()).rows,[{id,name:saved.name,recipientCount:1,status:'draft'}])
+  const {archived:archivedFlag,archivedAt,archivedBy,restoredAt,restoredBy,revision,updatedAt,...unchanged} = (await ref.get()).data()
+  const {revision:originalRevision,updatedAt:originalUpdate,...originalFields} = original
+  assert.deepEqual(unchanged,originalFields)
+  assert.equal(archivedFlag,false)
+  assert.equal(archivedBy,'admin')
+  assert.equal(restoredBy,'second-admin')
+  assert.ok(restoredAt.toMillis() >= archivedAt.toMillis())
+  assert.deepEqual((await template.get()).data(),originalTemplate)
+  assert.deepEqual((await source.get()).data(),originalDraft)
+  assert.ok((await db.collection('newsletter_schedules').get()).empty)
+  assert.ok((await db.collection('newsletter_send_quota').get()).empty)
+  assert.equal(provider.size,0)
+})
+
+test('scheduled, paused and unresolved batches stay visible while completed batches keep their history in Archived', async () => {
+  const person = contact('archive-finished')
+  await selected('archive-finished').set({email:person.email,status:'subscribed'})
+  const id = randomUUID(), saved = await (await invoke(id,await saveInput([person]))).json()
+  const start = now+60000
+  const scheduled = await (await invoke(id,{action:'schedule',revision:saved.revision,sendAt:start})).json()
+  const schedule = db.doc('newsletter_schedules/'+id), campaign = db.doc('marketing_campaigns/'+id)
+  const archive = {action:'archive',revision:scheduled.revision}
+  const checkBlocked = async () => {
+    const original = (await schedule.get()).data()
+    assert.equal((await invoke(id,archive)).status,409)
+    assert.equal((await (await invoke(id)).json()).canArchive,false)
+    assert.deepEqual((await schedule.get()).data(),original)
+    assert.equal((await (await invoke(null)).json()).rows[0].id,id)
+  }
+  await checkBlocked()
+  for (const state of ['paused','attention']) {
+    await schedule.update({state,nextAt:null})
+    await checkBlocked()
+  }
+  await schedule.update({state:'scheduled',nextAt:start})
+  now = start
+  uncertain = true
+  await tick(id)
+  assert.ok((await schedule.get()).get('batch'))
+  await checkBlocked()
+  now = (await schedule.get()).get('nextAt')
+  await tick(id)
+  const finished = await (await invoke(id)).json()
+  assert.equal(finished.delivery.state,'complete')
+  assert.equal(finished.canArchive,true)
+  assert.deepEqual(finished.delivery.sent,[person.email])
+  const previousSchedule = (await schedule.get()).data(), previousCampaign = (await campaign.get()).data()
+  await campaign.update({status:'scheduled'})
+  assert.equal((await invoke(id,archive)).status,409)
+  await campaign.set(previousCampaign)
+  const archived = await (await invoke(id,archive)).json()
+  assert.equal(archived.archived,true)
+  assert.deepEqual(archived.delivery,finished.delivery)
+  assert.deepEqual(archived.recipients,finished.recipients)
+  const restored = await (await invoke(id,{action:'restore',revision:archived.revision})).json()
+  assert.deepEqual(restored,{...finished,revision:finished.revision+2})
+  assert.deepEqual((await campaign.get()).data(),previousCampaign)
+  assert.deepEqual((await schedule.get()).data(),previousSchedule)
+  assert.equal(provider.size,1)
+  assert.equal(traces.length,2)
+})
+
+test('a concurrent archive and schedule can only commit one action', async () => {
+  const person = contact('archive-race')
+  await selected('archive-race').set({email:person.email,status:'subscribed'})
+  const id = randomUUID(), saved = await (await invoke(id,await saveInput([person]))).json()
+  const [archive, schedule] = await Promise.all([
+    invoke(id,{action:'archive',revision:saved.revision}),
+    invoke(id,{action:'schedule',revision:saved.revision,sendAt:now+60000},'second-admin'),
+  ])
+  assert.deepEqual([archive.status,schedule.status].sort(),[200,409])
+  const result = await (await invoke(id)).json()
+  const queued = await db.doc('newsletter_schedules/'+id).get()
+  assert.equal(queued.exists,schedule.ok)
+  assert.equal(Boolean(result.archived),archive.ok)
+  assert.equal((await db.doc('marketing_campaigns/'+id).get()).exists,schedule.ok)
+  assert.equal(provider.size,0)
+})
+
+test('saved and archived lists paginate through legacy rows using the same stable cursor', async () => {
+  const person = contact('archive-cursor')
+  const ids = Array.from({length:102},()=>randomUUID())
+  const seed = db.batch()
+  ids.forEach((id,index) => seed.create(db.doc('newsletter_batches/'+id),{
+    name:'Batch '+index,recipients:[person],status:'draft',revision:1,createdAt:new Date(now-index),
+    ...(index<101 && {archived:true}),
+  }))
+  await seed.commit()
+  const getPage = async (view,after) => (await invoke(null,null,'admin',{view,...(after && {after})})).json()
+  const saved = await getPage('saved')
+  assert.deepEqual(saved,{rows:[],next:ids[99]})
+  assert.deepEqual((await getPage('saved',saved.next)).rows.map(row=>row.id),[ids[101]])
+  const archive = await getPage('archived')
+  assert.deepEqual(archive.rows.map(row=>row.id),ids.slice(0,50))
+  const next = await getPage('archived',archive.next)
+  assert.deepEqual(next.rows.map(row=>row.id),ids.slice(50,100))
+  assert.deepEqual((await getPage('archived',next.next)).rows.map(row=>row.id),[ids[100]])
 })
 
 test('a scheduled batch skips changed and suppressed IDs, never substitutes, and waits for the shared UTC allowance', async () => {

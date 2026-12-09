@@ -173,6 +173,11 @@ newsletter batches** to review or edit it. **Send batch now** or **Schedule
 batch** sends only from that batch. The queue records any ineligible recipients
 as skipped and uses the shared UTC-day limit.
 
+Open a saved batch and choose **Archive batch** when it is unsent or has
+finished. The **Archived** view keeps its preview, recipients and any delivery
+history. Choose **Restore batch** to return it to **Saved**. A batch with mail
+queued, paused or awaiting review stays visible in **Saved**.
+
 In a newsletter text block, replace the opening with **Merge Tags → Salutation**
 and add a comma. In an HTML-only draft or saved batch, use **Insert salutation**.
 The field already includes **Dear** when OC has an explicit personal given name.

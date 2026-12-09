@@ -116,7 +116,7 @@ const scheduleHandler = newsletterHandler({db,
   batchFetch:mockCampaignFetch})
 await db.doc('users/mock-admin').set({role:'admin'})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true,args:['--disable-background-networking']})
-let requests = 0, failNext = false
+let requests = 0, failNext = false, archiveGate
 try {
   const ctx = await browser.newContext()
   await ctx.grantPermissions(['local-network-access'], {origin:oc})
@@ -134,6 +134,8 @@ try {
         requests++
         if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
       }
+      if (archiveGate && u.pathname === '/api/newsletter-batches' && r.method() === 'POST' &&
+          r.postDataJSON()?.action === 'archive') await archiveGate
       const headers = await r.allHeaders()
       const selectedHandler = ['/api/newsletter-schedule','/api/newsletter-batches'].includes(u.pathname) ? scheduleHandler : handler
       const response = await selectedHandler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
@@ -578,6 +580,48 @@ try {
   assert.equal(subscriberMail.length,mailBefore)
   assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
 
+  const batchViews = page.getByRole('group',{name:'Saved batch views'})
+  const archiveButton = batchCard.getByRole('button',{name:'Archive batch',exact:true})
+  const restoreButton = batchCard.getByRole('button',{name:'Restore batch',exact:true})
+  const openEditedBatch = () => batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
+  const beforeArchive = (await batch.ref.get()).data()
+  await page.setViewportSize({width:375,height:812})
+  const archiveBounds = await archiveButton.boundingBox()
+  assert.ok(archiveBounds.x >= 0 && archiveBounds.x + archiveBounds.width <= 375)
+  let releaseArchive
+  archiveGate = new Promise(resolve=>{ releaseArchive = resolve })
+  await archiveButton.click()
+  await batchViews.getByRole('button',{name:'Archived',exact:true}).click()
+  try {
+    await page.getByText('No archived batches.',{exact:true}).waitFor()
+  } finally {
+    archiveGate = null
+    releaseArchive()
+  }
+  await page.getByText('Batch moved to Archived.',{exact:true}).waitFor()
+  await batchCard.waitFor()
+  await page.reload()
+  await page.getByText('No saved batches yet.',{exact:true}).waitFor()
+  await batchViews.getByRole('button',{name:'Archived',exact:true}).click()
+  await openEditedBatch()
+  await restoreButton.waitFor()
+  assert.equal(await batchCard.getByRole('button',{name:/Edit batch|Send batch now|Schedule batch/}).count(),0)
+  await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
+  await preview.getByText('Dear Mr. Shi, from the edited batch.',{exact:true}).waitFor()
+  await restoreButton.click()
+  await page.getByText('Batch restored.',{exact:true}).waitFor()
+  await batchCard.waitFor({state:'detached'})
+  await page.setViewportSize(batchViewport)
+  await batchViews.getByRole('button',{name:'Saved',exact:true}).click()
+  await openEditedBatch()
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).waitFor()
+  const afterRestore = (await batch.ref.get()).data()
+  assert.equal(afterRestore.archived,false)
+  assert.deepEqual(afterRestore.recipients,beforeArchive.recipients)
+  assert.equal(afterRestore.bodyHtml,beforeArchive.bodyHtml)
+  assert.equal(subscriberMail.length,mailBefore)
+  assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
+
   await db.doc('marketing_contacts/soon-bounced@example.invalid').update({status:'bounced'})
   await db.doc('website_newsletter/soon-bounced@example.invalid').set({email:'soon-bounced@example.invalid',status:'subscribed'})
   await batchCard.getByRole('button',{name:'Schedule batch',exact:true}).click()
@@ -585,6 +629,7 @@ try {
   await batchCard.getByLabel('Send date and time (Hong Kong)').fill(localTime)
   await batchCard.getByRole('button',{name:'Confirm scheduled send',exact:true}).click()
   await batchCard.getByRole('status').filter({hasText:'Scheduled · 0 sent · 6 pending'}).waitFor()
+  assert.equal(await archiveButton.count(),0)
   assert.equal(subscriberMail.length,mailBefore)
   const schedule = await db.doc('newsletter_schedules/' + batch.id).get()
   assert.deepEqual(schedule.get('pending'),savedSelection.map(row=>row.email))
@@ -604,6 +649,16 @@ try {
   assert.match(personalized[0].text,/^Dear Mr\. Shi, from the edited batch\./)
   await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
   await preview.getByText('Dear Mr. Shi, from the edited batch.',{exact:true}).waitFor()
+  const completed = (await schedule.ref.get()).data()
+  await archiveButton.click()
+  await page.getByText('Batch moved to Archived.',{exact:true}).waitFor()
+  await batchViews.getByRole('button',{name:'Archived',exact:true}).click()
+  await openEditedBatch()
+  await batchCard.getByRole('status').filter({hasText:'Completed · 5 sent · 0 pending · 1 skipped'}).waitFor()
+  await batchCard.getByRole('list',{name:'Saved batch audience'}).getByText('Sent',{exact:true}).first().waitFor()
+  assert.deepEqual((await schedule.ref.get()).data(),completed)
+  assert.equal(subscriberMail.length,mailBefore+5)
+  console.log('PASS mobile archive and restore, active schedule visibility, and archived preview and delivery history; no mail from archive actions')
   console.log('PASS saved audience and shared greeting survive refresh and custom greeting edits; mobile edit, preview, mock receipt and bounce skip verified')
   assert.deepEqual(errors,[])
   console.log('PASS editor template save and reload, unsent draft, the Subscribers button and mock delivery; no Daily Drafts writes')

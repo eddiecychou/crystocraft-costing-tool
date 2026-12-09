@@ -1,9 +1,10 @@
 import { authHeader } from './firebase'
 
-export async function newsletterBatchRequest({id, after, ...batch} = {}) {
+export async function newsletterBatchRequest({id, after, view, ...batch} = {}) {
   const query = new URLSearchParams()
   if (id) query.set('id', id)
   if (after) query.set('after', after)
+  if (view) query.set('view', view)
   const action = batch.action
   const response = await fetch('/api/newsletter-batches' + (query.size ? '?' + query : ''), {
     method: action ? 'POST' : 'GET',

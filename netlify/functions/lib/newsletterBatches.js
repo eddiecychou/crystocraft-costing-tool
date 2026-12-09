@@ -109,14 +109,23 @@ async function salutationOptions(db, recipients) {
   return recipients.map(row => options.get(row.email) ? {...row, salutationOption:options.get(row.email)} : row)
 }
 
-const summary = (id, row) => ({ id, name: row.name, recipientCount: row.recipients.length, status: row.status })
+const scheduleRef = (db, id) => db.doc('newsletter_schedules/' + id)
+const summary = (id, row) => ({ id, name: row.name, recipientCount: row.recipients.length, status: row.status,
+  ...(row.archived && {archived:true}) })
+
+function mayArchive(row, schedule) {
+  if (row.status === 'draft') return !schedule
+  return row.status === 'launched' && schedule?.state === 'complete' &&
+    schedule.pending?.length === 0 && !schedule.batch && schedule.nextAt == null
+}
 
 async function detail(db, ref) {
   const row = (await ref.get()).data()
   if (!row) throw fail(404, 'Saved batch not found.')
-  const schedule = row.status === 'launched' ? (await db.doc('newsletter_schedules/' + ref.id).get()).data() : null
-  return { ...summary(ref.id, row), ...content(row), revision: row.revision,
-    recipients: row.status === 'draft' ? await salutationOptions(db, row.recipients) : row.recipients, ...(schedule && { delivery: {
+  const schedule = (await scheduleRef(db, ref.id).get()).data()
+  return { ...summary(ref.id, row), ...content(row), revision: row.revision, canArchive:!row.archived && mayArchive(row, schedule),
+    recipients: row.status === 'draft' && !row.archived ? await salutationOptions(db, row.recipients) : row.recipients,
+    ...(row.status === 'launched' && schedule && { delivery: {
       state: schedule.state, nextAt: schedule.nextAt, remaining: schedule.pending.length, note: schedule.note || '',
       salutations: schedule.salutations === true, sentSalutations: schedule.sentSalutations || {},
       sent: Object.keys(schedule.accepted), skipped: schedule.skippedEmails || [],
@@ -132,7 +141,7 @@ async function save(db, ref, data, actor, config) {
     const existing = (await tx.get(ref)).data()
     if (fromDraft && existing?.createRequest === requestHash && existing.createdBy === actor) return
     if (fromDraft && existing) throw fail(409, 'This batch was already saved. Reopen it before changing its selection.')
-    if (!fromDraft && (!existing || existing.status !== 'draft' || existing.revision !== data.revision)) {
+    if (!fromDraft && (!existing || existing.archived || existing.status !== 'draft' || existing.revision !== data.revision)) {
       throw fail(409, 'This batch changed since you opened it. Reopen the saved batch and try again.')
     }
 
@@ -159,6 +168,29 @@ async function save(db, ref, data, actor, config) {
   return detail(db, ref)
 }
 
+async function changeArchive(db, ref, data, actor) {
+  const archive = data.action === 'archive'
+  await db.runTransaction(async tx => {
+    const [saved, schedule, reviewer] = await tx.getAll(ref, scheduleRef(db, ref.id), db.doc('users/' + actor))
+    if (reviewer.get('role') !== 'admin') throw fail(403, 'Administrator access required.')
+    const row = saved.data()
+    if (!row) throw fail(404, 'Saved batch not found.')
+    if (row.revision !== data.revision || Boolean(row.archived) === archive) {
+      throw fail(409, 'This batch changed since you opened it. Reopen it and try again.')
+    }
+    if (archive) {
+      const campaign = await tx.get(db.doc('marketing_campaigns/' + ref.id))
+      const campaignAllowsArchive = row.status === 'draft' ? !campaign.exists : campaign.get('status') === 'completed'
+      if (!mayArchive(row, schedule.data()) || !campaignAllowsArchive) {
+        throw fail(409, 'Wait for this batch to finish sending before archiving it.')
+      }
+    }
+    const audit = archive ? {archivedAt:stamp(), archivedBy:actor} : {restoredAt:stamp(), restoredBy:actor}
+    tx.update(ref, {archived:archive, ...audit, revision:row.revision + 1, updatedAt:stamp()})
+  })
+  return detail(db, ref)
+}
+
 async function launch({db, ref, data, actor, config, now, apiFetch}) {
   if (!config.schedulingEnabled || config.base !== 'https://portal.crystocraft.com' || !config.secret || !config.apiKey) {
     throw fail(503, 'Newsletter scheduling is unavailable here.')
@@ -168,6 +200,7 @@ async function launch({db, ref, data, actor, config, now, apiFetch}) {
   const started = await db.runTransaction(async tx => {
     const row = (await tx.get(ref)).data()
     if (!row) throw fail(404, 'Saved batch not found.')
+    if (row.archived) throw fail(409, 'Restore this batch before sending it.')
     if (row.status === 'launched') return false
     if (row.status !== 'draft' || row.revision !== data.revision) throw fail(409, 'Reopen the latest batch and review it before sending.')
     if (!Number.isSafeInteger(nextAt) || (data.action === 'schedule' && nextAt <= now())) {
@@ -175,7 +208,7 @@ async function launch({db, ref, data, actor, config, now, apiFetch}) {
     }
     const message = preview(row)
     const messageHash = hash(JSON.stringify(message))
-    const campaign = db.doc('marketing_campaigns/' + ref.id), schedule = db.doc('newsletter_schedules/' + ref.id)
+    const campaign = db.doc('marketing_campaigns/' + ref.id), schedule = scheduleRef(db, ref.id)
     tx.create(campaign, { ...content(row), name: row.name, status: 'scheduled', segment: { source: 'newsletter' },
       sent: {}, failed: {}, created_at: stamp(), updated_at: stamp() })
     tx.create(schedule, { state: 'scheduled', source: 'all', pending: row.recipients.map(person => person.email),
@@ -198,7 +231,10 @@ export function newsletterBatches({db, config, reviewerFor, now, apiFetch}) {
     const batches = db.collection('newsletter_batches')
     const id = url.searchParams.get('id')
     if (req.method === 'GET' && !id) {
-      let page = batches.orderBy('createdAt', 'desc').limit(51)
+      const view = url.searchParams.get('view') || 'saved'
+      if (!['saved', 'archived'].includes(view)) throw fail(400, 'Choose a saved batch view.')
+      const pageSize = 50, scanLimit = 2 * pageSize
+      let page = batches.orderBy('createdAt', 'desc').select('name', 'recipients', 'status', 'archived', 'createdAt').limit(scanLimit + 1)
       const after = url.searchParams.get('after')
       if (after) {
         if (!validBatchId(after)) throw fail(400, 'Invalid saved batch cursor.')
@@ -207,14 +243,18 @@ export function newsletterBatches({db, config, reviewerFor, now, apiFetch}) {
         page = page.startAfter(cursor)
       }
       const { docs } = await page.get()
-      return { rows: docs.slice(0, 50).map(snapshot => summary(snapshot.id, snapshot.data())),
-        next: docs.length === 51 ? docs[49].id : null }
+      // Older batches have no archive flag. Scan a bounded page in creation order.
+      const matches = docs.slice(0, scanLimit).filter(row => Boolean(row.get('archived')) === (view === 'archived')).slice(0, pageSize)
+      const last = matches.length === pageSize ? matches.at(-1) : docs[scanLimit - 1]
+      return { rows: matches.map(row => summary(row.id, row.data())),
+        next: last && last.id !== docs.at(-1).id ? last.id : null }
     }
     if (!validBatchId(id)) throw fail(400, 'Invalid saved batch ID.')
     const ref = batches.doc(id)
     if (req.method === 'GET') return detail(db, ref)
     const data = await req.json().catch(() => null)
     if (data?.action === 'save') return save(db, ref, data, actor, config)
+    if (['archive', 'restore'].includes(data?.action)) return changeArchive(db, ref, data, actor)
     if (['send', 'schedule'].includes(data?.action)) return launch({db, ref, data, actor, config, now, apiFetch})
     throw fail(400, 'Choose a batch action.')
   }
