@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+import { build } from 'esbuild'
+import { JSDOM } from 'jsdom'
+import React, { act } from 'react'
+
+test('the buyer homepage opens featured tiles and only refreshes on a stale return', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'oc-featured-home-'))
+  const dom = new JSDOM('<div id="root"></div>', {url:'https://fictional.invalid/shop',pretendToBeVisual:true})
+  const require = createRequire(import.meta.url)
+  let root
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(async () => {
+    if (root) await act(async () => root.unmount())
+    dom.window.close()
+    delete globalThis.window
+    delete globalThis.document
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    await rm(scratch, {recursive:true,force:true})
+  })
+  const entry = join(scratch, 'homepage.mjs')
+  await build({
+    stdin:{contents:`import HomePage from './src/customer/HomePage.jsx'
+      export { MemoryRouter } from 'react-router-dom'
+      export default HomePage`,resolveDir:resolve('.'),loader:'jsx'},
+    bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:entry,
+    loader:{'.jpg':'dataurl'},
+    plugins:[{name:'fictional-buyer',setup(b) {
+      const stubs = {
+        firebase: 'export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
+        customerProposal:'export const loadProposal=async()=>null',
+        store:'export const useCart=()=>({count:0}); export const useFavourites=()=>({count:0});',
+      }
+      b.onResolve({filter:/^(react(?:\/.*)?|react-router-dom|lucide-react)$/}, a=>({path:require.resolve(a.path),external:true}))
+      b.onResolve({filter:/^\.\.?\/(?:firebase|customerProposal|store)$/}, a=>({path:a.path.split('/').at(-1),namespace:'fixture'}))
+      b.onLoad({filter:/.*/,namespace:'fixture'}, a=>({contents:stubs[a.path],loader:'js'}))
+    }}],
+  })
+  const calls = []
+  let now = Date.now(), hidden = false
+  t.mock.method(Date, 'now', () => now)
+  Object.defineProperty(document, 'hidden', {get:()=>hidden})
+  t.mock.method(globalThis, 'setInterval', () => assert.fail('The homepage must not start a polling timer'))
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url)
+    assert.equal(options.headers.Authorization,'Bearer demo-token')
+    assert.equal(options.cache,'no-store')
+    if (url.endsWith('view=brand-summary')) return {ok:true,json:async()=>({hasBrandedImages:true})}
+    assert.equal(url,'/api/customer-catalogue?view=featured')
+    return {ok:true,json:async()=>({featured:{items:[
+      {id:'g',product_id:'gift',product_type:'corp_gift',image_url:'gift.jpg',name:'Fictional Gift',is_new:true},
+      {id:'r',product_id:'range',product_type:'range',image_url:'range.jpg',name:'Fictional Range'},
+    ]}})}
+  })
+  const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
+  const {createRoot} = await import('react-dom/client')
+  root = createRoot(document.getElementById('root'))
+  await act(async()=>root.render(React.createElement(MemoryRouter,{initialEntries:['/shop'],
+    future:{v7_relativeSplatPath:true,v7_startTransition:true}},
+  React.createElement(HomePage,{profile:{id:'demo-buyer',customer_id:'demo-company'}}))))
+  assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/Fictional Gift/)
+  assert.match(document.querySelector('a[href="/shop/figurine/range"]').textContent,/Fictional Range/)
+  assert.ok(document.querySelector('a[href="/shop/brand-portal"]'))
+  assert.equal(calls.length,2)
+  await act(async()=>window.dispatchEvent(new window.Event('focus')))
+  assert.equal(calls.length,2)
+  now += 300_000
+  hidden = true
+  await act(async()=>document.dispatchEvent(new window.Event('visibilitychange')))
+  assert.equal(calls.length,2)
+  hidden = false
+  await act(async()=>{
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    window.dispatchEvent(new window.Event('focus'))
+  })
+  assert.deepEqual(calls,[
+    '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
+  ])
+})

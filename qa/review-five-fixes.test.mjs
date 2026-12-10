@@ -33,6 +33,30 @@ test('API verifies identity/status, derives sensitivity from company, serves onl
  assert.equal((await createCustomerCatalogueHandler(deps)(req('POST'))).status,405)
  assert.equal((await createCustomerCatalogueHandler({...deps,load:async()=>{throw Error('SECRET')}})(req())).status,503)
 })
+test('featured view only loads configured products and photos and keeps the saved card order', async () => {
+ const calls = []
+ const picks = [
+  {id:'r',product_id:'range',product_type:'range',image_url:'range.jpg'},
+  ...images.map(im=>({id:im.id,product_id:'p',product_type:'corp_gift',image_url:im.file_url})),
+ ]
+ const handler = createCustomerCatalogueHandler({
+  ...context,
+  load: () => assert.fail('Featured cards triggered a full catalogue or price lookup'),
+  loadFeatured: async () => ({items:picks}),
+  loadCorporateFeatured: async (id, urls) => { calls.push([id,urls]); return {...product,images,is_new:true} },
+  loadRange: async id => [{id,design_name:'Featured Range design',gallery:[{url:'range.jpg'}],variants:[]}],
+ })
+ const response = await handler(new Request('https://fictional.test/api/customer-catalogue?view=featured', {headers:{Authorization:'Bearer fictional'}}))
+ const body = await response.json()
+ assert.deepEqual(calls,[['p',images.map(im=>im.file_url)]])
+ assert.deepEqual(Object.keys(body),['featured'])
+ assert.deepEqual(body.featured.items.map(x=>x.id),['r','ours','generic'])
+ assert.deepEqual(body.featured.items.at(-1),{
+  id:'generic',product_type:'corp_gift',product_id:'p',image_url:images[3].file_url,name:product.name,is_new:true,
+ })
+ assert.doesNotMatch(JSON.stringify(body),/SECRET|markup|tiers|price_hkd/)
+ assert.match(response.headers.get('cache-control'),/private, no-store/)
+})
 test('ERP history never trusts mirrored profile code and blocks arbitrary invoice ownership',async()=>{
  const urls=[];const deps={...context,SUPABASE_URL:'https://erp.test',SERVICE_KEY:'fictional',fetcher:async url=>{urls.push(url);return Response.json(url.includes('code=eq.')&&!url.includes('customer_code')?[{customer_code:'OTHER'}]:[])}}
  const history=await createCustomerOrderHistoryHandler(deps)(req('POST'));assert.equal(history.status,200);assert.match(urls[0],/customer_code=eq.OUR_CODE/);assert.doesNotMatch(urls[0],/ATTACK/)

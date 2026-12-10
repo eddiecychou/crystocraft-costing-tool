@@ -5,10 +5,13 @@ import { rangeFeaturedItem } from './customerRange.js'
 // Explicit projection, including nested objects. Never spread a Firestore record.
 const str = v => typeof v === 'string' ? v : ''
 const numeric = v => v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null
+const visibleCorporate = p => !!p && p.active !== false && !['retired', 'discontinued'].includes(p.status)
+const visibleCorporateImage = (im, viewer) => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility))
+  && (!viewer.sensitive || !im.branded_for_customer_id || im.branded_for_customer_id === viewer.customerId)
+
 export function projectCorporateProduct(p, images, price, viewer) {
-  if (!p || p.active === false || ['retired', 'discontinued'].includes(p.status)) return null
-  const gallery = images.filter(im => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility))
-    && (!viewer.sensitive || !im.branded_for_customer_id || im.branded_for_customer_id === viewer.customerId))
+  if (!visibleCorporate(p)) return null
+  const gallery = images.filter(im => visibleCorporateImage(im, viewer))
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || str(a.id).localeCompare(str(b.id)))
     .map(im => ({ id: str(im.id), file_url: str(im.file_url), caption: str(im.caption),
       visibility: im.visibility === 'public' ? 'public' : 'private', is_hero: im.is_hero === true,
@@ -27,6 +30,39 @@ export function projectCorporateProduct(p, images, price, viewer) {
       .sort((a, b) => a.quantity - b.quantity),
   }
 }
+
+async function featuredItems(deps, ctx, viewer, products) {
+  const featured = await deps.loadFeatured()
+  const picks = (Array.isArray(featured?.items) ? featured.items : []).filter(it =>
+    it && validId(it.product_id) && typeof it.image_url === 'string' && it.image_url)
+  const corporate = new Map()
+  const rangeIds = new Set()
+  for (const item of picks) {
+    if (item.product_type === 'range') rangeIds.add(item.product_id)
+    if (item.product_type === 'corp_gift') {
+      if (!corporate.has(item.product_id)) corporate.set(item.product_id, new Set())
+      corporate.get(item.product_id).add(item.image_url)
+    }
+  }
+  const [corporateProducts, rangeProducts] = await Promise.all([
+    products ?? Promise.all([...corporate].map(async ([id, urls]) => {
+      const product = await deps.loadCorporateFeatured(id, [...urls])
+      if (!product) return null
+      return { ...product, images: product.images.filter(im => visibleCorporateImage(im, viewer)) }
+    })),
+    Promise.all([...rangeIds].map(async key => [key, (await deps.loadRange(key, ctx.profile))[0]])),
+  ])
+  const byId = new Map(corporateProducts.filter(Boolean).map(p => [p.id, p]))
+  const range = new Map(rangeProducts)
+  return picks.flatMap(it => {
+    if (it.product_type === 'range') return rangeFeaturedItem(it, range.get(it.product_id)) || []
+    const p = byId.get(it.product_id)
+    if (it.product_type !== 'corp_gift' || !p?.images.some(im => im.file_url === it.image_url)) return []
+    const item = { id: str(it.id), product_type: 'corp_gift', product_id: p.id, image_url: it.image_url }
+    return [products ? item : { ...item, name: str(p.name), is_new: p.is_new === true }]
+  })
+}
+
 export function createCustomerCatalogueHandler(deps) {
   return async req => {
     if (req.method !== 'GET') return privateJson({ error: 'Method not allowed.' }, 405)
@@ -34,24 +70,18 @@ export function createCustomerCatalogueHandler(deps) {
       const ctx = await customerContext(req, deps)
       const url = new URL(req.url), id = url.searchParams.get('id')
       if (id !== null && !validId(id)) return privateJson({ error: 'Invalid product.' }, 400)
+      const view = url.searchParams.get('view')
+      const viewer = { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }
+      if (view === 'featured') return privateJson({ featured: { items: await featuredItems(deps, ctx, viewer) } })
+      if (view === 'brand-summary') return privateJson({
+        hasBrandedImages: !!ctx.customerId && await deps.hasBrandedImages(ctx.customerId),
+      })
       if (url.searchParams.get('range') === '1')
         return privateJson({ products: await deps.loadRange(id, ctx.profile) })
       const records = await deps.load(id, ctx.uid)
-      const products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price,
-        { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }))
+      const products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
         .filter(Boolean)
-      // Featured corporate image URLs must pass the same live visibility check.
-      const featured = await deps.loadFeatured()
-      const byId = new Map(products.map(p => [p.id, p]))
-      const picks = featured?.items || []
-      const rangeIds = [...new Set(picks.filter(it => it.product_type === 'range' && validId(it.product_id)).map(it => it.product_id))]
-      const range = new Map(await Promise.all(rangeIds.map(async key => [key, (await deps.loadRange(key, ctx.profile))[0]])))
-      const items = picks.flatMap(it => {
-        if (it.product_type !== 'corp_gift') return rangeFeaturedItem(it, range.get(it.product_id)) || []
-        const p = byId.get(it.product_id), im = p?.images.find(im => im.file_url === it.image_url)
-        return im ? [{ id: str(it.id), product_type: 'corp_gift', product_id: p.id, image_url: im.file_url }] : []
-      })
-      return privateJson({ products, featured: { items } })
+      return privateJson({ products, featured: { items: await featuredItems(deps, ctx, viewer, products) } })
     } catch (e) { return privateJson({ error: e.status ? e.message : 'Catalogue could not load. Please try again.' }, e.status || 503) }
   }
 }
@@ -62,10 +92,43 @@ export async function loadCorporateCatalogue(db, id, uid) {
   for (let i = 0; i < docs.length; i += 20) {
     results.push(...await Promise.all(docs.slice(i, i + 20).filter(d => d.exists).map(async d => {
       const product = { ...d.data(), id: d.id }
-      if (product.active === false || ['retired', 'discontinued'].includes(product.status)) return { product, images: [] }
+      if (!visibleCorporate(product)) return { product, images: [] }
       const [images, price] = await Promise.all([d.ref.collection('images').get(), d.ref.collection('customer_prices').doc(uid).get()])
       return { product, images: images.docs.map(im => ({ ...im.data(), id: im.id })), price: price.data() }
     })))
   }
   return results
+}
+
+export async function loadCorporateFeatured(db, id, urls) {
+  const ref = db.doc('products/' + id)
+  const product = (await ref.get()).data()
+  if (!visibleCorporate(product)) return null
+  const gallery = ref.collection('images').select('file_url', 'visibility', 'branded_for_customer_id')
+  // Firestore truncates index values above 1,500 bytes. For a long saved URL,
+  // compare the selected product's gallery exactly as the priced view does.
+  if (urls.some(url => Buffer.byteLength(url) > 1500)) {
+    return { id, name: product.name, is_new: product.is_new, images: (await gallery.get()).docs.map(d => d.data()) }
+  }
+  const images = []
+  // Firestore permits at most 30 values in an `in` query.
+  for (let start = 0; start < urls.length; start += 30) {
+    const snapshot = await gallery.where('file_url', 'in', urls.slice(start, start + 30)).get()
+    images.push(...snapshot.docs.map(d => d.data()))
+  }
+  return { id, name: product.name, is_new: product.is_new, images }
+}
+
+export async function hasCorporateBrandedImages(db, customerId) {
+  const snapshot = await db.collectionGroup('images').where('branded_for_customer_id', '==', customerId)
+    .select('file_url', 'visibility').get()
+  const refs = new Map()
+  for (const image of snapshot.docs) {
+    const ref = image.ref.parent.parent
+    if (ref?.parent.path === 'products' && visibleCorporateImage(image.data(), { sensitive: false })) refs.set(ref.id, ref)
+  }
+  for (const ref of refs.values()) {
+    if (visibleCorporate((await ref.get()).data())) return true
+  }
+  return false
 }

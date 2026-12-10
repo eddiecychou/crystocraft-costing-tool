@@ -1,4 +1,4 @@
-import { loadCustomerCatalogue, loadCustomerProduct, loadCustomerBrandedImages } from './customerCatalogueApi'
+import { hasCustomerBrandedImages, loadCustomerCatalogue, loadCustomerProduct } from './customerCatalogueApi'
 import {
   doc, getDoc, setDoc, serverTimestamp, collection, query, orderBy, getDocs,
 } from 'firebase/firestore'
@@ -87,19 +87,8 @@ export async function loadProposal(customerId) {
   return snap.exists() ? norm(snap.data()) : null
 }
 
-// Existence check for the portal nav — does this customer have anything
-// the Brand Portal tab would actually show? Checks all three sources
-// BrandPortalPage.jsx's own `total` count leads with: published proposal,
-// own uploaded assets, and branded product photos (loadBrandedProductImages,
-// customerAssets.js). That last one iterates every product's images
-// subcollection (N+1 queries) — real cost, but CustomerLayout mounts once
-// per portal session (React Router keeps a parent layout mounted across
-// nested route changes), not once per page view, so this pays the same
-// one-time cost BrandPortalPage.jsx itself already pays on every visit.
-// Previously skipped for being "too expensive" — found live (2026-08-20):
-// a customer with ONLY branded product photos (no proposal, no manually
-// uploaded asset) never saw the tab at all, which is a real bug, not an
-// acceptable edge case.
+// Branded photos alone are enough to show the Brand Portal tab. The
+// authenticated summary checks their existence without loading the catalogue.
 export async function hasBrandPortalContent(customerId) {
   if (!customerId) return false
   // loadProposal's bare getDoc() THROWS for a customer with no proposal doc
@@ -112,12 +101,12 @@ export async function hasBrandPortalContent(customerId) {
   // either, the whole Promise.all silently rejected and the tab never
   // showed at all for a customer with real brand content but no proposal —
   // found live, 2026-08-20.
-  const [proposal, assets, brandedImages] = await Promise.all([
+  const [proposal, assets, hasBrandedImages] = await Promise.all([
     loadProposal(customerId).catch(() => null),
     loadCustomerVisibleAssets(customerId),
-    loadCustomerBrandedImages(customerId).then(imgs => imgs.filter(isStorefrontVisible)),
+    hasCustomerBrandedImages().catch(() => false),
   ])
-  return proposal?.status === 'published' || assets.length > 0 || brandedImages.length > 0
+  return proposal?.status === 'published' || assets.length > 0 || hasBrandedImages
 }
 
 // Merge-write. Never touches status — publishProposal/unpublishProposal own

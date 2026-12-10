@@ -1,13 +1,12 @@
-import { loadCustomerBrandedImages } from '../customerCatalogueApi'
+import { hasCustomerBrandedImages } from '../customerCatalogueApi'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ClipboardList, Receipt, Images, ArrowRight } from 'lucide-react'
-import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
+import { useCustomerFeatured } from '../hooks/useCustomerCatalogue'
 import { isNew } from '../newArrivals'
 import { useCart, useFavourites } from './store'
 
 import { loadProposal } from '../customerProposal'
-import { isStorefrontVisible } from '../constants'
 import ProposalInviteCard from './ProposalInviteCard'
 import heroImage from '../assets/customer/hero-corporate.jpg'
 import pillarFigurine from '../assets/customer/pillar-figurine.jpg'
@@ -35,8 +34,7 @@ function useProposalInviteStatus(customerId) {
       } catch { /* draft/missing — not an error, just nothing to show */ }
       if (!next) {
         try {
-          const imgs = await loadCustomerBrandedImages(customerId)
-          if (imgs.filter(isStorefrontVisible).length > 0) next = 'collection_ready'
+          if (await hasCustomerBrandedImages()) next = 'collection_ready'
         } catch { /* ignore — invite just won't show */ }
       }
       if (alive) setStatus(next)
@@ -47,17 +45,6 @@ function useProposalInviteStatus(customerId) {
 }
 
 const PILLAR_IMAGE = { figurine: pillarFigurine, corporate: pillarCorporate, crystal: pillarCrystal }
-
-function featuredProductsMeta(items, corporateProducts) {
-  const meta = {}
-  for (const it of items || []) {
-    const corporate = it.product_type === 'corp_gift'
-    const p = corporate ? corporateProducts.find(p => p.id === it.product_id) : it
-    if (p) meta[it.id] = { name: p.name || it.product_id, isNew: isNew(p),
-      to: `/shop/${corporate ? 'corporate' : 'figurine'}/${it.product_id}` }
-  }
-  return meta
-}
 
 // A "New" pill for the featured tiles — square, Work Sans caps, same family as
 // the storefront .badge (index.css), tinted to read on a photo.
@@ -74,19 +61,20 @@ function NewPill({ className = '' }) {
 // square source in a wide `object-cover` frame crops ~25% off the top and
 // bottom (owner, 2026-09-01). A square image cell fits a square photo with
 // zero crop, needs no landscape re-shoot, and still reads as a showcase.
-function FeaturedProductCard({ item, meta, lead = false }) {
-  if (!meta) return null // product deleted/renamed away since being featured — skip rather than show a broken link
+function FeaturedProductCard({ item, lead = false }) {
+  const name = item.name || item.product_id
+  const to = `/shop/${item.product_type === 'corp_gift' ? 'corporate' : 'figurine'}/${item.product_id}`
   if (lead) {
     return (
-      <Link to={meta.to}
+      <Link to={to}
         className="mosaic-tile group grid sm:grid-cols-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
         <div className="relative aspect-square bg-ivory-dark overflow-hidden">
           <img src={item.image_url} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
-          {meta.isNew && <NewPill className="absolute top-3 left-3" />}
+          {isNew(item) && <NewPill className="absolute top-3 left-3" />}
         </div>
         <div className="flex flex-col justify-center gap-2 p-6 md:p-8">
           <p className="eyebrow text-bronze">Featured</p>
-          <p className="text-xl md:text-3xl text-ink leading-tight line-clamp-3">{meta.name}</p>
+          <p className="text-xl md:text-3xl text-ink leading-tight line-clamp-3">{name}</p>
           <span className="mt-1 inline-flex items-center gap-1.5 text-sm text-brand-600 font-medium group-hover:gap-2.5 transition-all">
             View product <ArrowRight size={15} />
           </span>
@@ -95,14 +83,14 @@ function FeaturedProductCard({ item, meta, lead = false }) {
     )
   }
   return (
-    <Link to={meta.to}
+    <Link to={to}
       className="mosaic-tile relative flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
       <div className="aspect-square bg-ivory-dark overflow-hidden">
         <img src={item.image_url} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" />
       </div>
-      {meta.isNew && <NewPill className="absolute top-2 left-2" />}
+      {isNew(item) && <NewPill className="absolute top-2 left-2" />}
       <div className="p-3">
-        <p className="text-sm text-ink line-clamp-2 leading-snug">{meta.name}</p>
+        <p className="text-sm text-ink line-clamp-2 leading-snug">{name}</p>
       </div>
     </Link>
   )
@@ -161,9 +149,8 @@ export default function HomePage({ profile }) {
   const fav = useFavourites()
   const cart = useCart()
   const quickCount = { favourites: fav?.count || 0, enquiry: cart?.count || 0 }
-  const { data: catalogue } = useCustomerCatalogue(profile)
-  const featured = catalogue?.featured
-  const featuredMeta = featuredProductsMeta(featured?.items, catalogue?.products)
+  const { data } = useCustomerFeatured(profile)
+  const featured = data?.featured
   const inviteStatus = useProposalInviteStatus(profile?.customer_id)
 
   // The hero CTA is the customer's most relevant first move, not a generic
@@ -222,10 +209,10 @@ export default function HomePage({ profile }) {
           <p className="eyebrow tracking-[0.08em] text-bronze mb-2">Featured</p>
           <h2 className="text-xl md:text-2xl text-ink mb-1.5">This season's selection</h2>
           <p className="text-sm text-ink-60 mb-6 max-w-2xl">A closer look at new arrivals and pieces we're showing this quarter.</p>
-          <FeaturedProductCard lead item={featured.items[0]} meta={featuredMeta[featured.items[0].id]} />
+          <FeaturedProductCard lead item={featured.items[0]} />
           {featured.items.length > 1 && (
             <div className="mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 mt-px">
-              {featured.items.slice(1).map(it => <FeaturedProductCard key={it.id} item={it} meta={featuredMeta[it.id]} />)}
+              {featured.items.slice(1).map(it => <FeaturedProductCard key={it.id} item={it} />)}
             </div>
           )}
         </section>
