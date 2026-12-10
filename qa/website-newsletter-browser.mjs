@@ -129,7 +129,7 @@ try {
     if (u.origin === oc && (u.pathname.startsWith('/google.firestore.v1.Firestore/') ||
       u.pathname.startsWith('/v1/projects/' + projectId + '/databases/(default)/documents:'))) return route.continue()
     if (u.origin === wp && r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:await website(u.pathname)})
-    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-schedule','/api/newsletter-batches'].includes(u.pathname)) {
+    if (u.href === endpoint || ['/api/newsletter-review','/api/newsletter-confirm','/api/newsletter-unsubscribe','/api/newsletter-schedule','/api/newsletter-batches','/api/campaign-tracking'].includes(u.pathname)) {
       if (u.href === endpoint && r.method()==='POST') {
         requests++
         if (failNext) { failNext=false; return route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':wp},body:'{"ok":true}'}) }
@@ -137,7 +137,7 @@ try {
       if (archiveGate && u.pathname === '/api/newsletter-batches' && r.method() === 'POST' &&
           r.postDataJSON()?.action === 'archive') await archiveGate
       const headers = await r.allHeaders()
-      const selectedHandler = ['/api/newsletter-schedule','/api/newsletter-batches'].includes(u.pathname) ? scheduleHandler : handler
+      const selectedHandler = ['/api/newsletter-schedule','/api/newsletter-batches','/api/campaign-tracking'].includes(u.pathname) ? scheduleHandler : handler
       const response = await selectedHandler(new Request(u.href,{method:r.method(),headers,body:r.postData() ?? undefined}))
       return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()})
     }
@@ -250,6 +250,7 @@ try {
     company_name:'No-consent customer', contacts:[{email:'unconsented@example.invalid'}],
   })
   await page.getByRole('button',{name:'Campaigns',exact:true}).click()
+  await page.getByRole('button',{name:'New newsletter',exact:true}).click()
   await page.getByText('Other campaign tools',{exact:true}).click()
   await page.getByText('Find a tag',{exact:true}).click()
   assert.equal(await page.getByRole('button',{name:'winter-preview-tag',exact:true}).count(),0)
@@ -259,6 +260,7 @@ try {
   assert.equal(await page.getByRole('button',{name:'trade-catalogue',exact:true}).count(),0)
   await page.getByText('Other campaign tools',{exact:true}).click()
   const beforePreview = mail.length
+  await page.getByRole('button',{name:'Automatic welcomes',exact:true}).click()
   const automatic = page.locator('section').filter({has:page.getByRole('heading',{name:'Automatic signup email',exact:true})})
   assert.equal(await automatic.getByRole('button').count(),1)
   await automatic.getByRole('button',{name:'Preview welcome email',exact:true}).click()
@@ -276,6 +278,7 @@ try {
   assert.equal(mail.length,beforePreview)
   await automatic.getByRole('button',{name:'Preview welcome email',exact:true}).click()
 
+  await page.getByRole('button',{name:'New newsletter',exact:true}).click()
   const editorPanel = page.locator('section').filter({has:page.getByRole('heading',{name:'Newsletter editor',exact:true})})
   await editorPanel.getByLabel('Draft name').fill('Introduction fixture')
   await editorPanel.getByLabel('Subject',{exact:true}).fill('Introduction fixture')
@@ -407,8 +410,8 @@ try {
   await editedCard.getByRole('button',{name:'No subscribed recipients',exact:true}).waitFor()
   await editedCard.getByLabel('Audience',{exact:true}).selectOption('marketing')
   await editedCard.getByRole('button',{name:'Send to 3 selected subscribers',exact:true}).click()
-  const sentCard = page.locator('.card').filter({has:page.getByText('Revised introduction',{exact:true})})
-  await sentCard.getByText('Completed',{exact:true}).waitFor()
+  const sentCard = page.getByRole('listitem').filter({has:page.getByText('Revised introduction',{exact:true})})
+  await sentCard.getByText('3 sent',{exact:true}).waitFor()
   assert.deepEqual(subscriberMail.map(mail=>mail.to[0]).sort(),testPeople.map(row=>row[0]).sort())
   for (const captured of subscriberMail) {
     assert.match(captured.text,/Updated newsletter body/)
@@ -430,15 +433,15 @@ try {
   const automaticHistory = page.locator('section').filter({has:page.getByRole('heading',{name:'Automatic welcomes',exact:true})})
   await automaticHistory.getByRole('listitem').filter({hasText:inbox}).getByText(/^Sent · /).waitFor()
   assert.equal(await page.getByText('Older newsletter history',{exact:true}).count(),0)
-  await page.getByRole('button',{name:'Manual campaigns',exact:true}).click()
+  await page.getByRole('button',{name:'Send tracker',exact:true}).click()
   assert.equal(await automaticHistory.count(),0)
-  const earlier = page.locator('.card').filter({has:page.getByText('Older newsletter history',{exact:true})})
-  await earlier.getByText('Recipient history',{exact:true}).click()
-  await earlier.getByRole('listitem').filter({hasText:legacy}).getByText(/^Sent · /).waitFor()
-  await earlier.getByRole('listitem').filter({hasText:'other-mail@example.invalid'}).getByText('Failed',{exact:true}).waitFor()
-  assert.deepEqual(await earlier.getByRole('listitem').locator('span:first-child').allTextContents(), [
-    'evening@example.invalid', legacy, 'daytime@example.invalid', 'undated@example.invalid', 'other-mail@example.invalid',
-  ])
+  const earlier = page.getByRole('listitem').filter({has:page.getByText('Older newsletter history',{exact:true})})
+  await earlier.getByRole('button',{name:/Older newsletter history/}).click()
+  await earlier.getByRole('row').filter({hasText:legacy}).getByRole('cell',{name:'Sent',exact:true}).waitFor()
+  await earlier.getByRole('row').filter({hasText:'other-mail@example.invalid'}).getByText('Failed',{exact:true}).waitFor()
+  const earlierEmails = await earlier.getByRole('table',{name:'Recipient history'}).locator('tbody tr td:nth-child(3)').allTextContents()
+  assert.deepEqual(earlierEmails.slice(0,3),['evening@example.invalid',legacy,'daytime@example.invalid'])
+  assert.deepEqual(new Set(earlierEmails.slice(3)),new Set(['undated@example.invalid','other-mail@example.invalid']))
   const dotted = 'test.duplicate@example.invalid'
   await page.evaluate(address => globalThis.qaRecordCampaignResults('older-results',[{id:address,ok:true}]),dotted)
   const recorded = (await db.doc('marketing_campaigns/older-results').get()).get('sent')
@@ -462,7 +465,9 @@ try {
   })
   await db.doc('website_newsletter/blank-name@example.invalid').set({email:'blank-name@example.invalid',status:'subscribed'})
 
+  await page.setViewportSize({width:1280,height:850})
   await page.goto(oc + '/marketing?tab=campaigns')
+  await page.getByRole('button',{name:'New newsletter',exact:true}).click()
   const compose = page.locator('section').filter({has:page.getByRole('heading',{name:'Newsletter editor',exact:true})})
   await compose.getByLabel('Draft name').fill('Batch source fixture')
   await compose.getByLabel('Subject',{exact:true}).fill('Snapshot subject')
@@ -507,6 +512,7 @@ try {
   await page.reload()
   await batchCard.locator('summary').getByText('Reviewed prospects fixture',{exact:true}).click()
   await batchCard.getByText('Subject · Snapshot subject',{exact:true}).waitFor()
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).evaluate(button=>button.scrollIntoView({block:'center'}))
   await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
   await batchEdit.getByLabel('Batch name').fill('Edited prospects fixture')
   await batchEdit.getByLabel('Subject',{exact:true}).fill('Edited batch subject')
@@ -537,6 +543,7 @@ try {
   await batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
   await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
   await preview.getByText('Hi, from the edited batch.',{exact:true}).waitFor()
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).evaluate(button=>button.scrollIntoView({block:'center'}))
   await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
   assert.equal(await assigned.isChecked(),true)
   await batchEdit.getByRole('button',{name:'Save changes',exact:true}).click()
@@ -558,9 +565,12 @@ try {
   const originalContact = (await compoundContact.get()).data()
   const batchViewport = page.viewportSize()
   await page.setViewportSize({width:375,height:812})
+  await batchCard.getByRole('button',{name:'Edit batch',exact:true}).evaluate(button=>button.scrollIntoView({block:'center'}))
   await batchCard.getByRole('button',{name:'Edit batch',exact:true}).click()
-  await batchEdit.getByRole('listitem').filter({hasText:'compound@example.invalid'})
-    .getByText('Custom greeting',{exact:true}).click()
+  const openCustomGreeting = batchEdit.getByRole('listitem').filter({hasText:'compound@example.invalid'})
+    .getByText('Custom greeting',{exact:true})
+  await openCustomGreeting.evaluate(button=>button.scrollIntoView({block:'center'}))
+  await openCustomGreeting.click()
   const customField = batchEdit.getByRole('textbox',{name:'Custom greeting for compound@example.invalid'})
   await customField.fill('Dear Mr. Shi,')
   const fieldBounds = await customField.boundingBox()
@@ -581,6 +591,10 @@ try {
   assert.equal((await db.collection('newsletter_schedules').get()).size,schedulesBefore)
 
   const batchViews = page.getByRole('group',{name:'Saved batch views'})
+  const clickInView = async locator => {
+    await locator.evaluate(element=>element.scrollIntoView({block:'center'}))
+    await locator.click()
+  }
   const archiveButton = batchCard.getByRole('button',{name:'Archive batch',exact:true})
   const restoreButton = batchCard.getByRole('button',{name:'Restore batch',exact:true})
   const openEditedBatch = () => batchCard.locator('summary').getByText('Edited prospects fixture',{exact:true}).click()
@@ -590,7 +604,7 @@ try {
   assert.ok(archiveBounds.x >= 0 && archiveBounds.x + archiveBounds.width <= 375)
   let releaseArchive
   archiveGate = new Promise(resolve=>{ releaseArchive = resolve })
-  await archiveButton.click()
+  await clickInView(archiveButton)
   await batchViews.getByRole('button',{name:'Archived',exact:true}).click()
   try {
     await page.getByText('No archived batches.',{exact:true}).waitFor()
@@ -608,7 +622,7 @@ try {
   assert.equal(await batchCard.getByRole('button',{name:/Edit batch|Send batch now|Schedule batch/}).count(),0)
   await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
   await preview.getByText('Dear Mr. Shi, from the edited batch.',{exact:true}).waitFor()
-  await restoreButton.click()
+  await clickInView(restoreButton)
   await page.getByText('Batch restored.',{exact:true}).waitFor()
   await batchCard.waitFor({state:'detached'})
   await page.setViewportSize(batchViewport)
@@ -650,7 +664,7 @@ try {
   await batchCard.getByLabel('Preview for').selectOption('compound@example.invalid')
   await preview.getByText('Dear Mr. Shi, from the edited batch.',{exact:true}).waitFor()
   const completed = (await schedule.ref.get()).data()
-  await archiveButton.click()
+  await clickInView(archiveButton)
   await page.getByText('Batch moved to Archived.',{exact:true}).waitFor()
   await batchViews.getByRole('button',{name:'Archived',exact:true}).click()
   await openEditedBatch()
@@ -660,6 +674,62 @@ try {
   assert.equal(subscriberMail.length,mailBefore+5)
   console.log('PASS mobile archive and restore, active schedule visibility, and archived preview and delivery history; no mail from archive actions')
   console.log('PASS saved audience and shared greeting survive refresh and custom greeting edits; mobile edit, preview, mock receipt and bounce skip verified')
+  await page.getByRole('button',{name:'Saved batches',exact:true}).click()
+  if (await sourceCard.getAttribute('open') === null) await clickInView(sourceCard.locator('summary'))
+  await clickInView(sourceCard.getByRole('button',{name:'Choose people',exact:true}))
+  for (const [query, label] of [['shop@example.invalid','Christa Sommer'],['compound@example.invalid','Shao Chu Shi'],
+      ['soon-bounced@example.invalid','Brian'],['Reggie','Reggie'],['Sophie','Sophie Store']]) {
+    await sourceCard.getByLabel('Find people by name or email').fill(query)
+    await sourceCard.getByRole('button',{name:label,exact:true}).click()
+  }
+  await sourceCard.getByRole('button',{name:'Save batch',exact:true}).click()
+  await sourceCard.getByLabel('Batch name').fill('Partial send tracker fixture')
+  await sourceCard.getByRole('button',{name:'Save batch',exact:true}).click()
+  const partial = page.locator('details.card').filter({has:page.getByText('Partial send tracker fixture',{exact:true})})
+  await partial.getByRole('button',{name:'Schedule batch',exact:true}).click()
+  const partialTime = new Date(scheduleNow + 32*3600000).toISOString().slice(0,16)
+  await partial.getByLabel('Send date and time (Hong Kong)').fill(partialTime)
+  await partial.getByRole('button',{name:'Confirm scheduled send',exact:true}).click()
+  await partial.getByRole('status').filter({hasText:'Scheduled · 0 sent · 5 pending'}).waitFor()
+  const partialId = (await db.collection('newsletter_batches').where('name','==','Partial send tracker fixture').get()).docs[0].id
+  const partialJob = db.doc('newsletter_schedules/'+partialId)
+  const partialTick = (await partialJob.get()).get('nextAt')
+  const quota = instant=>db.doc('newsletter_send_quota/'+new Date(instant).toISOString().slice(0,10))
+  await quota(partialTick).set({reserved:49,includesManualHistory:true})
+  await runNewsletterSchedule({db,id:partialId,config:scheduleConfig,now:()=>partialTick,apiFetch:mockCampaignFetch})
+  await page.goto(oc+'/marketing?tab=campaigns')
+  const tracker = page.getByRole('listitem').filter({has:page.getByText('Partial send tracker fixture',{exact:true})})
+  await tracker.getByText('1 sent · 3 scheduled · 1 skipped',{exact:true}).waitFor()
+  const failureTick = (await partialJob.get()).get('nextAt')
+  await quota(failureTick).set({reserved:49,includesManualHistory:true})
+  let rejected = 0
+  await runNewsletterSchedule({db,id:partialId,config:scheduleConfig,now:()=>failureTick,apiFetch:async(url,init)=>{
+    assert.equal(url,'https://api.resend.com/emails/batch')
+    assert.deepEqual(JSON.parse(init.body).map(row=>row.to[0]),['compound@example.invalid'])
+    rejected++
+    return Response.json({message:'Fixture rejected'},{status:422})
+  }})
+  assert.equal(rejected,1)
+  for (let check=0;check<2;check++) {
+    await page.reload()
+    await page.getByRole('button',{name:'Needs attention',exact:true}).click()
+    await tracker.getByText('1 sent · 2 scheduled · 1 skipped · 1 failed',{exact:true}).waitFor()
+    await tracker.getByRole('button',{name:/Partial send tracker fixture/}).click()
+    const history = tracker.getByRole('table',{name:'Recipient history'})
+    const find = tracker.getByRole('searchbox',{name:'Search recipients by name, company or email'})
+    await history.getByRole('cell',{name:'The mail provider rejected the batch.',exact:true}).waitFor()
+    for (const [query,status] of [['Fictional Music Shop','Sent'],['Shao Chu','Failed'],['soon-bounced@example.invalid','Skipped'],['Reggie','Scheduled']]) {
+      await find.fill(query)
+      const row = history.locator('tbody tr')
+      await row.getByRole('cell',{name:status,exact:true}).waitFor()
+      assert.equal(await row.count(),1)
+      if (status !== 'Scheduled') assert.notEqual(await row.getByRole('cell').nth(4).innerText(),'—')
+    }
+    await find.fill('')
+    assert.equal(await history.locator('tbody tr').count(),5)
+    await history.getByRole('cell',{name:'The address was suppressed by an opt-out, bounce or complaint.'}).waitFor()
+  }
+  console.log('PASS real Campaigns tracker with partial mock acceptance, queued recipients, suppression, rejection, recipient search and reload')
   assert.deepEqual(errors,[])
   console.log('PASS editor template save and reload, unsent draft, the Subscribers button and mock delivery; no Daily Drafts writes')
   console.log('PASS localized welcome preview and automatic/manual activity filtering; transaction pages remain isolated')

@@ -91,7 +91,8 @@ async function readRecipients(db, tx, refs, previous = []) {
       throw fail(409, 'A custom greeting needs a named contact for this address.')
     }
     const automaticName = sameAddress ? newsletterFirstName(contact) : 'Hi'
-    return {...row, name:saved?.name ?? contactName(contact, row.email),
+    const company = saved?.company || (sameAddress && clean(contact.company, 200))
+    return {...row, name:saved?.name ?? contactName(contact, row.email), ...(company && {company}),
       firstName:editingGreeting ? saved?.firstName ?? automaticName : automaticName}
   })
 }
@@ -129,6 +130,7 @@ async function detail(db, ref) {
       state: schedule.state, nextAt: schedule.nextAt, remaining: schedule.pending.length, note: schedule.note || '',
       salutations: schedule.salutations === true, sentSalutations: schedule.sentSalutations || {},
       sent: Object.keys(schedule.accepted), skipped: schedule.skippedEmails || [],
+      failed:Object.keys(schedule.rejectedRecipients || {}), skippedCount:schedule.skipped || 0,
     } }) }
 }
 
@@ -246,8 +248,17 @@ export function newsletterBatches({db, config, reviewerFor, now, apiFetch}) {
       // Older batches have no archive flag. Scan a bounded page in creation order.
       const matches = docs.slice(0, scanLimit).filter(row => Boolean(row.get('archived')) === (view === 'archived')).slice(0, pageSize)
       const last = matches.length === pageSize ? matches.at(-1) : docs[scanLimit - 1]
-      return { rows: matches.map(row => summary(row.id, row.data())),
-        next: last && last.id !== docs.at(-1).id ? last.id : null }
+      const launched = matches.filter(row=>row.get('status') === 'launched')
+      const progress = launched.length ? await db.getAll(...launched.map(row=>scheduleRef(db,row.id)), {
+        fieldMask:['state','accepted'],
+      }) : []
+      const progressById = new Map(progress.map(row=>[row.id,row.data()]))
+      return { rows: matches.map(row => {
+        const item = summary(row.id,row.data()), schedule = progressById.get(row.id)
+        return schedule ? {...item,delivery:{
+          state:schedule.state, sentCount:Object.keys(schedule.accepted).length,
+        }} : item
+      }), next: last && last.id !== docs.at(-1).id ? last.id : null }
     }
     if (!validBatchId(id)) throw fail(400, 'Invalid saved batch ID.')
     const ref = batches.doc(id)

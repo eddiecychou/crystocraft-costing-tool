@@ -162,13 +162,17 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
     } finally { setBusy(false) }
   }
 
+  const progress = batch?.delivery || summary.delivery
   const sent = new Set(batch?.delivery?.sent)
   const skipped = new Set(batch?.delivery?.skipped)
+  const failed = new Set(batch?.delivery?.failed)
+  const status = summary.status === 'draft' ? 'Unsent' : progress ?
+    states[progress.state] + ' · ' + (progress.sentCount ?? progress.sent.length) + ' sent' : 'Needs attention'
   return <details ref={details} id={'batch-' + summary.id} className="card p-4" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer">
       <span className="font-medium">{summary.name}</span>
       <span className="ml-2 text-sm text-ink-60">{summary.recipientCount} recipient{summary.recipientCount === 1 ? '' : 's'} ·
-        {' '}{states[state] || (summary.status === 'draft' ? 'Unsent' : 'Send started')}</span>
+        {' '}{status}</span>
     </summary>
     {open && <div className="mt-3 space-y-3 text-sm">
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -188,11 +192,13 @@ function BatchCard({ summary, contacts, onChanged, reveal }) {
           {batch.recipients.map(row => <li key={row.email} className="flex flex-wrap justify-between gap-2 py-1">
             <span className="break-all">{row.name === row.email ? row.email : row.name + ' · ' + row.email} · {sources[row.source]}</span>
             <span className="text-ink-60">{sent.has(row.email) ? 'Sent' :
-              skipped.has(row.email) ? 'Skipped · subscription or address no longer eligible' : batch.delivery ? 'Pending' : ''}</span>
+              skipped.has(row.email) ? 'Skipped · subscription or address no longer eligible' :
+                failed.has(row.email) ? 'Failed' : batch.delivery ? 'Scheduled' : ''}</span>
           </li>)}
         </ul>
         {batch.delivery && <div role="status">
-          {states[state]} · {sent.size} sent · {batch.delivery.remaining} pending · {skipped.size} skipped
+          {states[state]} · {sent.size} sent · {batch.delivery.remaining - failed.size} pending · {skipped.size} skipped
+          {failed.size > 0 && ' · ' + failed.size + ' failed'}
           {batch.delivery.nextAt && <p>Next send · {formatOcDateTime(batch.delivery.nextAt)} Hong Kong time</p>}
           {batch.delivery.note && <p>{batch.delivery.note}</p>}
         </div>}

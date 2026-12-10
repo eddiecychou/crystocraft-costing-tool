@@ -167,6 +167,17 @@ admission threshold of 30 shared reservations. The optional Netlify
 Functions. Website signup, email preferences and link clicks confer no permission
 for personal outreach.
 
+Campaigns opens on **Send tracker**. Filter by **Scheduled**, **Sent**, or
+**Needs attention**, and open a batch to search its recipients by name, company
+or email. **Sent** records provider acceptance. The tracker reads saved send
+records and keeps pending recipients separate from confirmed skips or
+rejections. Older histories may lack a recipient, timestamp or specific reason.
+An uncertain provider reply stays under **Needs attention**.
+
+Use **New newsletter** for composition and reusable templates. **Automatic
+welcomes** has its own view. **Saved batches** contains saved previews, exact
+audience review and Archive/Restore.
+
 Open a newsletter draft, choose people, then use **Save batch**. The saved batch
 holds the exact contacts and a copy of the message. Reopen it under **Saved
 newsletter batches** to review or edit it. **Send batch now** or **Schedule

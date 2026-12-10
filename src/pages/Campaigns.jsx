@@ -4,19 +4,19 @@ import { newsletterAssignedName } from '../../newsletter/greeting.js'
 import { legacyCampaignEligible } from '../../newsletter/eligibility.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRole } from '../access'
-import { asOcDate, formatOcDateTime } from '../ocTime'
 import ConfirmDialog from '../components/ConfirmDialog'
 import NewsletterSchedule from '../components/NewsletterSchedule'
+import CampaignSendTracker from '../components/CampaignSendTracker'
 import SavedNewsletterBatches from '../components/SavedNewsletterBatches'
 import NewsletterHtmlField, { newsletterBody, newsletterEditorOptions } from '../components/NewsletterHtmlField'
 import { continuationIssueId } from '../../newsletter/schedule.js'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import EmailEditor from 'react-email-editor'
-import { Send, Loader2, CheckCircle2 } from 'lucide-react'
+import { Send, Loader2 } from 'lucide-react'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { storage } from '../firebase'
 import { contactName, useMarketingContacts, MC_AUDIENCES } from '../domain/marketingContact'
-import { customerName, loadCustomers } from '../domain/customer'
+import { loadCustomers } from '../domain/customer'
 import {
   listCampaigns, createCampaign, isEditableNewsletterDraft, updateNewsletterDraft, removeNewsletterDraft,
   recordBatchResults, setCampaignStatus, eligibleContacts,
@@ -71,30 +71,7 @@ function segmentLabel(segment) {
   return '—'
 }
 
-function CampaignRecipientHistory({ campaign, contacts, customers, sent, failed }) {
-  const isCustomerCampaign = campaign.segment?.source === 'customers'
-  const people = new Map((isCustomerCampaign ? customers : contacts).map(person => [person.id, person]))
-  const sentNewestFirst = [...sent].map(([id, date]) => {
-    const time = asOcDate(date).getTime()
-    return { id, time: Number.isNaN(time) ? -Infinity : time }
-  }).sort((a, b) => b.time - a.time)
-  const records = [...sentNewestFirst.map(({ id }) => id), ...[...failed.keys()].filter(id => !sent.has(id))]
-  return <details className="w-full text-sm">
-    <summary className="cursor-pointer">Recipient history</summary>
-    <ul className="mt-2 divide-y divide-warm-grey">
-      {records.map(id => {
-        const person = people.get(id)
-        const name = person ? (isCustomerCampaign ? customerName(person) : contactName(person)) : id
-        return <li key={id} className="flex flex-wrap justify-between gap-2 py-1">
-          <span className="break-all">{name}{!isCustomerCampaign && name !== id ? ' · ' + id : ''}</span>
-          <span className="text-ink-60">
-            {sent.has(id) ? 'Sent · ' + formatOcDateTime(sent.get(id)) : 'Failed'}
-          </span>
-        </li>
-      })}
-    </ul>
-  </details>
-}
+const campaignViews = [['tracker','Send tracker'],['saved','Saved batches'],['new','New newsletter'],['welcomes','Automatic welcomes']]
 
 // Templates used to be a hardcoded JS object here — "I can't even edit and
 // save the existing template 'Portal Invite'" (owner, 2026-08-07), because
@@ -268,10 +245,22 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
   const [creating, setCreating] = useState(false)
   const [savedDraft, setSavedDraft] = useState('')
   const [savedBatch, setSavedBatch] = useState(null)
-  const [historyFilter, setHistoryFilter] = useState('all')
   const editorRef = useRef(null)
 
-  const { hash, key: navigationKey } = useLocation()
+  const { hash, key: navigationKey, search } = useLocation()
+  const navigate = useNavigate()
+  const requestedView = new URLSearchParams(search).get('campaignView')
+  const view = campaignViews.some(([id])=>id === requestedView) ? requestedView :
+    hash.startsWith('#draft-') || hash.startsWith('#batch-') ? 'saved' : 'tracker'
+  const [editorVisited,setEditorVisited] = useState(view === 'new')
+  useEffect(()=>{ if (view === 'new') setEditorVisited(true) },[view])
+
+  function selectView(next) {
+    const params = new URLSearchParams(search)
+    params.set('campaignView',next)
+    navigate({search:params.toString(),hash:''})
+  }
+
   useEffect(() => {
     if (!hash.startsWith('#draft-')) return
     const detail = document.getElementById(hash.slice(1))
@@ -305,6 +294,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     if (presetContactIds && presetContactIds.length) {
       setLocalPresetIds(presetContactIds)
       setSegValue('selected')
+      selectView('saved')
       onConsumedPreset()
     }
   }, [presetContactIds])
@@ -450,16 +440,41 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
     }
   }
 
+  function trackerActions(id) {
+    const campaign = campaigns.find(item=>item.id === id)
+    if (!campaign) return null
+    if (campaign.segment?.source === 'newsletter') {
+      return canPreviewRecipients && (id === continuationIssueId || campaign.status === 'scheduled') &&
+        <NewsletterSchedule id={id} onChange={reload} />
+    }
+    if (campaign.status === 'completed' || campaign.status === 'draft') return null
+    const { remaining } = campaign.segment?.source === 'customers'
+      ? eligibleRetailCustomers(campaign,allCustomers,BATCH_SIZE) : eligibleContacts(campaign,contacts,BATCH_SIZE)
+    const isSending = sendingId === id
+    return <button type="button" onClick={()=>handleSendBatch(campaign)} disabled={isSending || remaining === 0}
+      className="btn-secondary inline-flex items-center gap-1.5">
+      {isSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+      {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining,BATCH_SIZE)})`}
+    </button>
+  }
+
   if (loading || contactsLoading || customersLoading) return <div className="p-6 text-sm text-ink-60">Loading…</div>
 
   return (
-    <div className="p-4 md:p-6 max-w-5xl space-y-8">
-      <AutomaticSignupEmail />
-      {localPresetIds?.length > 0 && <p className="text-sm" role="status">
+    <div className="p-4 md:p-6 max-w-5xl space-y-5">
+      <nav aria-label="Campaigns views" className="flex flex-wrap gap-2">
+        {campaignViews.map(([id,label])=><button key={id} type="button" onClick={()=>selectView(id)}
+          className={'btn-secondary' + (view===id ? ' ring-1 ring-brand-600' : '')}
+          aria-pressed={view===id}>{label}</button>)}
+      </nav>
+      {view === 'welcomes' && <div className="space-y-4"><AutomaticSignupEmail /><AutomaticWelcomeHistory /></div>}
+      {view === 'tracker' && <CampaignSendTracker contacts={contacts} customers={allCustomers} reloadKey={campaigns}
+        renderActions={trackerActions} />}
+      {view === 'saved' && localPresetIds?.length > 0 && <p className="text-sm" role="status">
         {presetEmails.length} {presetEmails.length === 1 ? 'contact' : 'contacts'} selected from Contacts. Open a newsletter draft to send to the subscribers in this selection.
       </p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <section className="card p-5 space-y-4">
+      {(editorVisited || view === 'new') && <section className="card p-5 space-y-4" hidden={view !== 'new'}>
         <h2 className="text-lg">Newsletter editor</h2>
 
         <div className="grid md:grid-cols-2 gap-4">
@@ -509,7 +524,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
           <button onClick={() => handleCreate(true)} disabled={creating || !name.trim() || !subject.trim()} className="btn-primary">
             {creating ? 'Saving…' : 'Save newsletter draft'}
           </button>
-          {savedDraft && <Link className="underline text-sm" to={'?tab=campaigns#draft-' + savedDraft}>Open saved newsletter draft</Link>}
+          {savedDraft && <Link className="underline text-sm" to={'?tab=campaigns&campaignView=saved#draft-' + savedDraft}>Open saved newsletter draft</Link>}
         </div>
 
         <details className="space-y-3">
@@ -570,8 +585,9 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
 
           <button onClick={() => handleCreate(false)} disabled={creating} className="btn-secondary">Create contact campaign</button>
         </details>
-      </section>
+      </section>}
 
+      {view === 'saved' && <>
       <section className="space-y-3">
         <h2 className="text-lg">Newsletter drafts</h2>
         {campaigns.filter(c => c.segment?.source === 'newsletter' && c.status === 'draft').map(c => (
@@ -583,7 +599,10 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
             }}>
             {canPreviewRecipients && <NewsletterSchedule key={localPresetIds?.join(',') || c.id} id={c.id}
               contacts={subscriberContacts} recipients={localPresetIds?.length ? presetEmails : undefined}
-              presetContacts={presetContacts} draft={c} onBatchSaved={setSavedBatch} onChange={reload} />}
+              presetContacts={presetContacts} draft={c} onBatchSaved={setSavedBatch} onChange={async ()=>{
+                await reload()
+                selectView('tracker')
+              }} />}
           </NewsletterDraftCard>
         ))}
         {!campaigns.some(c => c.segment?.source === 'newsletter' && c.status === 'draft') &&
@@ -592,51 +611,7 @@ export default function Campaigns({ presetContactIds, onConsumedPreset }) {
 
       {canPreviewRecipients && <SavedNewsletterBatches contacts={subscriberContacts} newest={savedBatch} onActivity={reload} />}
 
-      <section className="space-y-3">
-        <h2 className="text-lg">Email activity</h2>
-        <div className="flex flex-wrap gap-2" aria-label="Email activity filter">
-          {[['all','All emails'],['automatic','Automatic welcomes'],['manual','Manual campaigns']].map(([id,label]) => (
-            <button key={id} type="button" className={`btn-secondary text-sm ${historyFilter === id ? 'ring-1 ring-brand-600' : ''}`}
-              aria-pressed={historyFilter === id} onClick={() => setHistoryFilter(id)}>{label}</button>
-          ))}
-        </div>
-        {historyFilter !== 'manual' && <AutomaticWelcomeHistory />}
-        {historyFilter !== 'automatic' && <div className="space-y-3">
-          <h3 className="font-medium">Manual campaigns</h3>
-          {!campaigns.some(c => c.status !== 'draft') && <p className="text-sm text-ink-60">No manual campaigns yet.</p>}
-          {campaigns.filter(c => c.status !== 'draft').map(c => {
-          const { remaining } = c.segment?.source === 'customers'
-            ? eligibleRetailCustomers(c, allCustomers, BATCH_SIZE)
-            : eligibleContacts(c, contacts, BATCH_SIZE)
-          const sent = campaignOutcomes(c.sent)
-          const failed = campaignOutcomes(c.failed)
-          const sentCount = sent.size
-          const scheduledCount = campaignOutcomes(c.queued).size
-          const failedCount = [...failed.keys()].filter(id => !sent.has(id)).length
-          const isSending = sendingId === c.id
-          return (
-            <div key={c.id} className="card p-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="font-medium text-ink truncate">{c.name}</div>
-                <div className="text-xs text-ink-60 mt-0.5">
-                  {c.segment?.source === 'newsletter' && c.status === 'draft' && 'Draft · '}{segmentLabel(c.segment)} · {sentCount} sent{scheduledCount ? ', ' + scheduledCount + ' scheduled' : ''}{failedCount ? `, ${failedCount} failed` : ''}
-                  {c.status === 'completed' && <span className="ml-2 inline-flex items-center gap-1 text-green-700"><CheckCircle2 size={12} /> Completed</span>}
-                </div>
-              </div>
-              {c.status !== 'completed' && c.status !== 'draft' && c.segment?.source !== 'newsletter' && (
-                <button onClick={() => handleSendBatch(c)} disabled={isSending || remaining === 0} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
-                  {isSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  {isSending ? 'Sending…' : remaining === 0 ? 'Nothing left to send' : `Send next batch (${Math.min(remaining, BATCH_SIZE)})`}
-                </button>
-              )}
-              {canPreviewRecipients && c.segment?.source === 'newsletter' && (c.id === continuationIssueId || c.status === 'scheduled') &&
-                <NewsletterSchedule id={c.id} onChange={reload} />}
-              {(sentCount > 0 || failedCount > 0) && <CampaignRecipientHistory campaign={c} contacts={contacts} customers={allCustomers} sent={sent} failed={failed} />}
-            </div>
-          )
-          })}
-        </div>}
-      </section>
+      </>}
     </div>
   )
 }

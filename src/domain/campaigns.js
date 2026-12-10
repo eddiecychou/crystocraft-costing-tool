@@ -73,6 +73,7 @@ export async function recordBatchResults(campaignId, results) {
   for (const result of results) {
     fields.push(new FieldPath(result.ok ? 'sent' : 'failed', result.id),
       result.ok ? nowIso : String(result.error || 'failed').slice(0, 300))
+    if (!result.ok) fields.push(new FieldPath('failedAt', result.id), nowIso)
   }
   await updateDoc(doc(db, 'marketing_campaigns', campaignId), ...fields)
 }

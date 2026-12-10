@@ -60,6 +60,35 @@ beforeEach(async () => {
 })
 after(() => deleteApp(app))
 
+test('tracking preserves legacy queue outcomes and keeps sending payloads private', async () => {
+  const history = db.doc('marketing_campaigns/tracker-history')
+  await history.set({name:'Tracked fixture',created_at:new Date(now),status:'active',segment:{all:true},
+    sent:{older:{'mail@example':{invalid:new Date(now-60000).toISOString()}}},
+    failed:{contact:'Recipient is ineligible or requires consent review'},
+    failedAt:{contact:new Date(now-30000).toISOString()},queued:{pending:new Date(now+60000).toISOString()}})
+  const jobs = db.collection('oc_mail_queue')
+  await Promise.all([
+    jobs.doc('legacy-rejected').set({kind:'campaign',referenceId:history.id,recipientId:'rejected',email:address('rejected'),
+      state:'attention',note:'The mail provider rejected the queued email.',updatedAt:new Date(now),payload:'private fixture'}),
+    jobs.doc('legacy-skipped').set({kind:'campaign',referenceId:history.id,recipientId:'skipped',email:address('skipped'),
+      state:'skipped',updatedAt:new Date(now),note:'The approved send is no longer eligible.'}),
+    jobs.doc('ignored-daily-draft').set({kind:'daily-draft',referenceId:history.id,recipientId:'ignored'}),
+  ])
+  const read = (token,id='')=>handler(new Request(config.base+'/api/campaign-tracking'+id,{headers:{Authorization:'Bearer '+token}}))
+  assert.equal((await read('staff','?id='+history.id)).status,403)
+  assert.equal((await read('admin','?id='+source.id)).status,404)
+  const overview = await (await read('admin')).json()
+  assert.equal(overview.rows.length,1)
+  assert.equal(overview.rows[0].recipients,undefined)
+  const detail = await (await read('admin','?id='+history.id)).json()
+  assert.deepEqual(detail.counts,{sent:1,scheduled:1,skipped:2,failed:1})
+  assert.deepEqual(detail.counts,overview.rows[0].counts)
+  assert.ok(detail.recipients.some(row=>row.email==='older.mail@example.invalid' && row.status==='sent'))
+  assert.ok(detail.recipients.some(row=>row.email===address('rejected') && row.status==='failed' && row.time===now))
+  assert.equal(JSON.stringify(detail).includes('private fixture'),false)
+  assert.equal(provider.size,0)
+})
+
 test('an administrator can reopen an exact draft batch, while source edits and duplicate saves leave its snapshot intact', async () => {
   const exact = contact('viviana','mat-001')
   await Promise.all([

@@ -58,7 +58,7 @@ export async function subscriberAudience(db, config, source, selected) {
   return candidates.filter((email, index) => !isSuppressed(history[index].data()) && !customerBlocks.has(email))
 }
 
-export async function currentSubscribers(db, tx, emails, source = 'all', {exact, personalize, salutations, compoundGivenNames = false} = {}) {
+export async function currentSubscribers(db, tx, emails, source = 'all', {exact, personalize, salutations, compoundGivenNames = false, onSkip} = {}) {
   if (!emails.length) return []
   const collections = ['marketing_contacts','website_newsletter','contacts']
   const exactPairs = exact ? emails.filter(email => Object.hasOwn(exact, email)).map(email => [email, exact[email]]) : []
@@ -72,13 +72,23 @@ export async function currentSubscribers(db, tx, emails, source = 'all', {exact,
       db.doc(newsletterContactCollections[row.source] + '/' + row.id)), {fieldMask: fields}) : [],
   ])
   const selected = new Map(exactPairs.map(([email, { source }], index) => [email, {source, row: selectedDocs[index].data()}]))
+  function skip(email, reason) {
+    onSkip?.(email, reason)
+    return []
+  }
   return emails.flatMap((email,index) => {
     const rows = docs.slice(index * collections.length, (index + 1) * collections.length).map(doc => doc.data())
     const [contact, signup] = rows
     if (exact) {
       const match = selected.get(email)
-      const subscribed = match && (match.source === 'marketing' ? contactSubscriber : websiteSubscriber)(match.row, email)
-      if (!subscribed || isSuppressed(match.row) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
+      if (!match?.row) return skip(email,'The selected contact could not be found.')
+      if (normalize(match.row.email) !== email) return skip(email,'The selected contact’s email address changed.')
+      if (isSuppressed(match.row) || customerBlocks.has(email) || rows.some(isSuppressed)) {
+        return skip(email,'The address was suppressed by an opt-out, bounce or complaint.')
+      }
+      if (!(match.source === 'marketing' ? contactSubscriber : websiteSubscriber)(match.row,email)) {
+        return skip(email,'The selected contact no longer has an active newsletter subscription.')
+      }
       const profile = exact[email]
       const currentName = newsletterFirstName(match.row, compoundGivenNames)
       const firstName = currentName === profile.firstName ? currentName : 'Hi'
@@ -96,7 +106,10 @@ export async function currentSubscribers(db, tx, emails, source = 'all', {exact,
     }
     const marketing = includesSource(source,'marketing') && contactSubscriber(contact,email)
     const website = includesSource(source,'website') && websiteSubscriber(signup,email)
-    if (!(marketing || website) || customerBlocks.has(email) || rows.some(isSuppressed)) return []
+    if (customerBlocks.has(email) || rows.some(isSuppressed)) {
+      return skip(email,'The address was suppressed by an opt-out, bounce or complaint.')
+    }
+    if (!(marketing || website)) return skip(email,'The address no longer has an active subscription in the selected audience.')
     if (!personalize) return [{email}]
     const firstName = newsletterFirstName(marketing ? contact : signup, compoundGivenNames)
     return [{email, firstName, ...(salutations && {salutation:newsletterSalutation(isGenericNewsletterAddress(email) ? null : firstName)})}]

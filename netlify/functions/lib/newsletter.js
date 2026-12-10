@@ -9,6 +9,7 @@ import { manualNewsletter } from './manualNewsletter.js'
 import { firstNewsletterBatch } from './newsletterFirstBatch.js'
 import { sendPortalMail } from './portalMail.js'
 import { isSuppressed, newsletterHistory as history } from './newsletterSuppression.js'
+import { campaignTracking } from './campaignTracking.js'
 import { newsletterBatches } from './newsletterBatches.js'
 import { scheduleNewsletter } from './newsletterSchedule.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
@@ -196,6 +197,11 @@ export function newsletterHandler({ db, config, authorized, reviewerFor = async 
         if (req.method !== 'POST') throw problem(405, 'POST required.')
         await signup(req, origin)
         return json({ ok: true }, 200, headers)
+      }
+      if (url.pathname === '/api/campaign-tracking' && req.method === 'GET') {
+        const admin = Boolean(await reviewerFor(req))
+        if (!admin && !await authorized(req)) throw problem(403, 'Marketing access required.')
+        return json(await campaignTracking(db, url.searchParams.get('id'), admin))
       }
       if (url.pathname === '/api/newsletter-batches' && ['GET', 'POST'].includes(req.method)) {
         return json(await batches(req, url))

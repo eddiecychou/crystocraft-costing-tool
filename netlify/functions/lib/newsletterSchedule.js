@@ -259,8 +259,10 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       return null
     }
     const sent = campaign.sent || {}
+    const reasons = new Map()
     const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,{
       exact:job.recipientRefs, personalize:job.personalize, salutations:job.salutations, compoundGivenNames:job.compoundGivenNames,
+      onSkip:(email,reason)=>reasons.set(email,reason),
     }) : eligibility(db, tx, emails, sent)
     const day = newsletterQuotaDay(tick)
     if (job.batch) {
@@ -290,8 +292,12 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     const pending = eligible.map(row => row.email).concat(job.pending.slice(upcoming.length))
     const skipped = job.skipped + job.pending.length - pending.length
     const kept = new Set(pending)
-    const skipHistory = job.recipientRefs ? {
-      skippedEmails: [...job.skippedEmails, ...upcoming.filter(email => !kept.has(email))],
+    const removed = upcoming.filter(email=>!kept.has(email))
+    const skipHistory = removed.length ? {
+      ...(job.recipientRefs && {skippedEmails:[...(job.skippedEmails || []),...removed]}),
+      skippedRecipients:{...job.skippedRecipients,...Object.fromEntries(removed.map(email=>[email,{
+        at:tick,reason:reasons.get(email) || 'The subscriber was no longer eligible at send time.',
+      }]))},
     } : {}
     if (!pending.length) {
       tx.update(schedule, { state:'complete', pending, skipped, ...skipHistory, nextAt:null, updatedAt:stamp() })
@@ -354,7 +360,11 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       const quota = db.doc('newsletter_send_quota/' + batch.day)
       const reserved = (await tx.get(quota)).get('reserved') || 0
       saveEmailQuota(tx, quota, Math.max(0, reserved - batch.recipients.length))
+      const rejectedRecipients = result.rejected && Object.fromEntries(batch.recipients.map(email=>[
+        email,{at:tick,reason:'The mail provider rejected the batch.'},
+      ]))
       tx.update(schedule, { ...fields, batch:null, state:result.rejected ? 'attention' : job.state,
+        ...(rejectedRecipients && {rejectedRecipients:{...job.rejectedRecipients,...rejectedRecipients}}),
         nextAt:result.rejected || job.state === 'paused' ? null : result.defer === 'quota' ? nextDay(tick) : nextTick(tick),
         note:result.rejected ? 'The mail provider rejected the batch.' : 'Waiting for the mail provider allowance.' })
     } else {
