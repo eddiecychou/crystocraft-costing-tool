@@ -4,14 +4,17 @@ import { Link } from 'react-router-dom'
 import { Heart, ClipboardList, Receipt, Images, ArrowRight } from 'lucide-react'
 import { useCustomerFeatured } from '../hooks/useCustomerCatalogue'
 import { isNew } from '../newArrivals'
+import { isGifImageUrl } from '../imageDownloadUrl'
+import { cardImageUrl } from '../cardImageUrl'
 import { useCart, useFavourites } from './store'
 
 import { loadProposal } from '../customerProposal'
 import ProposalInviteCard from './ProposalInviteCard'
-import heroImage from '../assets/customer/hero-corporate.jpg'
-import pillarFigurine from '../assets/customer/pillar-figurine.jpg'
-import pillarCorporate from '../assets/customer/pillar-corporate.jpg'
-import pillarCrystal from '../assets/customer/pillar-crystal.jpg'
+import heroImage from '../assets/customer/hero-corporate.webp'
+import heroMobileImage from '../assets/customer/hero-corporate-mobile.webp'
+import pillarFigurine from '../assets/customer/pillar-figurine.webp'
+import pillarCorporate from '../assets/customer/pillar-corporate.webp'
+import pillarCrystal from '../assets/customer/pillar-crystal.webp'
 import { heroContent, pillarsSection, pillars, quickAccessSection, quickActions } from './homepageContent'
 
 const ICONS = { Heart, ClipboardList, Receipt, Images }
@@ -54,22 +57,44 @@ function NewPill({ className = '' }) {
   )
 }
 
-// Featured section = one large LEAD tile followed by a rail of standard tiles
-// (UI-POLISH §4.1: the lead absorbs the old 5-in-a-4-col orphan and gives the
-// eye one entry point). The lead is a SPLIT card — square image cell + text
-// panel — NOT a wide banner: the whole catalogue's photos are square, and a
-// square source in a wide `object-cover` frame crops ~25% off the top and
-// bottom (owner, 2026-09-01). A square image cell fits a square photo with
-// zero crop, needs no landscape re-shoot, and still reads as a showcase.
-function FeaturedProductCard({ item, lead = false }) {
+function FeaturedPhoto({ item, highlighted }) {
+  const [previewReady, setPreviewReady] = useState(false)
+  const [gifReady, setGifReady] = useState(false)
+  const gif = isGifImageUrl(item.image_url)
+  const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
+  const photoClass = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
+  if (gif && item.poster_url) {
+    return (
+      <>
+        <img src={item.poster_url} alt="" loading="lazy" decoding="async" className={`${photoClass} ${gifReady ? 'invisible' : ''}`}
+          onLoad={() => setPreviewReady(true)} onError={() => setPreviewReady(true)} />
+        {previewReady && (
+          <img src={item.image_url} alt="" decoding="async" fetchpriority="low"
+            className={`${photoClass} absolute inset-0 ${gifReady ? 'opacity-100' : 'opacity-0'}`}
+            onLoad={() => setGifReady(true)} />
+        )}
+      </>
+    )
+  }
+  return (
+    <img src={source} alt="" loading="lazy" decoding="async" fetchpriority={gif ? 'low' : undefined}
+      className={photoClass}
+      onError={source !== item.image_url ? event => {
+        if (event.currentTarget.getAttribute('src') !== item.image_url) event.currentTarget.src = item.image_url
+      } : undefined} />
+  )
+}
+
+function FeaturedProductCard({ item, highlighted = false, split = false }) {
   const name = item.name || item.product_id
   const to = `/shop/${item.product_type === 'corp_gift' ? 'corporate' : 'figurine'}/${item.product_id}`
-  if (lead) {
+  const photo = <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} />
+  if (highlighted) {
     return (
       <Link to={to}
-        className="mosaic-tile group grid sm:grid-cols-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+        className={`mosaic-tile group grid focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${split ? 'sm:grid-cols-2' : ''}`}>
         <div className="relative aspect-square bg-ivory-dark overflow-hidden">
-          <img src={item.image_url} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
+          {photo}
           {isNew(item) && <NewPill className="absolute top-3 left-3" />}
         </div>
         <div className="flex flex-col justify-center gap-2 p-6 md:p-8">
@@ -85,8 +110,8 @@ function FeaturedProductCard({ item, lead = false }) {
   return (
     <Link to={to}
       className="mosaic-tile relative flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
-      <div className="aspect-square bg-ivory-dark overflow-hidden">
-        <img src={item.image_url} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" />
+      <div className="relative aspect-square bg-ivory-dark overflow-hidden">
+        {photo}
       </div>
       {isNew(item) && <NewPill className="absolute top-2 left-2" />}
       <div className="p-3">
@@ -101,7 +126,7 @@ function PillarCard({ pillar, spanFull }) {
     <Link to={pillar.to}
       className={`mosaic-tile flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${spanFull ? 'sm:col-span-2 lg:col-span-1' : ''}`}>
       <div className="aspect-[4/3] bg-ivory-dark overflow-hidden">
-        <img src={PILLAR_IMAGE[pillar.key]} alt="" loading="lazy"
+        <img src={PILLAR_IMAGE[pillar.key]} alt="" loading="lazy" decoding="async" width="800" height="600"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
       </div>
       <div className="p-4 flex flex-col gap-1.5 flex-1">
@@ -151,6 +176,9 @@ export default function HomePage({ profile }) {
   const quickCount = { favourites: fav?.count || 0, enquiry: cart?.count || 0 }
   const { data } = useCustomerFeatured(profile)
   const featured = data?.featured
+  const items = featured?.items || []
+  const highlights = featured?.manual_highlights ? items.filter(item => item.highlighted) : items.slice(0, 1)
+  const regular = featured?.manual_highlights ? items.filter(item => !item.highlighted) : items.slice(1)
   const inviteStatus = useProposalInviteStatus(profile?.customer_id)
 
   // The hero CTA is the customer's most relevant first move, not a generic
@@ -170,7 +198,11 @@ export default function HomePage({ profile }) {
           swarovski.com — a boxed half-width photo read as visually weak by
           comparison (owner, 2026-08-11). */}
       <section className="relative w-screen mx-[calc(50%-50vw)] h-[60vh] min-h-[380px] max-h-[640px] -mt-6 overflow-hidden">
-        <img src={heroImage} alt="" className="absolute inset-0 w-full h-full object-cover" />
+        <picture>
+          <source media="(max-width: 639px)" srcSet={heroMobileImage} />
+          <img src={heroImage} alt="" width="1200" height="900" fetchpriority="high"
+            className="absolute inset-0 w-full h-full object-cover" />
+        </picture>
         {/* Flat tint across the whole photo (not just the bottom gradient)
             — a bright, high-frequency close-up crystal texture like this
             one still fights white text even where the gradient alone was
@@ -204,15 +236,19 @@ export default function HomePage({ profile }) {
           a specific one of its own photos, not just its default hero image.
           Renders nothing while loading or if none are configured yet, so a
           fresh install isn't left with an empty section header. */}
-      {featured?.items?.length > 0 && (
+      {items.length > 0 && (
         <section className="py-16 md:py-24">
           <p className="eyebrow tracking-[0.08em] text-bronze mb-2">Featured</p>
           <h2 className="text-xl md:text-2xl text-ink mb-1.5">This season's selection</h2>
           <p className="text-sm text-ink-60 mb-6 max-w-2xl">A closer look at new arrivals and pieces we're showing this quarter.</p>
-          <FeaturedProductCard lead item={featured.items[0]} />
-          {featured.items.length > 1 && (
-            <div className="mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 mt-px">
-              {featured.items.slice(1).map(it => <FeaturedProductCard key={it.id} item={it} />)}
+          {highlights.length > 0 && (
+            <div className={`mosaic-grid ${highlights.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+              {highlights.map(item => <FeaturedProductCard key={item.id} item={item} highlighted split={highlights.length === 1} />)}
+            </div>
+          )}
+          {regular.length > 0 && (
+            <div className={`mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 ${highlights.length ? 'mt-px' : ''}`}>
+              {regular.map(item => <FeaturedProductCard key={item.id} item={item} />)}
             </div>
           )}
         </section>

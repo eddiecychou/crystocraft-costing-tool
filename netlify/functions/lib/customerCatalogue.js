@@ -1,6 +1,7 @@
 import { customerContext, privateJson, validId } from './customerAccess.js'
 
 import { rangeFeaturedItem } from './customerRange.js'
+import { isGifImageUrl } from '../../../src/imageDownloadUrl.js'
 
 // Explicit projection, including nested objects. Never spread a Firestore record.
 const str = v => typeof v === 'string' ? v : ''
@@ -31,7 +32,7 @@ export function projectCorporateProduct(p, images, price, viewer) {
   }
 }
 
-async function featuredItems(deps, ctx, viewer, products) {
+async function loadFeaturedSelection(deps, ctx, viewer, products) {
   const featured = await deps.loadFeatured()
   const picks = (Array.isArray(featured?.items) ? featured.items : []).filter(it =>
     it && validId(it.product_id) && typeof it.image_url === 'string' && it.image_url)
@@ -54,13 +55,26 @@ async function featuredItems(deps, ctx, viewer, products) {
   ])
   const byId = new Map(corporateProducts.filter(Boolean).map(p => [p.id, p]))
   const range = new Map(rangeProducts)
-  return picks.flatMap(it => {
-    if (it.product_type === 'range') return rangeFeaturedItem(it, range.get(it.product_id)) || []
-    const p = byId.get(it.product_id)
-    if (it.product_type !== 'corp_gift' || !p?.images.some(im => im.file_url === it.image_url)) return []
-    const item = { id: str(it.id), product_type: 'corp_gift', product_id: p.id, image_url: it.image_url }
-    return [products ? item : { ...item, name: str(p.name), is_new: p.is_new === true }]
+  const items = picks.flatMap(pick => {
+    const display = products ? {} : {
+      ...(pick.highlighted === true && { highlighted: true }),
+      ...(isGifImageUrl(pick.image_url) && pick.gif_preview?.source === pick.image_url &&
+        str(pick.gif_preview?.url) && { poster_url: pick.gif_preview.url }),
+    }
+    if (pick.product_type === 'range') {
+      const item = rangeFeaturedItem(pick, range.get(pick.product_id))
+      return item ? [{ ...item, ...display, ...(!products && { resizable_image: true }) }] : []
+    }
+    const p = byId.get(pick.product_id)
+    const image = p?.images.find(im => im.file_url === pick.image_url)
+    if (pick.product_type !== 'corp_gift' || !image) return []
+    const item = { id: str(pick.id), product_type: 'corp_gift', product_id: p.id, image_url: pick.image_url }
+    return [products ? item : {
+      ...item, name: str(p.name), is_new: p.is_new === true, ...display,
+      ...(image.visibility === 'public' && !image.branded_for_customer_id && { resizable_image: true }),
+    }]
   })
+  return { items, ...(!products && featured?.manual_highlights === true && { manual_highlights: true }) }
 }
 
 export function createCustomerCatalogueHandler(deps) {
@@ -72,7 +86,7 @@ export function createCustomerCatalogueHandler(deps) {
       if (id !== null && !validId(id)) return privateJson({ error: 'Invalid product.' }, 400)
       const view = url.searchParams.get('view')
       const viewer = { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }
-      if (view === 'featured') return privateJson({ featured: { items: await featuredItems(deps, ctx, viewer) } })
+      if (view === 'featured') return privateJson({ featured: await loadFeaturedSelection(deps, ctx, viewer) })
       if (view === 'brand-summary') return privateJson({
         hasBrandedImages: !!ctx.customerId && await deps.hasBrandedImages(ctx.customerId),
       })
@@ -81,7 +95,7 @@ export function createCustomerCatalogueHandler(deps) {
       const records = await deps.load(id, ctx.uid)
       const products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
         .filter(Boolean)
-      return privateJson({ products, featured: { items: await featuredItems(deps, ctx, viewer, products) } })
+      return privateJson({ products, featured: await loadFeaturedSelection(deps, ctx, viewer, products) })
     } catch (e) { return privateJson({ error: e.status ? e.message : 'Catalogue could not load. Please try again.' }, e.status || 503) }
   }
 }

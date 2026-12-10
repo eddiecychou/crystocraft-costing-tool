@@ -23,20 +23,16 @@ const squareSvg = encodeURIComponent(
 const IMG = `data:image/svg+xml;utf8,${squareSvg}`
 
 const STUBS = {
-  // useFrontPageFeatured -> 5 fake items (some flagged is_new via the meta stub below)
-  'frontPageFeatured': `
-    const IMG = ${JSON.stringify(IMG)};
-    export function useFrontPageFeatured() {
-      return { items: [
-        { id:'f1', product_id:'p1', product_type:'range',     image_url: IMG },
-        { id:'f2', product_id:'p2', product_type:'corp_gift', image_url: IMG },
-        { id:'f3', product_id:'p3', product_type:'range',     image_url: IMG },
-        { id:'f4', product_id:'p4', product_type:'corp_gift', image_url: IMG },
-        { id:'f5', product_id:'p5', product_type:'range',     image_url: IMG },
-      ] }
+  customerCatalogueApi: `
+    const image = ${JSON.stringify(IMG)};
+    export async function loadCustomerFeatured() {
+      return { featured: { manual_highlights: true, items: Array.from({length:5}, (_,i) => ({
+        id: 'f'+i, product_id: 'p'+i, product_type: i%2 ? 'corp_gift' : 'range',
+        image_url: image, name: 'Fictional Product '+(i+1), highlighted: i===1 || i===2, is_new: i===2,
+      })) } };
     }
-    export const saveFrontPageFeatured = async () => {}
-    export const getFrontPageFeaturedOnce = async () => ({ items: [] })
+    export async function hasCustomerBrandedImages() { return false; }
+    export async function loadCustomerCatalogue() { return {products:[]}; }
   `,
   'customerProposal': `
     export const loadProposal = async () => ({ status:'published' })
@@ -74,7 +70,7 @@ const STUBS = {
 const stubPlugin = {
   name: 'qa-stubs',
   setup(b) {
-    b.onResolve({ filter: /(^|\/)(frontPageFeatured|customerProposal|customerAssets)$/ }, args => ({
+    b.onResolve({ filter: /(^|\/)(customerCatalogueApi|customerProposal|customerAssets)$/ }, args => ({
       path: args.path.split('/').pop(), namespace: 'qa-stub',
     }))
     b.onResolve({ filter: /(^|\/)firebase$/ }, () => ({ path: 'firebase', namespace: 'qa-stub' }))
@@ -91,7 +87,7 @@ await build({
   outfile: 'qa/home-preview-seeded.js',
   format: 'esm',
   jsx: 'automatic',
-  loader: { '.png': 'file', '.jpg': 'file', '.jpeg': 'file', '.svg': 'file', '.ttf': 'file', '.css': 'css' },
+  loader: { '.png': 'file', '.jpg': 'file', '.webp': 'dataurl', '.jpeg': 'file', '.svg': 'file', '.ttf': 'file', '.css': 'css' },
   define: { 'import.meta.env.VITE_FIREBASE_API_KEY': '"x"', 'import.meta.env.MODE': '"development"', 'import.meta.env.DEV': 'true' },
   plugins: [stubPlugin],
 })

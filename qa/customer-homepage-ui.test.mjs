@@ -31,7 +31,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
       export { MemoryRouter } from 'react-router-dom'
       export default HomePage`,resolveDir:resolve('.'),loader:'jsx'},
     bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:entry,
-    loader:{'.jpg':'dataurl'},
+    loader:{'.webp':'dataurl'},
     plugins:[{name:'fictional-buyer',setup(b) {
       const stubs = {
         firebase: 'export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
@@ -44,7 +44,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     }}],
   })
   const calls = []
-  let now = Date.now(), hidden = false
+  let now = Date.now(), hidden = false, manualHighlights = false
   t.mock.method(Date, 'now', () => now)
   Object.defineProperty(document, 'hidden', {get:()=>hidden})
   t.mock.method(globalThis, 'setInterval', () => assert.fail('The homepage must not start a polling timer'))
@@ -54,9 +54,10 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     assert.equal(options.cache,'no-store')
     if (url.endsWith('view=brand-summary')) return {ok:true,json:async()=>({hasBrandedImages:true})}
     assert.equal(url,'/api/customer-catalogue?view=featured')
-    return {ok:true,json:async()=>({featured:{items:[
+    return {ok:true,json:async()=>({featured:{manual_highlights:manualHighlights,items:[
       {id:'g',product_id:'gift',product_type:'corp_gift',image_url:'gift.jpg',name:'Fictional Gift',is_new:true},
-      {id:'r',product_id:'range',product_type:'range',image_url:'range.jpg',name:'Fictional Range'},
+      {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',poster_url:'range-preview.webp',name:'Fictional Range',highlighted:true},
+      {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.jpg',name:'Fictional Trophy',highlighted:true},
     ]}})}
   })
   const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
@@ -68,6 +69,18 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/Fictional Gift/)
   assert.match(document.querySelector('a[href="/shop/figurine/range"]').textContent,/Fictional Range/)
   assert.ok(document.querySelector('a[href="/shop/brand-portal"]'))
+  assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/View product/)
+  const gifTile = document.querySelector('a[href="/shop/figurine/range"]')
+  const poster = gifTile.querySelector('img')
+  assert.equal(poster.getAttribute('src'),'range-preview.webp')
+  assert.equal(gifTile.querySelectorAll('img').length,1)
+  await act(async()=>poster.dispatchEvent(new window.Event('load')))
+  const animation = gifTile.querySelector('img[src="range.gif"]')
+  assert.ok(animation.classList.contains('opacity-0'))
+  await act(async()=>animation.dispatchEvent(new window.Event('load')))
+  assert.ok(animation.classList.contains('opacity-100'))
+  assert.ok(poster.classList.contains('invisible'))
+  assert.equal(document.querySelector('picture img').getAttribute('fetchpriority'),'high')
   assert.equal(calls.length,2)
   await act(async()=>window.dispatchEvent(new window.Event('focus')))
   assert.equal(calls.length,2)
@@ -76,10 +89,15 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   await act(async()=>document.dispatchEvent(new window.Event('visibilitychange')))
   assert.equal(calls.length,2)
   hidden = false
+  manualHighlights = true
   await act(async()=>{
     document.dispatchEvent(new window.Event('visibilitychange'))
     window.dispatchEvent(new window.Event('focus'))
   })
+  assert.doesNotMatch(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/View product/)
+  for (const href of ['/shop/figurine/range','/shop/corporate/trophy']) {
+    assert.match(document.querySelector(`a[href="${href}"]`).textContent,/View product/)
+  }
   assert.deepEqual(calls,[
     '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
   ])

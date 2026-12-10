@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { collection, getDocs, query, orderBy, doc, getDoc } from 'firebase/firestore'
+import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import { normGallery } from '../constants'
+import { loadFrontPageProductImages } from '../frontPageFeatured'
 import { Check, Search } from 'lucide-react'
 
 // Two-step "pick a product, then pick one of its gallery photos" modal for
@@ -69,22 +70,7 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
     if (!chosen) return
     let active = true
     setImages([]); setImgLoading(true); setError('')
-    async function load() {
-      if (chosen.type === 'corp_gift') {
-        const snap = await getDocs(query(collection(db, 'products', chosen.id, 'images'), orderBy('sort_order')))
-        return snap.docs.map(d => d.data())
-          .filter(im => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility)) && !im.branded_for_customer_id)
-          .map(im => ({url: im.file_url, caption: im.caption}))
-      }
-      const p = (await getDoc(doc(db, 'range_products', chosen.id))).data()
-      if (!p || p.active === false || p.status === 'retired') return []
-      const variants = p.variants?.length ? p.variants : p.finishes || []
-      return [...normGallery(p.gallery), ...variants.flatMap(v => [
-        {url: v?.image, caption: v?.plating_name || v?.finish_name},
-        ...(v?.crystal_colors || []).map(c => ({url: v.colour_images?.[c], caption: c})),
-      ])].filter(im => im.url)
-    }
-    load().then(rows => {
+    loadFrontPageProductImages(chosen).then(rows => {
       if (active) setImages([...new Map(rows.map(im => [im.url, im])).values()])
     }).catch(() => { if (active) setError('Could not load photos. Close the picker and try again.') })
       .finally(() => { if (active) setImgLoading(false) })

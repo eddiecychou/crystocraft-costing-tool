@@ -36,23 +36,31 @@ test('API verifies identity/status, derives sensitivity from company, serves onl
 test('featured view only loads configured products and photos and keeps the saved card order', async () => {
  const calls = []
  const picks = [
-  {id:'r',product_id:'range',product_type:'range',image_url:'range.jpg'},
+  {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',highlighted:true,
+   gif_preview:{source:'range.gif',url:'https://example.test/range-preview.webp'}},
+  {id:'stale',product_id:'range',product_type:'range',image_url:'new.gif',
+   gif_preview:{source:'old.gif',url:'https://example.test/old-preview.webp'}},
   ...images.map(im=>({id:im.id,product_id:'p',product_type:'corp_gift',image_url:im.file_url})),
  ]
  const handler = createCustomerCatalogueHandler({
   ...context,
   load: () => assert.fail('Featured cards triggered a full catalogue or price lookup'),
-  loadFeatured: async () => ({items:picks}),
-  loadCorporateFeatured: async (id, urls) => { calls.push([id,urls]); return {...product,images,is_new:true} },
-  loadRange: async id => [{id,design_name:'Featured Range design',gallery:[{url:'range.jpg'}],variants:[]}],
+  loadFeatured: async () => ({items:picks,manual_highlights:true}),
+  loadCorporateFeatured: async (id, urls) => { calls.push([id,urls]); return {...product,images:images.map(im=>im.id==='generic'?{...im,visibility:'public'}:im),is_new:true} },
+  loadRange: async id => [{id,design_name:'Featured Range design',gallery:[{url:'range.gif'},{url:'new.gif'}],variants:[]}],
  })
  const response = await handler(new Request('https://fictional.test/api/customer-catalogue?view=featured', {headers:{Authorization:'Bearer fictional'}}))
  const body = await response.json()
  assert.deepEqual(calls,[['p',images.map(im=>im.file_url)]])
  assert.deepEqual(Object.keys(body),['featured'])
- assert.deepEqual(body.featured.items.map(x=>x.id),['r','ours','generic'])
+ assert.equal(body.featured.manual_highlights,true)
+ assert.deepEqual(body.featured.items.map(x=>x.id),['r','stale','ours','generic'])
+ assert.equal(body.featured.items[0].highlighted,true)
+ assert.equal(body.featured.items[0].poster_url,'https://example.test/range-preview.webp')
+ assert.equal(body.featured.items[1].poster_url,undefined)
+ assert.equal(body.featured.items[2].resizable_image,undefined)
  assert.deepEqual(body.featured.items.at(-1),{
-  id:'generic',product_type:'corp_gift',product_id:'p',image_url:images[3].file_url,name:product.name,is_new:true,
+  id:'generic',product_type:'corp_gift',product_id:'p',image_url:images[3].file_url,name:product.name,is_new:true,resizable_image:true,
  })
  assert.doesNotMatch(JSON.stringify(body),/SECRET|markup|tiers|price_hkd/)
  assert.match(response.headers.get('cache-control'),/private, no-store/)

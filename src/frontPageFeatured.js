@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
-import { doc, getDoc, setDoc, onSnapshot, runTransaction } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction } from 'firebase/firestore'
 import { db } from './firebase'
+import { normGallery } from './constants'
 
 // Front page "Featured Products" — hand-picked showcase cards on the
 // customer portal homepage (/shop), each a specific product AND a specific
@@ -8,11 +9,9 @@ import { db } from './firebase'
 // hero image happens to be (owner, 2026-08-11: "I can manually enter the 8
 // products... and select the hero image for each to display").
 //
-// Storage: settings/front_page — same existing-rule-reuse reasoning as
-// catalogueCollections.js's settings/catalogue_band (storefront read + admin
-// write already permitted by the settings/{docId} rule; no new Firestore
-// rule to deploy for this).
-// Shape: { items: [{ id, product_id, product_type: 'range'|'corp_gift', image_url }] }
+// settings/front_page is edited through existing settings access. Buyers
+// receive the eligible card projection through the authenticated catalogue API.
+// manual_highlights enables explicit selections, including an empty selection.
 
 const cfgDoc = () => doc(db, 'settings', 'front_page')
 const newId = () => 'fp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -23,11 +22,14 @@ function normItem(it) {
     product_id: String(it.product_id || ''),
     product_type: it.product_type === 'corp_gift' ? 'corp_gift' : 'range',
     image_url: String(it.image_url || ''),
+    ...(it.highlighted === true && { highlighted: true }),
+    ...(it.gif_preview?.source === it.image_url && it.gif_preview?.url && { gif_preview: it.gif_preview }),
   }
 }
 
 function normConfig(d) {
   return {
+    manual_highlights: d?.manual_highlights === true,
     items: Array.isArray(d?.items) ? d.items.map(it => ({
       ...normItem(it), hasStoredId: Boolean(it.id),
     })).filter(x => x.product_id && x.image_url) : [],
@@ -43,8 +45,18 @@ export function useFrontPageFeatured() {
   return cfg
 }
 
-export async function saveFrontPageFeatured(items) {
-  await setDoc(cfgDoc(), { items: items.map(normItem) }, { merge: true })
+export async function saveFrontPageFeatured(items, baseline) {
+  await runTransaction(db, async tx => {
+    const ref = cfgDoc()
+    const current = normConfig((await tx.get(ref)).data())
+    const comparable = ({ items, manual_highlights }) => ({
+      manual_highlights,
+      items: items.map(item => ({ ...item, id: item.hasStoredId ? item.id : '' })),
+    })
+    if (JSON.stringify(comparable(current)) !== JSON.stringify(comparable(baseline)))
+      throw Error('The front page changed. Review the updated list and try again.')
+    tx.set(ref, { items: items.map(normItem) }, { merge: true })
+  })
 }
 
 export async function getFrontPageFeaturedOnce() {
@@ -54,7 +66,7 @@ export async function getFrontPageFeaturedOnce() {
 
 // Update the chosen card against the latest list, preserving moves, additions
 // and edits to other cards by a second editor.
-export async function replaceFrontPageFeatured(original, selection) {
+export async function replaceFrontPageFeatured(original, selection, manualHighlights = false) {
   await runTransaction(db, async tx => {
     const ref = cfgDoc()
     const items = (await tx.get(ref)).data()?.items || []
@@ -62,7 +74,26 @@ export async function replaceFrontPageFeatured(original, selection) {
       (original.hasStoredId === false ? !it.id : it.id === original.id) && it.product_id === original.product_id &&
       (it.product_type === 'corp_gift' ? 'corp_gift' : 'range') === original.product_type &&
       it.image_url === original.image_url)
-    if (matches.length !== 1) throw Error('This featured card changed. Close the picker and reopen it to see the latest image.')
-    tx.update(ref, {items: items.map(it => it === matches[0] ? {...it, id: original.id, ...selection} : it)})
+    if (matches.length !== 1) throw Error('This front page card changed. Review the updated card and try again.')
+    tx.update(ref, {
+      items: items.map(it => it === matches[0] ? {...it, id: original.id, ...selection} : it),
+      ...(manualHighlights && { manual_highlights: true }),
+    })
   })
 }
+
+  export async function loadFrontPageProductImages(chosen) {
+    if (chosen.type === 'corp_gift') {
+      const snap = await getDocs(query(collection(db, 'products', chosen.id, 'images'), orderBy('sort_order')))
+      return snap.docs.map(d => d.data())
+        .filter(im => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility)) && !im.branded_for_customer_id)
+        .map(im => ({url: im.file_url, caption: im.caption}))
+    }
+    const p = (await getDoc(doc(db, 'range_products', chosen.id))).data()
+    if (!p || p.active === false || p.status === 'retired') return []
+    const variants = p.variants?.length ? p.variants : p.finishes || []
+    return [...normGallery(p.gallery), ...variants.flatMap(v => [
+      {url: v?.image, caption: v?.plating_name || v?.finish_name},
+      ...(v?.crystal_colors || []).map(c => ({url: v.colour_images?.[c], caption: c})),
+    ])].filter(im => im.url)
+  }
