@@ -1,11 +1,17 @@
 # OC maintenance and code cleanup plan
 
+**13 November — Packing List and Freight Comparison reviewed.** Fictional
+Chrome tests reproduced wrong-scenario carton saves, an incomplete Final
+plan after a write failed, and nonexclusive freight choices after reopen.
+Start with Packing List scenario ownership and atomic saves, then address
+freight decisions and cargo linkage.
+[Reproductions and proposed fixes](V8.20-PACKING-FREIGHT-OWNERSHIP-REVIEW-2026-11-13.md).
+
 **12 November — Invoice follow-up released as `e7e86b6`.** SQL now blocks
 delayed follow-up writes after manual review. The scheduled worker retries
 pending stages for newly linked invoices after browser closure. Older pending
 operations still use Resume. Fictional tests verified receipt counts for
-retries, repeat orders and split/reissued invoices. Packing/Freight ownership
-remains the next separate review.
+retries, repeat orders and split/reissued invoices.
 [Release and verification](V8.20-INVOICE-FOLLOWUP-RELEASE.md).
 
 **12 November — SH-07 released as `443173e`.** Direct Invoice follow-up recovery,

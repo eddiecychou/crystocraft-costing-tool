@@ -78,6 +78,15 @@ Source `55ee1d3`, production `6af18b007feb292997899b95`. Atomic version checks r
 
 The owner's subsequent Portal badge correction follows the recorded Waiting for reply state, retaining accounts in Pending. [Scope and verification](docs/plans/V8.20-PORTAL-WAITING-REPLY-BADGE.md).
 
+# V8.20 — Corporate image download diagnosis, manual comparison pending
+
+The Metal Enamel Tag hero download returned HTTP 200 with JPEG data and a
+correct attachment filename. A normal click under browser-agent control was
+blocked by Chrome's security policy, while Chrome also showed an earlier
+completed file with the same name. The owner will retest manually after the
+other agent finishes. Browser-agent download restrictions are a hypothesis.
+[Observed evidence and pending comparison](docs/plans/V8.20-IMAGE-DOWNLOAD-AGENT-REVIEW.md).
+
 # V8.20 — Saved-order concurrent editing, reviewed 9 November 2026
 
 Two fictional Shipping operators reproduced stale commercial overwrites,

@@ -122,12 +122,16 @@ The other findings below remain open.
 - **SH-07 general Create recovery.** Manual orders, PI imports, Duplicate Order and initial Direct Invoice have local fixes for lost confirmations. Each intended copy owns one UC receipt, and intentional repeats obtain independent numbers. Direct Invoice retries reuse the saved order and its first invoice operation. [Direct Invoice implementation](docs/plans/V8.20-INITIAL-DIRECT-INVOICE-RECOVERY.md). [Manual and PI implementation](docs/plans/V8.20-MANUAL-ORDER-PI-RECOVERY.md) · [Duplicate Order implementation](docs/plans/V8.20-DUPLICATE-ORDER-RECOVERY.md) · [Original fictional findings](docs/plans/V8.20-GENERAL-ORDER-CREATE-RECOVERY-REVIEW.md).
 
 
-These mechanisms predate the recent extraction work. Known concurrent-editor and
-browser-close synchronization limits remain separate design debt. Packing/Freight
-async failure/selection risks are source-reviewed coverage gaps, not reproduced
-cross-scenario corruption. The original review made no historical repair, app
-change or deployment; subsequent authorized releases are linked above.
+The original review inspected Packing/Freight source and left reproduction
+for a separate pass. Subsequent authorized Shipping releases are linked above.
 [Ownership, exact fictional reproductions, limits and prioritized plan](docs/plans/V8.20-SHIPPING-HEALTH-OWNERSHIP-REVIEW-2026-11-06.md).
+
+**13 November Packing/Freight review.** Fictional Chrome cases reproduced
+cross-scenario carton writes, incomplete Final plans after partial saves,
+multiple or missing chosen freight quotes, and stale cargo basis on a newly
+linked quote. The proposed first fix binds Packing List state and writes to
+the correct scenario.
+[Review and prioritized repair plan](docs/plans/V8.20-PACKING-FREIGHT-OWNERSHIP-REVIEW-2026-11-13.md).
 
 **12 November invoice follow-up correction released.** SQL now serializes
 manual review and delayed writes on the same invoice receipt. A scheduled
@@ -135,12 +139,13 @@ worker retries pending follow-ups on newly linked invoices after the browser
 closes. Older pending operations still use Resume.
 [Release and fictional test evidence](docs/plans/V8.20-INVOICE-FOLLOWUP-RELEASE.md).
 
-Follow-up identity tests also reproduce a pre-existing ERP adoption unit warning:
-erpSoImport.lineFromErp omits unit, while ShipmentLineRow's controlled input reads
-line.unit. After a parsed pcs line it can become uncontrolled, retaining its old
-visible unit until normalization. Frozen pre-fix source reproduces the same
-warning. Record the unit display/projection contract before a separately scoped
-repair; the SH-01/02 identity fix does not change ERP units.
+**ERP adoption unit mismatch, released in `db12dcc`.** The ERP comparison view omits
+units and the old editor could retain a unit from the replaced row while save
+defaulted to `pcs`. Adoption now resolves each unit before rendering and flags
+defaults for review. The current draft can supply the unit for a uniquely
+matched line. Repeated codes require an exact one-to-one quantity and price
+match. Fictional regression tests check the saved snapshot, reopened editor,
+PI/SI print tables and Excel files. [Release evidence](docs/plans/V8.20-SHIPPING-ERP-UNIT-RELEASE.md).
 
 ## Shipping order loading and save outcomes — corrected and released
 
