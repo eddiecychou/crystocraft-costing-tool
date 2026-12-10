@@ -102,3 +102,69 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
   ])
 })
+
+test('front page reordering compares GIF preview values and still rejects stale edits', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'oc-front-page-order-'))
+  const entry = join(scratch, 'front-page.mjs')
+  const require = createRequire(import.meta.url)
+  const animated = {
+    id:'animated', product_id:'fictional-gift', product_type:'corp_gift',
+    image_url:'gift.gif', highlighted:true, gif_preview:{ source:'gift.gif', url:'gift-first.webp' },
+  }
+  const still = { id:'still', product_id:'fictional-range', product_type:'range', image_url:'range.webp' }
+  const fixture = { current:{ manual_highlights:true, items:[animated, still] }, writes:[] }
+  globalThis.__ocFrontPageOrderFixture = fixture
+  t.after(async () => {
+    delete globalThis.__ocFrontPageOrderFixture
+    await rm(scratch, {recursive:true,force:true})
+  })
+
+  await build({
+    stdin:{
+      contents:"export { getFrontPageFeaturedOnce, saveFrontPageFeatured } from './src/frontPageFeatured.js'",
+      resolveDir:resolve('.'),
+    },
+    bundle:true, platform:'node', format:'esm', outfile:entry,
+    plugins:[{name:'fictional-front-page-record', setup(b) {
+      b.onResolve({filter:/^(react|lucide-react)$/}, args=>({path:require.resolve(args.path),external:true}))
+      b.onResolve({filter:/^\.\/firebase$|^firebase\/firestore$/}, args=>({path:args.path,namespace:'fixture'}))
+      b.onLoad({filter:/.*/,namespace:'fixture'}, args=>({contents:args.path==='./firebase' ? 'export const db = {}' : `
+        const fixture = globalThis.__ocFrontPageOrderFixture
+        function unexpected() { throw Error('Unexpected Firestore operation') }
+        export { unexpected as collection, unexpected as getDocs, unexpected as onSnapshot, unexpected as orderBy, unexpected as query }
+        export const doc = (_, ...keys) => keys.join('/')
+        export const getDoc = async () => ({ exists: () => true, data: () => structuredClone(fixture.current) })
+        export const runTransaction = async (_, save) => save({
+          get: async () => ({ data: () => ({
+            ...fixture.current,
+            items: fixture.current.items.map(item => item.gif_preview ? {
+              ...item,
+              gif_preview: Object.fromEntries(Object.entries(item.gif_preview).reverse()),
+            } : item),
+          }) }),
+          set: (path, fields, options) => {
+            fixture.writes.push({path,fields,options})
+            fixture.current = {...fixture.current,...fields}
+          },
+        })
+      `,loader:'js'}))
+    }}],
+  })
+
+  const {getFrontPageFeaturedOnce, saveFrontPageFeatured} = await import(pathToFileURL(entry))
+  for (const expected of [[still, animated], [animated, still]]) {
+    const baseline = await getFrontPageFeaturedOnce()
+    await saveFrontPageFeatured([...baseline.items].reverse(), baseline)
+    assert.deepEqual(fixture.current,{manual_highlights:true,items:expected})
+    assert.deepEqual(fixture.writes.at(-1),{path:'settings/front_page',fields:{items:expected},options:{merge:true}})
+  }
+
+  const baseline = await getFrontPageFeaturedOnce()
+  fixture.current = {
+    ...fixture.current,
+    items:[{...animated,gif_preview:{source:'gift.gif',url:'newer-first-frame.webp'}},still],
+  }
+  await assert.rejects(saveFrontPageFeatured([...baseline.items].reverse(), baseline), /The front page changed/)
+  assert.equal(fixture.writes.length,2)
+  assert.equal(fixture.current.items[0].gif_preview.url,'newer-first-frame.webp')
+})

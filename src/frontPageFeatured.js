@@ -17,13 +17,17 @@ const cfgDoc = () => doc(db, 'settings', 'front_page')
 const newId = () => 'fp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 function normItem(it) {
+  const preview = it.gif_preview
   return {
     id: it.id || newId(),
     product_id: String(it.product_id || ''),
     product_type: it.product_type === 'corp_gift' ? 'corp_gift' : 'range',
     image_url: String(it.image_url || ''),
     ...(it.highlighted === true && { highlighted: true }),
-    ...(it.gif_preview?.source === it.image_url && it.gif_preview?.url && { gif_preview: it.gif_preview }),
+    // Firestore map keys can arrive in a different order from the listener and transaction.
+    ...(preview?.source === it.image_url && typeof preview?.url === 'string' && preview.url && {
+      gif_preview: { source: preview.source, url: preview.url },
+    }),
   }
 }
 
