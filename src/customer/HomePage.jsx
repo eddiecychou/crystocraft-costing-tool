@@ -1,5 +1,5 @@
 import { hasCustomerBrandedImages } from '../customerCatalogueApi'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ClipboardList, Receipt, Images, ArrowRight } from 'lucide-react'
 import { useCustomerFeatured } from '../hooks/useCustomerCatalogue'
@@ -57,10 +57,26 @@ function NewPill({ className = '' }) {
   )
 }
 
-function FeaturedPhoto({ item, highlighted }) {
+function FeaturedPhoto({ item, highlighted, photoRef }) {
   const [previewReady, setPreviewReady] = useState(false)
   const [gifReady, setGifReady] = useState(false)
+  const [gifInRange, setGifInRange] = useState(false)
   const gif = isGifImageUrl(item.image_url)
+  useEffect(() => {
+    if (!gif) return
+    if (!window.IntersectionObserver) {
+      setGifInRange(true)
+      return
+    }
+    const observer = new window.IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      setGifInRange(true)
+      observer.disconnect()
+    }, { rootMargin: '200px 0px' })
+    observer.observe(photoRef.current)
+    return () => observer.disconnect()
+  }, [gif, photoRef])
+
   const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
   const photoClass = 'absolute inset-0 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300'
   if (gif && item.poster_url) {
@@ -68,7 +84,7 @@ function FeaturedPhoto({ item, highlighted }) {
       <>
         <img src={item.poster_url} alt="" loading="lazy" decoding="async" className={`${photoClass} ${gifReady ? 'invisible' : ''}`}
           onLoad={() => setPreviewReady(true)} onError={() => setPreviewReady(true)} />
-        {previewReady && (
+        {previewReady && gifInRange && (
           <img src={item.image_url} alt="" decoding="async" fetchpriority="low"
             className={`${photoClass} ${gifReady ? 'opacity-100' : 'opacity-0'}`}
             onLoad={() => setGifReady(true)} />
@@ -76,8 +92,9 @@ function FeaturedPhoto({ item, highlighted }) {
       </>
     )
   }
+  if (gif && !gifInRange) return null
   return (
-    <img src={source} alt="" loading="lazy" decoding="async" fetchpriority={gif ? 'low' : undefined}
+    <img src={source} alt="" loading={gif ? undefined : 'lazy'} decoding="async" fetchpriority={gif ? 'low' : undefined}
       className={photoClass}
       onError={source !== item.image_url ? event => {
         if (event.currentTarget.getAttribute('src') !== item.image_url) event.currentTarget.src = item.image_url
@@ -86,6 +103,7 @@ function FeaturedPhoto({ item, highlighted }) {
 }
 
 function FeaturedProductCard({ item, highlighted, legacyLead }) {
+  const photoRef = useRef(null)
   const name = item.name || item.product_id
   const to = `/shop/${item.product_type === 'corp_gift' ? 'corporate' : 'figurine'}/${item.product_id}`
   const variant = legacyLead ? 'homepage-product-lead' : highlighted ? 'homepage-product-featured' : 'homepage-product-standard'
@@ -93,8 +111,8 @@ function FeaturedProductCard({ item, highlighted, legacyLead }) {
     <Link to={to}
       className={`mosaic-tile group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${variant}`}>
       <div className="homepage-product-content">
-        <div className="homepage-product-photo relative aspect-square grow overflow-hidden">
-          <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} />
+        <div ref={photoRef} className="homepage-product-photo relative aspect-square grow overflow-hidden">
+          <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} photoRef={photoRef} />
           {isNew(item) && <NewPill className={highlighted ? 'absolute top-3 left-3' : 'absolute top-2 left-2'} />}
         </div>
         {highlighted ? (

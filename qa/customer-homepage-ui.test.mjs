@@ -17,6 +17,20 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   globalThis.window = dom.window
   globalThis.document = dom.window.document
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const observers = new Map()
+  window.IntersectionObserver = class {
+    constructor(notify, options) {
+      this.notify = notify
+      assert.equal(options.rootMargin,'200px 0px')
+    }
+    observe(photo) {
+      this.photo = photo
+      observers.set(photo,this.notify)
+    }
+    disconnect() {
+      observers.delete(this.photo)
+    }
+  }
   t.after(async () => {
     if (root) await act(async () => root.unmount())
     dom.window.close()
@@ -58,7 +72,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
       {id:'g',product_id:'gift',product_type:'corp_gift',image_url:'gift.jpg',name:'Fictional Gift',is_new:true},
       {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',poster_url:'range-preview.webp',name:'Fictional Range',highlighted:true},
       {id:'s',product_id:'swan',product_type:'range',image_url:'swan.jpg',name:'Fictional Swan'},
-      {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.jpg',name:'Fictional Trophy',highlighted:true},
+      {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.gif',name:'Fictional Trophy',highlighted:true},
     ]}})}
   })
   const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
@@ -75,7 +89,16 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   const poster = gifTile.querySelector('img')
   assert.equal(poster.getAttribute('src'),'range-preview.webp')
   assert.equal(gifTile.querySelectorAll('img').length,1)
+  const photo = gifTile.querySelector('.homepage-product-photo')
+  const legacyGif = document.querySelector('a[href="/shop/corporate/trophy"] .homepage-product-photo')
   await act(async()=>poster.dispatchEvent(new window.Event('load')))
+  assert.equal(gifTile.querySelector('img[src="range.gif"]'),null,'An offscreen card must only load its poster')
+  await act(async()=>observers.get(photo)([{isIntersecting:false}]))
+  assert.equal(gifTile.querySelector('img[src="range.gif"]'),null)
+  assert.equal(legacyGif.querySelector('img'),null,'A legacy GIF without a poster must also wait')
+  await act(async()=>observers.get(legacyGif)([{isIntersecting:true}]))
+  assert.equal(legacyGif.querySelector('img').getAttribute('src'),'trophy.gif')
+  await act(async()=>observers.get(photo)([{isIntersecting:true}]))
   const animation = gifTile.querySelector('img[src="range.gif"]')
   assert.ok(animation.classList.contains('opacity-0'))
   await act(async()=>animation.dispatchEvent(new window.Event('load')))

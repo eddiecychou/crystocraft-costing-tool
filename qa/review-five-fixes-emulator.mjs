@@ -7,7 +7,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
 import { migrateAccountPricing } from '../netlify/functions/lib/accountPricingMigration.js'
 import { approveLegacyAccount } from '../netlify/functions/lib/approveLegacyAccount.js'
-import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateCatalogue, loadCorporateFeatured, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
+import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateCatalogue, loadFeaturedProducts, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
 import { customerDependencies } from '../netlify/functions/lib/customerAccess.js'
 import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
@@ -80,13 +80,20 @@ test('approved buyers get featured tiles and their own prices through separate v
   ]}),
  ])
  const reads = []
+ const featuredDb = {
+  doc: path => db.doc(path),
+  getAll: (...args) => {
+   reads.push(['featured batch',args.slice(0,-1).map(ref=>ref.path)])
+   return db.getAll(...args)
+  },
+ }
  const handler = createCustomerCatalogueHandler({
   ...customerDependencies(db, {verifyIdToken:async (uid,checkRevoked) => {
    assert.equal(checkRevoked,true)
    return {uid}
   }}),
   load: (product,uid) => { reads.push(['priced',product,uid]); return loadCorporateCatalogue(db,product,uid) },
-  loadCorporateFeatured: (product,urls) => { reads.push(['featured',product]); return loadCorporateFeatured(db,product,urls) },
+  loadFeaturedProducts: (corporate,rangeIds,profile) => loadFeaturedProducts(featuredDb,corporate,rangeIds,profile),
   loadRange: (product,profile) => loadCustomerRange(db,product,profile),
   loadFeatured: async () => (await db.doc('settings/front_page').get()).data(),
   hasBrandedImages: customer => hasCorporateBrandedImages(db,customer),
@@ -99,7 +106,8 @@ test('approved buyers get featured tiles and their own prices through separate v
  assert.deepEqual(a.featured.items.map(x=>x.id),['public','owned','range'])
  assert.deepEqual(b.featured.items.map(x=>x.id),['public','range'])
  assert.doesNotMatch(JSON.stringify([a,b]),/PRIVATE|markup|tiers|customer_price|ws_price/)
- assert.deepEqual(reads,[['featured',id],['featured',id+'-hidden'],['featured',id],['featured',id+'-hidden']])
+ const featuredPaths = ['products/'+id,'products/'+id+'-hidden','range_products/'+id]
+ assert.deepEqual(reads,[['featured batch',featuredPaths],['featured batch',featuredPaths]])
  assert.deepEqual(await (await call(id,'view=brand-summary')).json(),{hasBrandedImages:true})
  assert.deepEqual(await (await call(buyerB,'view=brand-summary&customerId='+id)).json(),{hasBrandedImages:false})
  for (const [uid,price,rangePrice] of [[id,13.37,12.5],[buyerB,27.75,8]]) {
