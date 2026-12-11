@@ -127,12 +127,24 @@ export default function FrontPageConfig({ embedded = false }) {
 
   if (cfg === null || products === null) return <LoadingBar />
 
+  const highlights = items.map((item, index) => cfg.manual_highlights ? item.highlighted === true : index === 0)
+  const cardsAfterFeature = new Map()
+  let standardCount = 0
+  for (let index = items.length - 1; index >= 0; index--) {
+    if (highlights[index]) {
+      cardsAfterFeature.set(items[index].id, standardCount)
+      standardCount = 0
+    } else {
+      standardCount++
+    }
+  }
+
   return (
     <div className={embedded ? 'p-4 md:p-6' : 'p-4 md:p-6 max-w-4xl'}>
       {!embedded && <h1 className="text-xl md:text-2xl mb-1">Front Page Configuration</h1>}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
         <p className="text-sm text-ink-60">
-          Drag the handles to set the buyer homepage order. Select Feature product to give a card more space in that order.
+          Drag to arrange products. Keep standard cards between featured products in pairs (2, 4, 6…).
         </p>
         <button type="button" disabled={status === 'saving'} onClick={() => setPickerFor('new')} className="btn-primary">
           <Plus size={16} aria-hidden="true" /> Add product
@@ -142,13 +154,20 @@ export default function FrontPageConfig({ embedded = false }) {
       {status === 'saved' && <p role="status" className="text-xs text-emerald-600 mb-4">Saved.</p>}
       {status && typeof status === 'string' && status.startsWith('Error') && <p role="alert" className="text-xs text-red-600 mb-4">{status}</p>}
       {!status && <div className="mb-4" />}
+      {standardCount % 2 === 1 && (
+        <p className="mb-4 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          {standardCount} standard {standardCount === 1 ? 'card' : 'cards'}{cardsAfterFeature.size > 0 && ' before the first featured product'} · 1 unpaired
+        </p>
+      )}
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={items.map(item => item.id)} strategy={rectSortingStrategy}>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             {items.map((it, i) => {
               const meta = products[`${it.product_type}:${it.product_id}`]
-              const highlighted = cfg.manual_highlights ? it.highlighted === true : i === 0
+              const highlighted = highlights[i]
+              const cardsAfter = cardsAfterFeature.get(it.id) ?? 0
+              const unpaired = cardsAfter % 2 === 1
               const saving = status === 'saving'
               return (
                 <SortableFrontPageCard key={it.id} id={it.id} name={productName(it)} disabled={saving || items.length < 2}>
@@ -172,6 +191,12 @@ export default function FrontPageConfig({ embedded = false }) {
                         </button>
                       )}
                     </div>
+                    {highlighted && (
+                      <p className={`mb-2 px-2 py-1 text-xs ${unpaired ? 'bg-amber-50 text-amber-800' : 'bg-ivory text-ink-60'}`}>
+                        {cardsAfter} standard {cardsAfter === 1 ? 'card follows' : 'cards follow'}
+                        {unpaired && ' · 1 unpaired'}
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button type="button" onClick={() => move(i, i - 1)} disabled={saving || i === 0}
                         className="p-1 rounded-none border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move earlier">

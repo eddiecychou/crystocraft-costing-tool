@@ -353,14 +353,11 @@
     @apply bg-white overflow-hidden;
   }
 
-  /* Give highlights two columns in sequence. Short rows share their
-     remaining width without pulling products out of order. */
+  /* Use even column counts so standard cards can pair around a highlight.
+     Short rows share their width in the saved order. */
   .homepage-products {
     --columns: 2;
-    @apply flex flex-wrap;
-  }
-  @screen sm {
-    .homepage-products { --columns: 3; }
+    @apply flex flex-wrap justify-center;
   }
   @screen lg {
     .homepage-products { --columns: 4; }
@@ -377,6 +374,9 @@
   .homepage-product-content {
     @apply flex h-full min-w-0 flex-col;
   }
+  .homepage-products > .homepage-product-standard {
+    max-width: calc((100% - 1px) / 2);
+  }
   .homepage-product-standard .homepage-product-content {
     @apply justify-center;
   }
@@ -386,18 +386,10 @@
   @screen sm {
     .homepage-product-featured .homepage-product-photo { aspect-ratio: 4 / 3; }
   }
-  @container (min-width: 20rem) {
-    .homepage-product-standard .homepage-product-content {
-      @apply grid grid-cols-2 items-center;
-    }
-  }
   @container (min-width: 40rem) {
     .homepage-product-featured .homepage-product-content,
     .homepage-product-lead .homepage-product-content {
       @apply grid grid-cols-2 items-center;
-    }
-    .homepage-product-standard .homepage-product-content {
-      grid-template-columns: 16rem minmax(0, 1fr);
     }
   }
 
