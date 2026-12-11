@@ -18,7 +18,7 @@ import { Check, Search } from 'lucide-react'
 // for one specific client must never even be selectable here (the same leak
 // this codebase has hit twice before in other surfaces — see
 // sensitiveImages.js and CorporateShop.jsx's resolveSafeImage comment).
-export default function FrontPageProductPicker({ initialProduct = null, currentImage, onSelect, onClose }) {
+export default function FrontPageProductPicker({ initialProduct = null, currentImage, positions, onSelect, onClose }) {
   const [products, setProducts] = useState(null) // null = loading
   const [search, setSearch] = useState('')
   const [chosen, setChosen] = useState(initialProduct)      // { id, type, name } whose gallery is open
@@ -26,6 +26,7 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
   const [imgLoading, setImgLoading] = useState(true)
   const [selected, setSelected] = useState(currentImage || '')
   const [saving, setSaving] = useState(false)
+  const [position, setPosition] = useState('end')
   const [error, setError] = useState('')
   const dialog = useRef(null)
   useEffect(() => {
@@ -81,7 +82,7 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
   async function save(url) {
     if (saving) return
     setSaving(true); setError('')
-    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}) }
+    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}, position) }
     catch (e) { setError(e.message || 'Could not save the display image. Please try again.') }
     finally { setSaving(false) }
   }
@@ -114,6 +115,18 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
                 className="w-full pl-8 pr-3 py-1.5 text-sm border border-warm-grey rounded-none focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               />
             </div>
+          </div>
+        )}
+
+        {chosen && !initialProduct && positions?.length > 0 && (
+          <div className="px-4 pt-3">
+            <label className="label block mb-1" htmlFor="front-page-position">Place product</label>
+            <select id="front-page-position" className="input" value={position} disabled={saving}
+              onChange={event => setPosition(event.target.value)}>
+              <option value="end">At the end</option>
+              <option value="start">At the start</option>
+              {positions.map(item => <option key={item.value} value={item.value}>After {item.label}</option>)}
+            </select>
           </div>
         )}
 

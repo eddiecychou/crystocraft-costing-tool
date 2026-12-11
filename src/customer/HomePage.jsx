@@ -62,7 +62,7 @@ function FeaturedPhoto({ item, highlighted }) {
   const [gifReady, setGifReady] = useState(false)
   const gif = isGifImageUrl(item.image_url)
   const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
-  const photoClass = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
+  const photoClass = 'absolute inset-0 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300'
   if (gif && item.poster_url) {
     return (
       <>
@@ -70,7 +70,7 @@ function FeaturedPhoto({ item, highlighted }) {
           onLoad={() => setPreviewReady(true)} onError={() => setPreviewReady(true)} />
         {previewReady && (
           <img src={item.image_url} alt="" decoding="async" fetchpriority="low"
-            className={`${photoClass} absolute inset-0 ${gifReady ? 'opacity-100' : 'opacity-0'}`}
+            className={`${photoClass} ${gifReady ? 'opacity-100' : 'opacity-0'}`}
             onLoad={() => setGifReady(true)} />
         )}
       </>
@@ -85,37 +85,31 @@ function FeaturedPhoto({ item, highlighted }) {
   )
 }
 
-function FeaturedProductCard({ item, highlighted = false, split = false }) {
+function FeaturedProductCard({ item, highlighted, legacyLead }) {
   const name = item.name || item.product_id
   const to = `/shop/${item.product_type === 'corp_gift' ? 'corporate' : 'figurine'}/${item.product_id}`
-  const photo = <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} />
-  if (highlighted) {
-    return (
-      <Link to={to}
-        className={`mosaic-tile group grid focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${split ? 'sm:grid-cols-2' : ''}`}>
-        <div className="relative aspect-square bg-ivory-dark overflow-hidden">
-          {photo}
-          {isNew(item) && <NewPill className="absolute top-3 left-3" />}
-        </div>
-        <div className="flex flex-col justify-center gap-2 p-6 md:p-8">
-          <p className="eyebrow text-bronze">Featured</p>
-          <p className="text-xl md:text-3xl text-ink leading-tight line-clamp-3">{name}</p>
-          <span className="mt-1 inline-flex items-center gap-1.5 text-sm text-brand-600 font-medium group-hover:gap-2.5 transition-all">
-            View product <ArrowRight size={15} />
-          </span>
-        </div>
-      </Link>
-    )
-  }
+  const variant = legacyLead ? 'homepage-product-lead' : highlighted ? 'homepage-product-featured' : 'homepage-product-standard'
   return (
     <Link to={to}
-      className="mosaic-tile relative flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
-      <div className="relative aspect-square bg-ivory-dark overflow-hidden">
-        {photo}
-      </div>
-      {isNew(item) && <NewPill className="absolute top-2 left-2" />}
-      <div className="p-3">
-        <p className="text-sm text-ink line-clamp-2 leading-snug">{name}</p>
+      className={`mosaic-tile group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${variant}`}>
+      <div className="homepage-product-content">
+        <div className="homepage-product-photo relative aspect-square grow overflow-hidden">
+          <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} />
+          {isNew(item) && <NewPill className={highlighted ? 'absolute top-3 left-3' : 'absolute top-2 left-2'} />}
+        </div>
+        {highlighted ? (
+          <div className="flex min-w-0 flex-col justify-center gap-2 p-6 md:p-8">
+            <p className="eyebrow text-bronze">Featured</p>
+            <p className="text-xl md:text-3xl text-ink leading-tight break-words line-clamp-3">{name}</p>
+            <span className="mt-1 inline-flex items-center gap-1.5 text-sm text-brand-600 font-medium group-hover:gap-2.5 transition-all">
+              View product <ArrowRight size={15} />
+            </span>
+          </div>
+        ) : (
+          <div className="min-w-0 p-3">
+            <p className="text-sm text-ink break-words line-clamp-2 leading-snug">{name}</p>
+          </div>
+        )}
       </div>
     </Link>
   )
@@ -177,8 +171,6 @@ export default function HomePage({ profile }) {
   const { data } = useCustomerFeatured(profile)
   const featured = data?.featured
   const items = featured?.items || []
-  const highlights = featured?.manual_highlights ? items.filter(item => item.highlighted) : items.slice(0, 1)
-  const regular = featured?.manual_highlights ? items.filter(item => !item.highlighted) : items.slice(1)
   const inviteStatus = useProposalInviteStatus(profile?.customer_id)
 
   // The hero CTA is the customer's most relevant first move, not a generic
@@ -241,16 +233,13 @@ export default function HomePage({ profile }) {
           <p className="eyebrow tracking-[0.08em] text-bronze mb-2">Featured</p>
           <h2 className="text-xl md:text-2xl text-ink mb-1.5">This season's selection</h2>
           <p className="text-sm text-ink-60 mb-6 max-w-2xl">A closer look at new arrivals and pieces we're showing this quarter.</p>
-          {highlights.length > 0 && (
-            <div className={`mosaic-grid ${highlights.length > 1 ? 'sm:grid-cols-2' : ''}`}>
-              {highlights.map(item => <FeaturedProductCard key={item.id} item={item} highlighted split={highlights.length === 1} />)}
-            </div>
-          )}
-          {regular.length > 0 && (
-            <div className={`mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 ${highlights.length ? 'mt-px' : ''}`}>
-              {regular.map(item => <FeaturedProductCard key={item.id} item={item} />)}
-            </div>
-          )}
+          <div className="mosaic-grid homepage-products">
+            {items.map((item, index) => {
+              const legacyLead = !featured.manual_highlights && index === 0
+              const highlighted = featured.manual_highlights ? item.highlighted === true : legacyLead
+              return <FeaturedProductCard key={item.id} item={item} highlighted={highlighted} legacyLead={legacyLead} />
+            })}
+          </div>
         </section>
       )}
 

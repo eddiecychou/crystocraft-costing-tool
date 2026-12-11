@@ -57,6 +57,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     return {ok:true,json:async()=>({featured:{manual_highlights:manualHighlights,items:[
       {id:'g',product_id:'gift',product_type:'corp_gift',image_url:'gift.jpg',name:'Fictional Gift',is_new:true},
       {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',poster_url:'range-preview.webp',name:'Fictional Range',highlighted:true},
+      {id:'s',product_id:'swan',product_type:'range',image_url:'swan.jpg',name:'Fictional Swan'},
       {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.jpg',name:'Fictional Trophy',highlighted:true},
     ]}})}
   })
@@ -95,6 +96,11 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     window.dispatchEvent(new window.Event('focus'))
   })
   assert.doesNotMatch(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/View product/)
+  const cards = [...document.querySelectorAll('.homepage-products > a')]
+  assert.deepEqual(cards.map(card => card.getAttribute('href')), [
+    '/shop/corporate/gift','/shop/figurine/range','/shop/figurine/swan','/shop/corporate/trophy',
+  ])
+  assert.deepEqual(cards.map(card => card.classList.contains('homepage-product-featured')), [false,true,false,true])
   for (const href of ['/shop/figurine/range','/shop/corporate/trophy']) {
     assert.match(document.querySelector(`a[href="${href}"]`).textContent,/View product/)
   }
