@@ -198,7 +198,14 @@ function fitScorePrompt(topicLabel, candidate, historicalHints, targetingNote, m
 // not drafting from scratch — the master subject/body already went through
 // the Compose phase's own draft + refine loop (draft-outreach-topic.js,
 // discuss-outreach-draft.js) before anyone was targeted.
-function personalizePrompt(master, candidate, customerContext, memoryBlock) {
+// Fail closed on conflicting registration copy even if it came from the approved master.
+export function contradictsPortalAccess(candidate, draft) {
+  if (candidate.portalStatus !== 'active') return false
+  const text = (draft.subject + ' ' + draft.body).replace(/\s+/g, ' ')
+  return /\b(?:creat(?:e|ing)|open|set\s*up|make|activate)\b.{0,45}\baccount\b|\b(?:sign[\s-]*up|register(?:ing)?|registration)\b/i.test(text)
+}
+
+export function personalizePrompt(master, candidate, customerContext, memoryBlock) {
   const reminderNote = candidate.previouslyContactedAt
     ? `\n\nIMPORTANT: this person was already told about this on ${candidate.previouslyContactedAt} (per the CRM record) — the owner chose to include them again anyway. Write this as a polite REMINDER or follow-up with clear next steps, not a repeat of the original pitch.`
     : ''
@@ -212,6 +219,9 @@ function personalizePrompt(master, candidate, customerContext, memoryBlock) {
       '- Keep it under 4 sentences.\n' +
       '- Sound like a real person, not a marketing robot.\n' +
       '- Do NOT mention any other customer names.' +
+      (candidate.portalStatus === 'active'
+        ? '\n- This customer already has portal access. Never ask them to register, create an account or sign up, even if the master asks. Invite them to sign in instead. Never mention login tracking.'
+        : candidate.portalStatus === 'invited' ? '\n- The customer already has a portal invitation. Do not ask them to start another registration.' : '') +
       reminderNote +
       `\n\n${EDDIE_STYLE_GUIDE}` +
       (memoryBlock ? `\n\n${memoryBlock}` : '') + '\n\n' +
@@ -244,8 +254,12 @@ async function recentInvoices(supabaseUrl, serviceKey, erpCode) {
   }
 }
 
-function buildCustomerContext(candidate, invoices) {
+export function buildCustomerContext(candidate, invoices) {
   const parts = []
+  if (candidate.portalStatus === 'active') {
+    parts.push('Portal: active. Use existing sign-in only.' + (candidate.lastLoginAt ? ' Last login (private context only): ' + candidate.lastLoginAt : ''))
+  } else if (candidate.portalStatus === 'invited') parts.push('Portal: invitation already issued.')
+  else parts.push('Portal: no linked account recorded.')
   if (candidate.crm_category || candidate.crm_status) {
     parts.push(`Relationship: ${candidate.crm_category || 'unknown'} (${candidate.crm_status || 'unknown'})`)
   }
@@ -375,6 +389,7 @@ export default async function handler(req) {
     const customerContext = buildCustomerContext(candidate, invoices)
     const draft = await callDeepSeek(DEEPSEEK_API_KEY, { ...personalizePrompt(master, candidate, customerContext, globalRulesBlock), temperature: 0.8, maxTokens: 400 })
     if (!draft?.subject || !draft?.body) return null
+    if (contradictsPortalAccess(candidate, draft)) return null
     return {
       customerId: candidate.id,
       customerEmail: candidate.email,

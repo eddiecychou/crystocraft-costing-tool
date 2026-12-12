@@ -9,7 +9,7 @@ import { CustomerPicker } from '../../pages/CustomerAccounts'
 // Presentation only. Page-owned state and callbacks retain all workflow/write boundaries.
 export default function DailyDraftReviewCard({ d, fields, view, actions, limits }) {
   const {
-    isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading,
+    dirty, warning, reviewError, saving, approving, rewriting, sendTime, isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading,
     photoPickerOpenId, linkFormOpenId, productImagesCache, draftLinkUrl, draftLinkTitle, busyId,
     testSentId, addCustomerDone, whatsappOpened, whatsappLogged, addCustomerMode,
     addCustomerBusy, pickerCustomers, addCustomerPickId, addCustomerError, chatInput,
@@ -17,12 +17,13 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
   const {
     setField, removeDraftImage, setPhotoPickerOpenId, ensureProductImages, handleDraftUpload,
     removeDraftLink, setLinkFormOpenId, toggleDraftImage, setDraftLinkUrl, setDraftLinkTitle,
-    applyDraftLink, handleSend, handleSkip, handleBlockOutreach, handleSendTest, openAddCustomer,
+    handleSaveDraft, setSendTime, applyDraftLink, handleSend, handleSkip, handleBlockOutreach, handleSendTest, openAddCustomer,
     setChatOpenId, handleWhatsappOpen, handleLogWhatsapp, setAddCustomerMode,
     setAddCustomerError, handleCreateNewCustomer, setAddCustomerPickId, handleAddAsContact,
     handleSaveNote, handleRememberConclusion, handleRememberRule, setChatInput, handleChatSend,
   } = actions
   const { maxAttachedImages: MAX_ATTACHED_IMAGES, blockDays: BLOCK_DAYS } = limits
+  const approvalBusy = isBusy || saving || draftUploading === d.id || rewriting || isChatBusy
   return (
     <div className="card p-4 space-y-3">
       <div className="flex items-start justify-between gap-4">
@@ -35,6 +36,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
             {d.productName || d.topicLabel} · fit {Math.round((d.fitScore || 0) * 100)}%
             {d.fitReason && <span className="text-ink-60"> — {d.fitReason}</span>}
           </div>
+          {warning && <span className="inline-block mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{warning}</span>}
           {d.contextSources?.length > 0 && (
             <div className="flex items-center gap-2 mt-1">
               {d.contextSources.includes('email') && (
@@ -66,90 +68,99 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
           )}
         </div>
       </div>
-      <input value={fields.subject} onChange={e => setField(d.id, 'subject', e.target.value)}
-        className="input w-full text-sm font-medium" />
-      <textarea value={fields.body} onChange={e => setField(d.id, 'body', e.target.value)}
-        rows={4} className="input w-full text-sm" />
-      <div className="flex items-center gap-2 flex-wrap">
-        {(fields.imageUrls || []).map(url => (
-          <div key={url} className="relative">
-            <img src={url} alt="" className="w-10 h-10 rounded-none object-cover border border-ivory-dark" />
-            <button type="button" onClick={() => removeDraftImage(d, url)}
-              className="absolute -top-1.5 -right-1.5 bg-white rounded-full border border-ivory-dark text-ink-60 hover:text-red-600">
-              <X size={11} />
-            </button>
-          </div>
-        ))}
-        {(fields.imageUrls || []).length < MAX_ATTACHED_IMAGES && (
-          d.productId ? (
-            <button type="button"
-              onClick={() => { setPhotoPickerOpenId(photoPickerOpenId === d.id ? null : d.id); ensureProductImages(d.productId, d.productSource) }}
-              className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5">
-              + Photo
-            </button>
-          ) : (
-            <label className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5 cursor-pointer inline-flex items-center gap-1">
-              {draftUploading === d.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
-              Upload
-              <input type="file" accept="image/*" className="hidden" disabled={draftUploading === d.id}
-                onChange={e => { handleDraftUpload(d, e.target.files?.[0]); e.target.value = '' }} />
-            </label>
-          )
-        )}
-        {(fields.links || []).map(l => (
-          <span key={l.url} className="inline-flex items-center gap-1 text-xs text-ink-60 bg-ivory-light rounded-none px-2 py-1">
-            <Link2 size={11} /> {l.title}
-            <button type="button" onClick={() => removeDraftLink(d, l.url)} className="text-ink-60 hover:text-red-600">
-              <X size={11} />
-            </button>
-          </span>
-        ))}
-        <button type="button" onClick={() => setLinkFormOpenId(linkFormOpenId === d.id ? null : d.id)}
-          className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5">
-          + Link
-        </button>
-      </div>
-
-      {photoPickerOpenId === d.id && (
-        <div className="flex flex-wrap gap-2 border border-ivory-dark rounded-none p-2">
-          {(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).map(img => (
-            <button key={img.id || img.file_url} type="button" onClick={() => toggleDraftImage(d, img.file_url)}
-              className={`relative w-12 h-12 rounded-none overflow-hidden border-2 ${(fields.imageUrls || []).includes(img.file_url) ? 'border-brand-600' : 'border-transparent'}`}>
-              <img src={img.file_url} alt="" className="w-full h-full object-cover" />
-            </button>
+      <fieldset disabled={!!approving} className="min-w-0 space-y-3">
+        <input value={fields.subject} onChange={e => setField(d.id, 'subject', e.target.value)}
+          className="input w-full text-sm font-medium" />
+        <textarea value={fields.body} onChange={e => setField(d.id, 'body', e.target.value)}
+          rows={4} className="input w-full text-sm" />
+        <div className="flex items-center gap-2 flex-wrap">
+          {(fields.imageUrls || []).map(url => (
+            <div key={url} className="relative">
+              <img src={url} alt="" className="w-10 h-10 rounded-none object-cover border border-ivory-dark" />
+              <button type="button" onClick={() => removeDraftImage(d, url)}
+                className="absolute -top-1.5 -right-1.5 bg-white rounded-full border border-ivory-dark text-ink-60 hover:text-red-600">
+                <X size={11} />
+              </button>
+            </div>
           ))}
-          {!(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).length && <div className="text-xs text-ink-60 py-1">No public photos for this product.</div>}
+          {(fields.imageUrls || []).length < MAX_ATTACHED_IMAGES && (
+            d.productId ? (
+              <button type="button"
+                onClick={() => { setPhotoPickerOpenId(photoPickerOpenId === d.id ? null : d.id); ensureProductImages(d.productId, d.productSource) }}
+                className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5">
+                + Photo
+              </button>
+            ) : (
+              <label className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5 cursor-pointer inline-flex items-center gap-1">
+                {draftUploading === d.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                Upload
+                <input type="file" accept="image/*" className="hidden" disabled={draftUploading === d.id}
+                  onChange={e => { handleDraftUpload(d, e.target.files?.[0]); e.target.value = '' }} />
+              </label>
+            )
+          )}
+          {(fields.links || []).map(l => (
+            <span key={l.url} className="inline-flex items-center gap-1 text-xs text-ink-60 bg-ivory-light rounded-none px-2 py-1">
+              <Link2 size={11} /> {l.title}
+              <button type="button" onClick={() => removeDraftLink(d, l.url)} className="text-ink-60 hover:text-red-600">
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+          <button type="button" onClick={() => setLinkFormOpenId(linkFormOpenId === d.id ? null : d.id)}
+            className="text-xs text-ink-60 hover:text-brand-600 border border-dashed border-ivory-dark rounded-none px-2 py-1.5">
+            + Link
+          </button>
         </div>
-      )}
 
-      {linkFormOpenId === d.id && (
-        <div className="border border-ivory-dark rounded-none p-2 space-y-2">
-          <input value={draftLinkUrl[d.id] || ''}
-            onChange={e => setDraftLinkUrl(prev => ({ ...prev, [d.id]: e.target.value }))}
-            placeholder="https://…" className="input w-full text-sm" />
-          <input value={draftLinkTitle[d.id] || ''}
-            onChange={e => setDraftLinkTitle(prev => ({ ...prev, [d.id]: e.target.value }))}
-            placeholder="Link text (optional)" className="input w-full text-sm" />
-          <div className="flex gap-2">
-            <button type="button" onClick={() => applyDraftLink(d)} disabled={!(draftLinkUrl[d.id] || '').trim()} className="btn-secondary text-xs py-1.5 px-3">
-              Attach link
-            </button>
-            <button type="button" onClick={() => setLinkFormOpenId(null)} className="text-xs text-ink-60 hover:text-brand-600">
-              Cancel
-            </button>
+        {photoPickerOpenId === d.id && (
+          <div className="flex flex-wrap gap-2 border border-ivory-dark rounded-none p-2">
+            {(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).map(img => (
+              <button key={img.id || img.file_url} type="button" onClick={() => toggleDraftImage(d, img.file_url)}
+                className={`relative w-12 h-12 rounded-none overflow-hidden border-2 ${(fields.imageUrls || []).includes(img.file_url) ? 'border-brand-600' : 'border-transparent'}`}>
+                <img src={img.file_url} alt="" className="w-full h-full object-cover" />
+              </button>
+            ))}
+            {!(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).length && <div className="text-xs text-ink-60 py-1">No public photos for this product.</div>}
           </div>
-        </div>
-      )}
-      {/* flex-wrap: this row overflowed horizontally on both desktop
-          and mobile once "Send test to myself" (V8.7) joined
-          Send/Skip/Already in contact — four full-width buttons plus
-          the trailing actions never fit one line below ~1400px, and
-          a non-wrapping flex row just clips/scrolls instead of
-          reflowing. gap-y-2 gives wrapped rows breathing room. */}
+        )}
+
+        {linkFormOpenId === d.id && (
+          <div className="border border-ivory-dark rounded-none p-2 space-y-2">
+            <input value={draftLinkUrl[d.id] || ''}
+              onChange={e => setDraftLinkUrl(prev => ({ ...prev, [d.id]: e.target.value }))}
+              placeholder="https://…" className="input w-full text-sm" />
+            <input value={draftLinkTitle[d.id] || ''}
+              onChange={e => setDraftLinkTitle(prev => ({ ...prev, [d.id]: e.target.value }))}
+              placeholder="Link text (optional)" className="input w-full text-sm" />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => applyDraftLink(d)} disabled={!(draftLinkUrl[d.id] || '').trim()} className="btn-secondary text-xs py-1.5 px-3">
+                Attach link
+              </button>
+              <button type="button" onClick={() => setLinkFormOpenId(null)} className="text-xs text-ink-60 hover:text-brand-600">
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </fieldset>
+      {reviewError && <p role="alert" className="text-sm text-red-700">{reviewError}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-secondary" disabled={!dirty || approvalBusy} onClick={() => handleSaveDraft(d)}>Save draft</button>
+        <span role="status" className="text-xs text-ink-70">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
+      </div>
       <div className="flex items-center gap-2 flex-wrap gap-y-2">
-        <button onClick={() => handleSend(d)} disabled={isBusy} className="btn-primary shrink-0 inline-flex items-center gap-1.5">
+        <select aria-label="Schedule time" className="input text-sm max-w-full w-auto" value={sendTime}
+          disabled={approvalBusy} onChange={e => setSendTime(e.target.value)}>
+          <option value="next">Next 5-minute run</option>
+          <option value="tomorrow">Tomorrow · 00:00 UTC</option>
+        </select>
+        <button type="button" className="btn-secondary" disabled={approvalBusy} onClick={() => handleSend(d, 'schedule')}>
+          {approving === 'schedule' ? 'Scheduling…' : 'Approve & Schedule'}
+        </button>
+        <button onClick={() => handleSend(d)} disabled={approvalBusy} className="btn-primary shrink-0 inline-flex items-center gap-1.5">
           {isBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-          {isBusy ? 'Sending…' : 'Send'}
+          {approving === 'send' ? 'Sending…' : 'Send'}
         </button>
         <button onClick={() => handleSkip(d)} disabled={isBusy} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
           <SkipForward size={14} /> Skip

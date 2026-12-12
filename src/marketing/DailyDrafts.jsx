@@ -10,8 +10,8 @@ import DailyDraftsSentHistory from '../components/marketing/DailyDraftsSentHisto
 import DailyDraftsTargeting from '../components/marketing/DailyDraftsTargeting'
 import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachDaysAgo as daysAgo, outreachBlocked } from '../outreachTiming.js'
 import { useRole } from '../access'
-import { formatOcDate } from '../ocTime.js'
-import { useEffect, useMemo, useState } from 'react'
+import { asOcDate, formatOcDate, formatOcDateTime } from '../ocTime.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   collection, collectionGroup, doc, getDoc, getDocs, query, where,
   serverTimestamp, updateDoc,
@@ -19,10 +19,10 @@ import {
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { db, storage, authedUser } from '../firebase'
 import { loadCustomers, primaryContact, getCustomer, saveCustomer, CRM_CATEGORIES } from '../domain/customer'
-import { normalizeContact, markContactOutreach, blockContactOutreach, promoteContactsToCustomers, linkContactToCustomer } from '../domain/marketingContact'
+import { normalizeContact, blockContactOutreach, promoteContactsToCustomers, linkContactToCustomer } from '../domain/marketingContact'
 import {
   listPendingDrafts, listScheduledDrafts, listDraftsForTopic, listSentDrafts, listRecentDecisions,
-  createDrafts, markDraftSent, markDraftReplied, skipDraft, deleteAllPending,
+  createDrafts, saveDraftEdits, markDraftReplied, skipDraft, deleteAllPending,
   appendMemoryConclusion,
 } from '../domain/outreachDrafts'
 import {
@@ -32,7 +32,8 @@ import {
 } from '../domain/draftMemoryRules'
 import { addInteraction } from '../domain/interactionLog'
 import { listTopicTemplates, saveTopicTemplate, updateTopicTemplate, deleteTopicTemplate } from '../domain/outreachTopicTemplates'
-import { createExactDrafts, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
+import { draftFields, engagementWindow, greetingWarning, outreachHold, recentVisitor, reviewSnapshot } from '../dailyDraftReview.js'
+import { createExactDrafts, reviewDailyDraft, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
 import { isPublicVisible } from '../constants'
 import { loadBlogProducts, loadBlogImages } from '../productSource'
 
@@ -82,12 +83,12 @@ function customerToEntity(c) {
   // the "actually dead"/"stop emailing them" exception the comment above
   // describes — everything else about an inactive account still gets
   // suggested, a confirmed-dead address or a spam complaint doesn't.
-  if (c.email_bounced || c.email_complained) return null
+  if (outreachHold(c) || c.email_bounced || c.email_complained) return null
   const contact = primaryContact(c.contacts)
   const email = contact?.email?.trim().toLowerCase()
   if (!email) return null
   return {
-    source: 'customer', id: c.id, name: c.company_name, email,
+    source: 'customer', id: c.id, name: c.company_name, contactName: contact.name || '', email,
     // Retail Customer segment (2026-08-22) — lets the audience filter below
     // separate WooCommerce retail buyers from B2B customers. Most EXISTING
     // B2B customers have never had this set (null, not explicitly 'b2b') —
@@ -148,7 +149,7 @@ function customerToEntity(c) {
 // tracking; including them again here would double-message the same real
 // inbox from two records with no shared suppression state.
 function contactToEntity(c) {
-  if (c.source_import === 'wordpress_signup') return null
+  if (outreachHold(c) || c.source_import === 'wordpress_signup') return null
   if (c.status !== 'subscribed' || !c.emailable) return null
   if (!c.audiences.includes('trade')) return null
   if (c.possible_customer_match) return null
@@ -232,7 +233,8 @@ function eligibleCandidates(entities, excludedIds, excludedEmails) {
   // favor whichever source happened to be concatenated first.
   pool.sort((a, b) => daysAgo(b.lastOutreachAt) - daysAgo(a.lastOutreachAt) || Math.random() - 0.5)
   return pool.slice(0, MAX_CANDIDATES).map(e => ({
-    id: e.id, name: e.name, email: e.email, source: e.source,
+    id: e.id, name: e.name, email: e.email, source: e.source, contactName: e.contactName || '',
+    portalStatus: e.portalStatus || 'none', lastLoginAt: e.lastLoginAt || null,
     crm_category: e.crm_category, crm_status: e.crm_status, notes: e.notes, erp_code: e.erp_code,
     country: e.country, emailSummary: e.emailSummary || null,
     // Carried through so handleGenerate's post-generation re-attach step
@@ -324,6 +326,32 @@ async function checkAlreadyContacted(topicLabel) {
   return map
 }
 
+// Check only engagement matches. A migrated lead keeps its own log, so
+// include the previous roots. Never fall back to everyone on a failed read.
+async function withoutNewInteractions(entities, sent, customers) {
+  const matches = engagementWindow(sent)
+  const byId = new Map(customers.map(c => [c.id, c]))
+  const result = []
+  for (const entity of entities) {
+    const prior = matches.get(entity?.email)
+    if (!prior || ![prior.personId, prior.customerId].includes(entity.id)) continue
+    const roots = entity.source === 'customer'
+      ? [['customers', entity.id], ...(byId.get(entity.id)?.linked_marketing_contact_ids || []).map(id => ['marketing_contacts', id])]
+      : [['marketing_contacts', entity.id]]
+    const sentAt = asOcDate(prior.sentAt)
+    const logs = await Promise.all(roots.map(([source, id]) =>
+      getDocs(query(collection(db, source, id, 'enquiries'), where('date', '>', sentAt)))))
+    // Older Send wrote the interaction a moment after the sent timestamp.
+    const ownLog = 'Sent Daily Drafts outreach email — ' + prior.draftSubject + '\n\n' + prior.draftBody
+    if (logs.some(log => log.docs.some(doc => {
+      const row = doc.data()
+      return !(row.channel === 'Email' && row.description === ownLog && asOcDate(row.date) - sentAt < 60000)
+    }))) continue
+    result.push(entity)
+  }
+  return result
+}
+
 // Matches CustomerDetail.jsx's Compose Message channel list (which already
 // distinguishes WhatsApp Business from Personal WhatsApp) plus WeChat, which
 // exists nowhere in this app's channel enums yet despite being a real
@@ -388,6 +416,13 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
   const [edits, setEdits] = useState({}) // draftId -> { subject, body, imageUrls, links }
+  const latestEdits = useRef({})
+  const savedCopies = useRef(new Map())
+  const writes = useRef(new Map())
+  const [saving, setSaving] = useState({})
+  const [reviewErrors, setReviewErrors] = useState({})
+  const [approving, setApproving] = useState({})
+  const [sendTimes, setSendTimes] = useState({})
   // draftId of the test send that just completed — a brief inline confirmation
   // ("Sent to you@..."), not persisted anywhere (a test send is deliberately
   // invisible to Firestore/engagement tracking, see handleSendTest below).
@@ -599,7 +634,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [linkFormOpenId, setLinkFormOpenId] = useState(null)
   const [draftLinkUrl, setDraftLinkUrl] = useState({}) // draftId -> string
   const [draftLinkTitle, setDraftLinkTitle] = useState({}) // draftId -> string
-  const [draftUploading, setDraftUploading] = useState(null)
+  const [uploading, setUploading] = useState({})
 
   // "Log a reply" mini-form on Sent cards — channel + optionally the pasted
   // reply text, since replies mostly land on WhatsApp/WeChat/Alibaba, not
@@ -806,6 +841,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
       const excludedIds = new Set(alreadyDrafted.map(d => d.customerId))
       const excludedEmails = new Set(alreadyDrafted.map(d => (d.customerEmail || '').trim().toLowerCase()).filter(Boolean))
 
+      // A duplicate lead at a held company's address must not slip back in
+      // after the primary customer was filtered out.
+      for (const row of [...customers, ...contacts]) {
+        if (!outreachHold(row)) continue
+        for (const email of [row.email, row.contact_email, ...(row.contact_emails || []), ...(row.contacts || []).map(c => c.email)]) {
+          if (email) excludedEmails.add(email.trim().toLowerCase())
+        }
+      }
+
       // CRM Interaction Log check — the REAL complete history, not just what
       // this app has sent. Best-effort: a missing collection-group index/
       // rule shouldn't crash the whole generate, just skip this extra filter.
@@ -825,7 +869,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
       // leads (retail leads are already excluded upstream) — there is no
       // such thing as a "retail contact" in this pool, so the retail
       // audience is customer-sourced only.
+      const { customers: portals } = await reviewDailyDraft({ action: 'portal' })
+      if (!portals || typeof portals !== 'object') throw Error('Portal history unavailable. Try again.')
       let sourceCustomers=customers
+      if (contactMode === 'visitors') {
+        const activity = await fetchCustomerActivity()
+        const history = new Map(activity.customers.map(row => [row.customerId, row]))
+        const now = Date.now()
+        sourceCustomers = customers.filter(c => isDashboardB2B(c) && recentVisitor(portals[c.id], history.get(c.id), now))
+      }
       if(contactMode==='quiet90'){
         setContactReview('')
         const activity=await fetchCustomerActivity()
@@ -835,13 +887,14 @@ export default function DailyDrafts({initialContactMode='all'}) {
       }
       let customerEntities = sourceCustomers.map(c=>{
         const entity=customerToEntity(c)
+        if (entity && portals[c.id]) Object.assign(entity, portals[c.id])
         if(entity&&contactMode==='quiet90'){
           const current=[c.sales_pipeline?.status==='active'?c.sales_pipeline.detail:'',...(c.dashboard_work?.stages||[]).map(s=>WORK_STAGES[s])].filter(Boolean).join(' · ')
           if(current)entity.notes=[entity.notes,`Current ongoing work (preserve this context): ${current}`].filter(Boolean).join('\n')
         }
         return entity
       })
-      if (contactMode==='quiet90') {
+      if (contactMode==='quiet90' || contactMode==='visitors') {
         if(categoryFilter.length)customerEntities=customerEntities.filter(e=>e&&categoryFilter.includes(e.crm_category))
       } else if (audienceFilter === 'retail') {
         customerEntities = customerEntities.filter(e => e && e.customer_type === 'retail')
@@ -849,9 +902,14 @@ export default function DailyDrafts({initialContactMode='all'}) {
         customerEntities = customerEntities.filter(e => e && e.customer_type !== 'retail')
         if (categoryFilter.length) customerEntities = customerEntities.filter(e => categoryFilter.includes(e.crm_category))
       }
-      const entities = contactMode==='quiet90'||audienceFilter === 'retail'
+      let entities = contactMode==='quiet90' || contactMode==='visitors' || audienceFilter === 'retail'
         ? customerEntities
         : [...customerEntities, ...contacts.map(contactToEntity)]
+      if (contactMode === 'engaged') {
+        const matches = entities.filter(e => e && !excludedIds.has(e.id) && !excludedEmails.has(e.email) &&
+          !outreachBlocked(e.blockOutreachUntil) && daysAgo(e.lastOutreachAt) >= COOLDOWN_DAYS)
+        entities = await withoutNewInteractions(matches, await listSentDrafts(), customers)
+      }
       let candidates = eligibleCandidates(entities, excludedIds, excludedEmails)
       if (includeAlreadyContacted) {
         candidates = candidates.map(c => {
@@ -876,10 +934,12 @@ export default function DailyDrafts({initialContactMode='all'}) {
       // carried. Re-attach whatsapp/whatsapp_personal/whatsapp_business from
       // the original candidate by id so createDrafts can snapshot them.
       const candidatesById = new Map(candidates.map(c => [c.id, c]))
-      const withWhatsapp = generated.map(d => {
+      const withWhatsapp = generated.filter(d => candidatesById.has(d.customerId)).map(d => {
         const cand = candidatesById.get(d.customerId)
-        return cand ? { ...d, whatsapp: cand.whatsapp, whatsapp_personal: cand.whatsapp_personal, whatsapp_business: cand.whatsapp_business } : d
+        return { ...d, customerEmail: cand.email, source: cand.source, contactName: cand.contactName,
+          whatsapp: cand.whatsapp, whatsapp_personal: cand.whatsapp_personal, whatsapp_business: cand.whatsapp_business }
       })
+      if (!withWhatsapp.length) throw Error('No matching recipients returned. Please try again.')
       await createDrafts(
         { topicLabel, productId: linkedProduct?.id || null, productName: linkedProduct?.name || null, productSource: linkedProduct?.source || null },
         withWhatsapp,
@@ -894,83 +954,95 @@ export default function DailyDrafts({initialContactMode='all'}) {
     }
   }
 
-  // imageUrls/links start from whatever the compose phase attached (see
-  // handleGenerate), but are editable per draft below — add/remove
-  // independent of what the batch default was. `d.blogLink` is read as a
-  // fallback for drafts created before V8.1's move to a `links` array.
+  // Async uploads and bulk rewrites must use the latest previous fields,
+  // including edits made while awaiting a response. No writes inside React updaters.
   function fieldsFor(d) {
-    return edits[d.id] || {
-      subject: d.draftSubject, body: d.draftBody, imageUrls: d.imageUrls || [],
-      links: d.links || (d.blogLink ? [d.blogLink] : []),
-    }
-  }
-  // Deliberately does NOT call fieldsFor() here (bug-fix pack C-01) — fieldsFor
-  // reads the component's `edits` state via closure, which is frozen at
-  // whatever render created THIS specific setField instance. handleBulkRewrite
-  // holds onto one setField closure for its whole loop (many awaited network
-  // calls, no re-render in between from its own perspective), so every
-  // fieldsFor() call inside it was reading edits as of the render where "Apply
-  // to all" was clicked — not the true latest state. It happened to
-  // self-correct via prev[draftId] winning in the spread for keys already
-  // touched, but that's incidental, not guaranteed — the one thing genuinely
-  // safe to rely on inside a setState updater is `prev`, so the base now comes
-  // from prev[draftId] first and only falls back to the ORIGINAL Firestore
-  // draft fields (which don't change and need no closure) when this key has
-  // never been touched at all.
-  function setField(draftId, key, value) {
-    setEdits(prev => {
-      if (prev[draftId]) return { ...prev, [draftId]: { ...prev[draftId], [key]: value } }
-      const d = drafts.find(x => x.id === draftId)
-      const base = d
-        ? { subject: d.draftSubject, body: d.draftBody, imageUrls: d.imageUrls || [], links: d.links || (d.blogLink ? [d.blogLink] : []) }
-        : {}
-      return { ...prev, [draftId]: { ...base, [key]: value } }
-    })
+    return latestEdits.current[d.id] || draftFields(d)
   }
 
-  async function handleSend(d) {
-    const { subject, body, imageUrls, links } = fieldsFor(d)
+  function setField(draftId, key, value) {
+    const d = drafts.find(row => row.id === draftId)
+    if (!d) return
+    if (!savedCopies.current.has(draftId)) savedCopies.current.set(draftId, d)
+    const update = prev => {
+      const current = prev[draftId] || draftFields(d)
+      const next = typeof value === 'function' ? value(current[key]) : value
+      return { ...prev, [draftId]: { ...current, [key]: next } }
+    }
+    latestEdits.current = update(latestEdits.current)
+    setEdits(prev => update(prev))
+    if (key === 'imageUrls' || key === 'links') handleSaveDraft(d)
+  }
+
+  function persist(d, fields) {
+    const id = d.id
+    const changes = { draftSubject: fields.subject, draftBody: fields.body, imageUrls: fields.imageUrls, links: fields.links }
+    setReviewErrors(prev => ({ ...prev, [id]: '' }))
+    setSaving(prev => ({ ...prev, [id]: true }))
+    // Serialize per card so an earlier attachment save cannot land last.
+    const write = (writes.current.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
+      await saveDraftEdits(id, changes, savedCopies.current.get(id) || d)
+      savedCopies.current.set(id, { ...d, ...changes })
+      setDrafts(prev => prev.map(row => row.id === id ? { ...row, ...changes } : row))
+    }).finally(() => {
+      if (writes.current.get(id) !== write) return
+      writes.current.delete(id)
+      setSaving(prev => ({ ...prev, [id]: false }))
+    })
+    writes.current.set(id, write)
+    return write
+  }
+
+  async function handleSaveDraft(d) {
+    setError('')
+    try { await persist(d, fieldsFor(d)) }
+    catch (e) { setReviewErrors(prev => ({ ...prev, [d.id]: e.message || 'Could not save. Your edits are still here.' })) }
+  }
+
+  async function handleSend(d, action = 'send') {
+    const fields = fieldsFor(d)
+    if (!fields.subject?.trim() || !fields.body?.trim()) {
+      setReviewErrors(prev => ({ ...prev, [d.id]: 'Enter a subject and message first.' }))
+      return
+    }
+    setApproving(prev => ({ ...prev, [d.id]: action }))
+    setError('')
+    try {
+      await persist(d, fields)
+      if (latestEdits.current[d.id] && fields !== latestEdits.current[d.id]) throw Error('Draft changed. Review it again before approving.')
+      const tomorrow = action === 'schedule' && sendTimes[d.id] === 'tomorrow'
+      const result = await reviewDailyDraft({ action, draftId: d.id, reviewed: reviewSnapshot(d, fields),
+        ...(tomorrow ? { sendAt: (Math.floor(Date.now() / 86400000) + 1) * 86400000 } : {}) })
+      if (!result.queued && !result.sent) throw Error('Reload to check the delivery status.')
+      setDrafts(prev => prev.filter(row => row.id !== d.id))
+      if (result.queued) {
+        setScheduledDrafts(prev => [...prev.filter(row => row.id !== d.id),
+          { ...d, queuedSubject: fields.subject, scheduledAt: result.nextAt }])
+      } else reloadSent()
+    } catch (e) {
+      setReviewErrors(prev => ({ ...prev, [d.id]: e.message || 'Approval failed.' }))
+    } finally {
+      setApproving(prev => ({ ...prev, [d.id]: null }))
+    }
+  }
+
+  async function handleCancel(d) {
     setBusyId(d.id); setError('')
     try {
-      // recipientKind/recipientId: correlation for resend-webhook.js, so a
-      // bounce/complaint on this send can update the actual customer/contact
-      // record, not just this draft's own engagement flag (bug-fix pack C-04).
-      const result = await sendPersonalEmail({
-        customerEmail: d.customerEmail, subject, body, draftId: d.id, imageUrls, links,
-        recipientKind: d.source === 'contact' ? 'contact' : 'customer', recipientId: d.customerId,
-      })
-      if (result?.queued) {
-        setDrafts(prev => prev.filter(row=>row.id !== d.id))
-        setScheduledDrafts(prev => [...prev.filter(row=>row.id!==d.id),{...d,queuedSubject:subject}])
-        return
-      }
-      const user = await authedUser()
-      await markDraftSent(d.id, user?.uid)
-      if (d.source === 'contact') {
-        await markContactOutreach(d.customerId)
-      } else {
-        await updateDoc(doc(db, 'customers', d.customerId), { lastOutreachAt: serverTimestamp() })
-      }
-      // Auto-logged for BOTH sources as of V8.9 — see logInteraction's comment.
-      await logInteraction(d.source, d.customerId, {
-        description: `Sent Daily Drafts outreach email — ${subject}\n\n${body}`,
-        channel: 'Email',
-        productInterest: d.topicLabel || d.productName,
-      })
-      setDrafts(prev => prev.filter(x => x.id !== d.id))
-      reloadSent()
-    } catch (e) {
-      setError(e.message || 'Send failed.')
-    } finally {
-      setBusyId(null)
-    }
+      await reviewDailyDraft({ action: 'cancel', draftId: d.id })
+      savedCopies.current.delete(d.id)
+      const clear = prev => { const next = { ...prev }; delete next[d.id]; return next }
+      latestEdits.current = clear(latestEdits.current)
+      setEdits(clear)
+      reload()
+    } catch (e) { setError(e.message || 'Could not cancel the send.') }
+    finally { setBusyId(null) }
   }
 
   // "Send test to myself" (owner, 2026-08-22) — Mailchimp used to offer
   // exactly this: see how the actual email renders before it goes to a real
-  // customer. Deliberately a THIN wrapper around the same send path handleSend
-  // uses, not a separate preview renderer — an inbox is the only place that
-  // actually proves subject line, image sizing, link formatting, and the
+  // customer. The self-test and reviewed queue share one renderer. An inbox
+  // shows the subject line, image sizing, link formatting, and the
   // reply-to address all look right, the way DailyDrafts.jsx's own on-screen
   // edit form cannot.
   //
@@ -982,7 +1054,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
   //      without a draftId, send-personal-email.js attaches no Resend tags,
   //      so a test send can never surface as a false "delivered/opened" event
   //      on the real draft via resend-webhook.js.
-  //   3. markDraftSent/lastOutreachAt/logInteraction are never called — the
+  //   3. The self-test never writes the draft or interaction log. The
   //      draft stays exactly where it was, in pending_review, fully editable
   //      and re-testable as many times as needed before the real Send.
   async function handleSendTest(d) {
@@ -1130,21 +1202,20 @@ export default function DailyDrafts({initialContactMode='all'}) {
   }
 
   function toggleDraftImage(d, url) {
-    const cur = fieldsFor(d).imageUrls || []
-    const next = cur.includes(url) ? cur.filter(u => u !== url) : (cur.length < MAX_ATTACHED_IMAGES ? [...cur, url] : cur)
-    setField(d.id, 'imageUrls', next)
+    setField(d.id, 'imageUrls', cur => cur.includes(url) ? cur.filter(u => u !== url) :
+      (cur.length < MAX_ATTACHED_IMAGES ? [...cur, url] : cur))
   }
   function removeDraftImage(d, url) {
-    setField(d.id, 'imageUrls', (fieldsFor(d).imageUrls || []).filter(u => u !== url))
+    setField(d.id, 'imageUrls', cur => cur.filter(u => u !== url))
   }
   function removeDraftLink(d, url) {
-    setField(d.id, 'links', (fieldsFor(d).links || []).filter(l => l.url !== url))
+    setField(d.id, 'links', cur => cur.filter(l => l.url !== url))
   }
   function applyDraftLink(d) {
     const url = (draftLinkUrl[d.id] || '').trim()
     if (!url) return
     const title = (draftLinkTitle[d.id] || '').trim() || url
-    setField(d.id, 'links', [...(fieldsFor(d).links || []), { title, url }])
+    setField(d.id, 'links', cur => [...cur, { title, url }])
     setDraftLinkUrl(prev => ({ ...prev, [d.id]: '' }))
     setDraftLinkTitle(prev => ({ ...prev, [d.id]: '' }))
     setLinkFormOpenId(null)
@@ -1154,14 +1225,14 @@ export default function DailyDrafts({initialContactMode='all'}) {
   // direct upload instead, same helper the Compose phase uses.
   async function handleDraftUpload(d, file) {
     if (!file || (fieldsFor(d).imageUrls || []).length >= MAX_ATTACHED_IMAGES) return
-    setDraftUploading(d.id); setError('')
+    setUploading(prev => ({ ...prev, [d.id]: true })); setError('')
     try {
       const url = await uploadImage(file)
-      setField(d.id, 'imageUrls', [...(fieldsFor(d).imageUrls || []), url])
+      setField(d.id, 'imageUrls', cur => cur.length < MAX_ATTACHED_IMAGES ? [...cur, url] : cur)
     } catch (e) {
       setError(e.message || 'Upload failed.')
     } finally {
-      setDraftUploading(null)
+      setUploading(prev => ({ ...prev, [d.id]: false }))
     }
   }
 
@@ -1398,8 +1469,12 @@ export default function DailyDrafts({initialContactMode='all'}) {
 
         {drafts.length === 0 && <div className="text-sm text-ink-60">No drafts waiting — generate some above.</div>}
         {drafts.map(d => {
-          const fields = fieldsFor(d)
-          const isBusy = busyId === d.id
+          const fields = edits[d.id] || draftFields(d)
+          const isBusy = busyId === d.id || !!approving[d.id]
+          const dirty = JSON.stringify(reviewSnapshot(d)) !== JSON.stringify(reviewSnapshot(d, fields))
+          const contact = pickerCustomers?.find(c => c.id === d.customerId)?.contacts?.find(c =>
+            c.email?.trim().toLowerCase() === d.customerEmail?.toLowerCase())
+          const warning = greetingWarning(d.customerEmail, contact?.name || d.contactName || (d.source === 'contact' ? d.customerName : ''))
           const isChatOpen = chatOpenId === d.id
           const isChatBusy = chatBusy === d.id
           const history = chatHistory[d.id] || []
@@ -1407,13 +1482,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
           return (
             <DailyDraftReviewCard key={d.id} d={d} fields={fields}
               view={{
-                isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading,
+                dirty, warning, reviewError: reviewErrors[d.id], saving: saving[d.id], approving: approving[d.id], sendTime: sendTimes[d.id] || 'next',
+                rewriting: bulkRewriteBusy, isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading: uploading[d.id] ? d.id : null,
                 photoPickerOpenId, linkFormOpenId, productImagesCache, draftLinkUrl,
                 draftLinkTitle, busyId, testSentId, addCustomerDone, whatsappOpened,
                 whatsappLogged, addCustomerMode, addCustomerBusy, pickerCustomers: pickerCustomers || [],
                 addCustomerPickId, addCustomerError, chatInput,
               }}
               actions={{
+                handleSaveDraft, setSendTime: time => setSendTimes(prev => ({ ...prev, [d.id]: time })),
                 setField, removeDraftImage, setPhotoPickerOpenId, ensureProductImages,
                 handleDraftUpload, removeDraftLink, setLinkFormOpenId, toggleDraftImage,
                 setDraftLinkUrl, setDraftLinkTitle, applyDraftLink, handleSend, handleSkip,
@@ -1433,8 +1510,9 @@ export default function DailyDrafts({initialContactMode='all'}) {
         <h3 className="font-medium">Scheduled Daily Drafts</h3>
         {scheduledDrafts.map(d => <div key={d.id} className="border-t border-warm-grey py-2 flex flex-wrap items-center justify-between gap-2">
           <div><p>{d.queuedSubject || d.draftSubject}</p><p className="text-sm text-ink-60">{d.customerName || d.customerEmail}</p>
+            {d.scheduledAt && <p className="text-xs text-ink-60">Scheduled from {formatOcDateTime(d.scheduledAt)} HKT · subject to daily allowance</p>}
             {d.queuedMailError && <p role="alert">{d.queuedMailError}</p>}</div>
-          <button type="button" className="btn-secondary" disabled={busyId === d.id} onClick={() => handleSkip(d)}>Cancel scheduled send</button>
+          <button type="button" className="btn-secondary" disabled={busyId === d.id} onClick={() => handleCancel(d)}>Cancel scheduled send</button>
         </div>)}
       </section>}
 

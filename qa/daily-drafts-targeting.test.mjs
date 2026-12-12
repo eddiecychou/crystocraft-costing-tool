@@ -150,3 +150,51 @@ test('staff cannot open the exact customer picker', async () => {
   await readyMaster()
   assert(![...contactMode().options].some(option => option.value === 'exact'))
 })
+
+test('VIP tags suppress automatic drafts and duplicate leads, and block exact selection', async () => {
+  f.customers[0].tags = ['OUTREACH Strategy Pending']
+  f.customers[1].tags = [' outreach HOLD ']
+  f.contacts = [{ id: 'duplicate', email: 'trade@example.test', status: 'subscribed', emailable: true, audiences: ['trade'], tags: [] }]
+  await readyMaster()
+  await click(button('Generate Drafts'))
+  assert.equal(generated(), undefined)
+  await change(contactMode(), 'exact')
+  await change(panel().querySelector('input[type=search]'), 'trade')
+  assert.match(panel().textContent, /Outreach on hold/)
+  assert.equal(button('Select'), undefined)
+})
+
+test('recent visitors are opt-in with portal context, known quiet history, B2B and cooldowns', async () => {
+  const active = { portalStatus: 'active', lastLoginAt: daysAgo(5) }
+  f.handlers.reviewDailyDraft = () => ({ customers: { trade: active, gift: active, retail: active } })
+  f.handlers.fetchCustomerActivity = () => ({ customers: f.customers.map(c => ({
+    customerId: c.id, historyState: 'known', lastContactAt: daysAgo(c.id === 'gift' ? 13 : 20),
+  })) })
+  await readyMaster()
+  await change(contactMode(), 'visitors')
+  assert.equal(generated(), undefined)
+  assert.equal(f.calls.some(c => c[0] === 'reviewDailyDraft'), false)
+  await click(button('Generate Drafts'))
+  assert.deepEqual(candidateIds(), ['trade'])
+  assert.equal(generated()[3][0].portalStatus, 'active')
+  assert.equal(generated()[3][0].lastLoginAt, active.lastLoginAt)
+  f.customers[0].blockOutreachUntil = daysAgo(-1)
+  await click(button('Generate Drafts'))
+  assert.equal(f.calls.filter(c => c[0] === 'generateDrafts').length, 1)
+})
+
+test('engaged targeting rechecks sent history and excludes newer interactions and replies', async () => {
+  await readyMaster()
+  await change(contactMode(), 'engaged')
+  assert.equal(generated(), undefined)
+  f.sent = f.customers.map(c => ({ customerId: c.id, customerEmail: c.contacts[0].email,
+    status: 'sent', sentAt: daysAgo(17), engagement: { clickedAt: daysAgo(8) } }))
+  f.sent[1].repliedAt = daysAgo(1)
+  await click(button('Generate Drafts'))
+  assert.deepEqual(candidateIds(), ['trade'])
+  f.handlers.getDocs = ref => ({ docs: ref.path === 'customers/trade/enquiries'
+    ? [{ data: () => ({ date: daysAgo(2), channel: 'WeChat' }) }] : [], forEach: () => {} })
+  await click(button('Generate Drafts'))
+  assert.equal(f.calls.filter(c => c[0] === 'generateDrafts').length, 1)
+  assert.ok(!f.calls.some(c => c[0] === 'reviewDailyDraft' && c[1].action !== 'portal'))
+})

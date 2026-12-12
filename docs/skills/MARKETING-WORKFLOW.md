@@ -13,6 +13,40 @@ The model boundary is strict: analysis is advisory and every human-review row de
 
 ## 1. Daily Drafts (personalized outreach)
 
+### Review and scheduling on the Daily Drafts branch
+
+The reviewer owns approval. Changing the audience does nothing until Generate Drafts.
+**Save draft** commits the four reviewed fields. Each attachment edit also saves the
+current text. Both **Send** and **Approve & Schedule** save first and compare the
+reviewed copy with the stored draft. Keep edits visible on a conflict. Never use
+a second send to investigate a missing response. Reload and check Scheduled and Sent.
+
+The Node function `/api/daily-drafts-review` verifies admin or staff with Customers.
+It checks the stored recipient and eligibility before approving a frozen message,
+then checks again at dispatch. Immediate Send claims the same queue job straight
+away. Scheduled sends start at the next five-minute run or the chosen future time.
+Midnight means 00:00 UTC, which is 08:00 in Hong Kong. The shared allowance is 50
+emails per UTC day. Cancel only removes an unclaimed job and returns its draft
+to Pending Review. The Edge personal sender handles tests to the signed-in
+reviewer's address. Both paths use `lib/personalMessage.js` for sender, tags and copy.
+
+The visitor filter requires a current approved customer login in the past 60 days,
+a known B2B contact history and 14 quiet days. The engagement filter uses the most
+recent message to the saved address and its latest open or click 7–21 days ago.
+A reply or subsequent interaction excludes it. Standard cooldowns, manual pauses
+and both Outreach Hold and Outreach Strategy Pending tags take priority.
+The portal lookup returns linked company status and latest login only. Staff need
+both Marketing and Customers for this lookup. Greeting warnings are advisory.
+
+For local QA run `npm run build` and the following against an isolated local Firestore
+emulator with fictional accounts and a mocked provider.
+
+```sh
+FIRESTORE_EMULATOR_HOST=127.0.0.1:18957 OC_DAILY_EMAIL_LIMIT=50 node --test qa/daily-drafts-*.mjs qa/website-newsletter-emulator.mjs qa/newsletter-batches-emulator.mjs
+```
+
+### Existing targeting and ownership
+
 Released B2B workbench handoff (10 November 2026, `e5d71ac`):
 `/marketing?tab=drafts&contact=quiet90` selects an explicit existing-customer
 90-day no-recorded-contact mode. Fresh CRM-authorized metadata comes from
@@ -26,7 +60,7 @@ review periods do not alter summary caches, task deadlines or outreach cooldowns
 [Contract and release evidence](../plans/V8.20-DASHBOARD-WORKBENCH-AUDIT.md).
 
 Dates display in Hong Kong time. “Daily” is a workflow name, not a midnight job:
-generation and sending remain manual; pending drafts are not cleared at midnight.
+generation and approval remain manual. Pending drafts stay available across midnight.
 The 14-day outreach and 21-day topic cooldowns are elapsed durations. Use
 `src/outreachTiming.js` for timestamp parsing, including legacy OC wall times;
 invalid history remains conservatively ineligible rather than silently bypassing
@@ -44,7 +78,7 @@ under **Contact review**. Search by company, name or email and select the saved
 address for each person. **Create selected drafts** copies the message and
 attachments into editable Pending Review drafts. Each selection shows whether
 a draft was created or why it was skipped. An administrator still clicks Send
-on each reviewed draft.
+or Approve & Schedule on each reviewed draft.
 
 The released Sent-history slice uses DailyDraftsSentHistory.jsx and shared
 DailyDraftSourceBadge.jsx under src/components/marketing. Reply channels/state,
@@ -102,7 +136,7 @@ See the [contract matrix](../reference/ACCESS-CONTROL-MATRIX.md),
 Flow: a free-text topic → `draftTopic()` → one master message →
 `generateDrafts(master, topicLabel, candidates, historicalHints, targetingNote,
 memory)` produces 10–20 **personalized** draft emails for review → an admin
-edits/approves each → `sendPersonalEmail()` sends one via Resend.
+edits and approves each → `reviewDailyDraft()` queues or dispatches one via Resend.
 
 **Eligibility (who gets drafted):** `marketingContact.js` `markContactOutreach` /
 `blockContactOutreach(id, until)` flags; `campaigns.js` `eligibleContacts` /
@@ -110,7 +144,7 @@ edits/approves each → `sendPersonalEmail()` sends one via Resend.
 non-retail records are deliberately excluded from retail-audience outreach.
 
 **MUST NOT** send a draft whose recipient wasn't derived from a real
-customer/contact record — `sendPersonalEmail` carries `recipientKind`/
+customer/contact record. The approved queue job carries `recipientKind`/
 `recipientId` so `resend-webhook.js` can post a bounce/complaint back onto the
 actual record. (See the stale-closure lesson below — the send path must read the
 *latest* edited fields, not a frozen closure.)

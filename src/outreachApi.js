@@ -56,14 +56,26 @@ export async function draftTopic(topic, memory) {
   return data
 }
 
-export async function sendPersonalEmail({ customerEmail, subject, body, draftId, imageUrls, links, recipientKind, recipientId }) {
+export async function reviewDailyDraft(input) {
+  const user = await authedUser()
+  if (!user) throw Error('Please sign in.')
+  const response = await fetch('/api/daily-drafts-review', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
+    body: JSON.stringify(input),
+  })
+  const data = await response.json()
+  if (!response.ok) throw Error(data.error || 'Could not verify the draft. Reload before retrying.')
+  return data
+}
+
+export async function sendPersonalEmail({ customerEmail, subject, body, imageUrls, links }) {
   const user = await authedUser()
   if (!user) throw new Error('Please sign in.')
   const token = await user.getIdToken()
   const res = await fetch('/api/send-personal-email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ customerEmail, subject, body, draftId, imageUrls, links, recipientKind, recipientId }),
+    body: JSON.stringify({ customerEmail, subject, body, imageUrls, links }),
   })
   let data = {}
   try { data = await res.json() } catch { /* non-JSON error body */ }

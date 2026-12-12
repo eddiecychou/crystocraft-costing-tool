@@ -11,12 +11,12 @@ export function dailyDraftsFixturePlugin() {
     ['src/firebase', 'export const db={};export const storage={};' + boundary(['authedUser'])],
     ['src/domain/customer', categories + ';\nexport const primaryContact=contacts=>contacts?.find(c=>c.is_primary)||contacts?.[0];\n' + boundary(['loadCustomers', 'getCustomer', 'saveCustomer'])],
     ['src/domain/marketingContact', 'export const normalizeContact=(id,data)=>({id,...data});\n' + boundary(['markContactOutreach', 'blockContactOutreach', 'promoteContactsToCustomers', 'linkContactToCustomer'])],
-    ['src/domain/outreachDrafts', boundary(['listPendingDrafts', 'listScheduledDrafts', 'listDraftsForTopic', 'listSentDrafts', 'listRecentDecisions', 'createDrafts', 'markDraftSent', 'markDraftReplied', 'skipDraft', 'deleteAllPending', 'appendMemoryConclusion'])],
+    ['src/domain/outreachDrafts', boundary(['saveDraftEdits', 'listPendingDrafts', 'listScheduledDrafts', 'listDraftsForTopic', 'listSentDrafts', 'listRecentDecisions', 'createDrafts', 'markDraftSent', 'markDraftReplied', 'skipDraft', 'deleteAllPending', 'appendMemoryConclusion'])],
     ['src/domain/draftMemoryRules', 'export const MAX_ACTIVE_RULES=8;\n' + boundary(['listDraftMemoryRules', 'createDraftMemoryRule', 'approveDraftMemoryRule', 'rejectDraftMemoryRule', 'disableDraftMemoryRule', 'deleteDraftMemoryRule', 'updateDraftMemoryRuleText'])],
     ['src/domain/interactionLog', boundary(['addInteraction'])],
     ['src/domain/outreachTopicTemplates', boundary(['listTopicTemplates', 'saveTopicTemplate', 'updateTopicTemplate', 'deleteTopicTemplate'])],
     ['src/customerActivityApi', boundary(['fetchCustomerActivity'])],
-    ['src/outreachApi', boundary(['createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
+    ['src/outreachApi', boundary(['reviewDailyDraft', 'createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
     ['src/productSource', boundary(['loadBlogProducts', 'loadBlogImages'])],
     ['src/pages/CustomerAccounts', 'import {createElement as h} from "react"; export const CustomerPicker=({customers,value,onChange})=>h("select",{"aria-label":"Fictional customer picker",value,onChange:e=>onChange(e.target.value)},h("option",{value:""},"Choose fictional customer"),...customers.map(c=>h("option",{key:c.id,value:c.id},c.company_name)));'],
   ].map(([path, contents]) => [resolve(path), contents]))
@@ -48,6 +48,13 @@ export function createDailyDraftsFixture() {
   f.call = async (name, ...args) => {
     f.calls.push([name, ...args])
     if (f.handlers[name]) return f.handlers[name](...args)
+    if (name === 'saveDraftEdits') {
+      const row = f.pending.find(d => d.id === args[0])
+      if (!row) throw Error('Missing fictional draft.')
+      f.pending = f.pending.map(d => d === row ? { ...d, ...args[1] } : d)
+      return
+    }
+    if (name === 'reviewDailyDraft' && args[0].action === 'portal') return { customers: {} }
     if (name === 'loadCustomers') return f.customers
     if (name === 'listPendingDrafts') return f.pending
     if (name === 'listScheduledDrafts') return []
@@ -57,7 +64,7 @@ export function createDailyDraftsFixture() {
     if (['listRecentDecisions', 'listTopicTemplates', 'loadBlogProducts', 'loadBlogImages'].includes(name)) return []
     if (name === 'draftTopic') return { subject: 'Fictional master subject', body: 'Fictional approved message' }
     if (name === 'getDocs') {
-      const rows = args[0].kind === 'group' ? f.prior : f.contacts
+      const rows = args[0].kind === 'group' ? f.prior : args[0].path.endsWith('/enquiries') ? [] : f.contacts
       const docs = rows.map(({ id, ...data }) => ({ id, data: () => data, ref: { parent: { parent: { id: data.parentId || id } } } }))
       return { docs, forEach: cb => docs.forEach(cb) }
     }

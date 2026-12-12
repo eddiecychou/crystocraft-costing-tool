@@ -1,3 +1,4 @@
+import { outreachHold } from './dailyDraftReview.js'
 export const EXACT_DRAFT_RECIPIENT_LIMIT = 50
 export const outreachEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : ''
 export const validOutreachEmail = email => email.length <= 254 && /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)
@@ -24,8 +25,8 @@ export function exactOutreachRecipients(customer) {
   for (const row of recipients) counts.set(row.email, (counts.get(row.email) || 0) + 1)
   return recipients.map(row => ({
     ...row,
-    problem: !row.email ? 'No email on file.' :
+    problem: outreachHold(customer) || (!row.email ? 'No email on file.' :
       !validOutreachEmail(row.email) ? 'Invalid email on file.' :
-      counts.get(row.email) > 1 ? 'More than one contact at this company uses this address. Update the customer record first.' : '',
+      counts.get(row.email) > 1 ? 'More than one contact at this company uses this address. Update the customer record first.' : ''),
   }))
 }

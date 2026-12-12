@@ -8,6 +8,7 @@ export default function DailyDraftsTargeting({
   includeAlreadyContacted, setIncludeAlreadyContacted, generating, handleGenerate,
   contactMode='all',setContactMode,contactReview='', exactRecipients,
 }) {
+  const b2bOnly = contactMode === 'quiet90' || contactMode === 'visitors'
   return (
     <div className={`card p-5 space-y-4 ${!hasMaster ? 'opacity-50' : ''}`}>
       <h2 className="text-sm text-ink">2. Who do you want to reach?</h2>
@@ -17,6 +18,8 @@ export default function DailyDraftsTargeting({
           onChange={event => setContactMode(event.target.value)}>
           <option value="all">Normal targeting and cooldowns</option>
           <option value="quiet90">Existing B2B customers · no recorded contact for 90 days</option>
+          <option value="visitors">Recent portal visitors · quiet 14+ days</option>
+          <option value="engaged">Opened / clicked, no reply · 7–21 days</option>
           {exactRecipients && <option value="exact">Choose exact recipients</option>}
         </select>
       </label>
@@ -24,6 +27,8 @@ export default function DailyDraftsTargeting({
         <DailyDraftsExactRecipients {...exactRecipients} hasMaster={hasMaster} generating={generating} />
       ) : <>
         {contactMode==='quiet90'&&<p className="text-xs text-ink-60">B2B companies only; marketing leads and unknown/partial histories are excluded. Contact dates are checked when you generate. Drafting and sending still require your review. {contactReview}</p>}
+        {contactMode === 'visitors' && <p className="text-xs text-ink-60">Approved B2B accounts with a login in the last 60 days and at least 14 days since recorded contact. Unknown or incomplete histories are excluded.</p>}
+        {contactMode === 'engaged' && <p className="text-xs text-ink-60">Latest email opened or clicked 7–21 days ago, with no logged reply or later interaction. The 14-day outreach cooldown still applies.</p>}
         {/* Hard pre-filter, not a hint — see handleGenerate's own comment on
             why this can't just be folded into the free-text Targeting note
             below (the AI can ignore/misread free text; this can't be). */}
@@ -36,13 +41,13 @@ export default function DailyDraftsTargeting({
               { v: 'all', label: 'Everyone' },
             ].map(opt => (
               <label key={opt.v} className="flex items-center gap-1.5 text-sm text-ink-80">
-                <input type="radio" name="audienceFilter" value={opt.v} checked={(contactMode==='quiet90'?'b2b':audienceFilter) === opt.v}
-                  disabled={!hasMaster||contactMode==='quiet90'} onChange={() => setAudienceFilter(opt.v)} />
+                <input type="radio" name="audienceFilter" value={opt.v} checked={(b2bOnly?'b2b':audienceFilter) === opt.v}
+                  disabled={!hasMaster||b2bOnly} onChange={() => setAudienceFilter(opt.v)} />
                 {opt.label}
               </label>
             ))}
           </div>
-          {(audienceFilter === 'b2b'||contactMode==='quiet90') && (
+          {(audienceFilter === 'b2b'||b2bOnly) && (
             <div className="flex items-center gap-3 flex-wrap mt-2">
               {CRM_CATEGORIES.map(cat => (
                 <label key={cat} className="flex items-center gap-1.5 text-xs text-ink-70">

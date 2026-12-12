@@ -1,7 +1,8 @@
 import {
-  collection, doc, addDoc, updateDoc, getDocs, query, where, serverTimestamp, writeBatch,
+  collection, doc, addDoc, runTransaction, updateDoc, getDocs, query, where, serverTimestamp, writeBatch,
 } from 'firebase/firestore'
 import { db } from '../firebase'
+import { reviewSnapshot } from '../dailyDraftReview.js'
 import { outreachDraftFields } from '../outreachDraftRecord.js'
 
 // Daily Drafts re-engagement engine (V7.23) — one doc per (customer, product)
@@ -71,6 +72,22 @@ export async function createDrafts(meta, drafts, { imageUrls, links } = {}) {
   return created
 }
 
+// Compare the last reviewed copy, including the recipient. Never overwrite
+// another reviewer's changes or a draft already accepted for delivery.
+export async function saveDraftEdits(draftId, { draftSubject, draftBody, imageUrls, links }, baseline) {
+  const ref = doc(db, 'outreach_drafts', draftId)
+  const fields = { draftSubject, draftBody, imageUrls, links }
+  await runTransaction(db, async tx => {
+    const saved = (await tx.get(ref)).data()
+    if (saved?.status !== 'pending_review' || saved.queuedMailId) throw Error('This draft is no longer pending. Reload to check its status.')
+    if (baseline && JSON.stringify(reviewSnapshot(saved)) !== JSON.stringify(reviewSnapshot(baseline)) &&
+        JSON.stringify(reviewSnapshot(saved)) !== JSON.stringify(reviewSnapshot({ ...baseline, ...fields }))) {
+      throw Error('Another reviewer changed this draft. Copy your edits before reloading.')
+    }
+    tx.update(ref, { ...fields, updatedAt: serverTimestamp() })
+  })
+}
+
 export async function markDraftSent(draftId, reviewerUid) {
   await updateDoc(doc(db, 'outreach_drafts', draftId), {
     status: 'sent',
@@ -96,11 +113,10 @@ export async function appendMemoryConclusion(draftId, existingConclusions, concl
 }
 
 export async function skipDraft(draftId, reviewerUid, skipReason) {
-  await updateDoc(doc(db, 'outreach_drafts', draftId), {
-    status: 'skipped',
-    skipReason: skipReason || '',
-    reviewedAt: serverTimestamp(),
-    reviewedBy: reviewerUid || '',
+  const ref = doc(db, 'outreach_drafts', draftId)
+  await runTransaction(db, async tx => {
+    if ((await tx.get(ref)).data()?.status !== 'pending_review') throw Error('This draft is no longer pending.')
+    tx.update(ref, { status: 'skipped', skipReason: skipReason || '', reviewedAt: serverTimestamp(), reviewedBy: reviewerUid || '' })
   })
 }
 
@@ -178,9 +194,10 @@ export async function deleteAllPending() {
   const snap = await getDocs(query(COL(), where('status', '==', 'pending_review')))
   const refs = snap.docs.map(d => d.ref)
   for (let i = 0; i < refs.length; i += 400) {
-    const batch = writeBatch(db)
-    refs.slice(i, i + 400).forEach(ref => batch.delete(ref))
-    await batch.commit()
+    await runTransaction(db, async tx => {
+      const rows = await Promise.all(refs.slice(i, i + 400).map(ref => tx.get(ref)))
+      for (const row of rows) if (row.data()?.status === 'pending_review') tx.delete(row.ref)
+    })
   }
   return refs.length
 }

@@ -1,3 +1,4 @@
+import { outreachHold } from '../../../src/dailyDraftReview.js'
 import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { EXACT_DRAFT_RECIPIENT_LIMIT, exactOutreachRecipients, outreachEmail, validOutreachEmail } from '../../../src/exactOutreachRecipients.js'
@@ -36,6 +37,7 @@ function matchingDraft(draft, { customerId, email }) {
 
 function blockReason(row, exact, customer, legacy, blocked, optOut, prior, related, time) {
   if (!customer) return 'Customer no longer exists.'
+  if (outreachHold(customer) || outreachHold(legacy)) return outreachHold(customer) || outreachHold(legacy)
   if (!exact) return 'This email is no longer on the customer record. Search again.'
   if (exact.problem) return exact.problem
   if (blocked.has(row.email) || isSuppressed(customer) || isSuppressed(optOut)) return 'Unsubscribed or suppressed.'
@@ -89,6 +91,7 @@ async function createExactDrafts(db, data, time) {
         ...outreachDraftFields(data, {
           ...exact,
           customerEmail: row.email,
+          contactName: exact.name,
           customerName: exact.name || exact.company || row.email,
           customerContext: [exact.name, exact.company].filter(Boolean).join(' · '),
           draftSubject: data.master.subject,

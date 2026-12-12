@@ -23,6 +23,7 @@ setupDailyDraftsTests(f => {
   f.lead = { email: 'lead@example.test', first_name: 'Fictional', last_name: 'Lead', company: 'Fictional lead company', phone: '+1 202 555 0103', ai_context_summary: 'Fictional contact summary' }
   f.handlers.authedUser = () => ({ uid: 'fictional-reviewer', email: 'reviewer@example.test' })
   f.handlers.sendPersonalEmail = () => undefined
+  f.handlers.reviewDailyDraft = () => ({ sent: true })
   f.handlers.markDraftSent = () => undefined
   f.handlers.markContactOutreach = () => undefined
   f.handlers.skipDraft = () => undefined
@@ -63,24 +64,25 @@ for (const source of ['customer', 'lead']) test(source + ' Send preserves edited
   await change(field(source, 'subject'), 'Edited ' + source); await change(field(source, 'body'), 'Body 中文')
   await click(btn(card(source), 'Send'))
   const expectedId = source === 'lead' ? 'lead-1' : 'customer-1'
-  const send = calls('sendPersonalEmail')[0][1]
-  assert.equal(send.customerEmail, source + '@example.test'); assert.equal(send.subject, 'Edited ' + source); assert.equal(send.body, 'Body 中文')
-  assert.equal(send.draftId, 'pending-' + source); assert.equal(send.recipientKind, source === 'lead' ? 'contact' : 'customer'); assert.equal(send.recipientId, expectedId)
-  assert.deepEqual(send.imageUrls, source === 'lead' ? [] : ['https://assets.example.test/original.png'])
-  assert.deepEqual(send.links, source === 'lead' ? [] : [{ title: 'Original legacy link', url: 'https://example.test/original' }])
-  assert.deepEqual(calls('markDraftSent')[0], ['markDraftSent', 'pending-' + source, 'fictional-reviewer'])
-  assert.equal(calls('addInteraction')[0][1], source === 'lead' ? 'marketing_contacts' : 'customers'); assert.equal(calls('addInteraction')[0][2], expectedId)
-  assert.equal(calls('addInteraction')[0][3].channel, 'Email'); assert.equal(cards().length, 1)
-  if (source === 'lead') { assert.deepEqual(calls('markContactOutreach')[0], ['markContactOutreach', 'lead-1']); assert.equal(calls('updateDoc').length, 0) }
-  else assert.deepEqual(calls('updateDoc')[0], ['updateDoc', { path: 'customers/customer-1' }, { lastOutreachAt: 'fictional-server-time' }])
+  const send = calls('reviewDailyDraft')[0][1]
+  assert.equal(send.action, 'send')
+  assert.equal(send.draftId, 'pending-' + source)
+  assert.deepEqual(send.reviewed, [expectedId, source === 'lead' ? 'contact' : 'customer', source + '@example.test',
+    'Edited ' + source, 'Body 中文', source === 'lead' ? [] : ['https://assets.example.test/original.png'],
+    source === 'lead' ? [] : [['Original legacy link', 'https://example.test/original']]])
+  assert.ok(f.calls.findIndex(c => c[0] === 'saveDraftEdits') < f.calls.findIndex(c => c[0] === 'reviewDailyDraft'))
+  assert.equal(calls('saveDraftEdits').length, 1)
+  assert.equal(cards().length, 1)
+  // The queue now owns these writes for immediate delivery too. Checked in the emulator.
+  for (const name of ['markDraftSent', 'addInteraction', 'updateDoc', 'markContactOutreach']) assert.equal(calls(name).length, 0)
 })
 test('busy Send blocks another click; failed send retains edits and permits retry without early writes', async () => {
-  let reject; f.handlers.sendPersonalEmail = () => new Promise((_done, fail) => { reject = fail })
+  let reject; f.handlers.reviewDailyDraft = () => new Promise((_done, fail) => { reject = fail })
   await change(field('customer', 'body'), 'Keep these edits'); await click(btn(card('customer'), 'Send'))
-  await click(btn(card('customer'), 'Sending…')); assert.equal(calls('sendPersonalEmail').length, 1); assert.ok(btn(card('customer'), 'Skip').disabled)
+  await click(btn(card('customer'), 'Sending…')); assert.equal(calls('reviewDailyDraft').length, 1); assert.ok(btn(card('customer'), 'Skip').disabled)
   assert.equal(btn(card('lead'), 'Send').disabled, false); await act(async () => reject(Error('Fictional send failure')))
   assert.match(host.textContent, /Fictional send failure/); assert.equal(field('customer', 'body').value, 'Keep these edits'); assert.equal(calls('markDraftSent').length, 0)
-  f.handlers.sendPersonalEmail = () => undefined; await click(btn(card('customer'), 'Send')); assert.equal(calls('markDraftSent').length, 1)
+  f.handlers.reviewDailyDraft = () => ({ sent: true }); await click(btn(card('customer'), 'Send')); assert.equal(calls('reviewDailyDraft').length, 2); assert.equal(cards().length, 1)
 })
 test('test email targets QA sender only, leaves pending/writes untouched and badge expires', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); t.after(() => t.mock.timers.reset())
@@ -156,15 +158,15 @@ test('already-linked lead refuses customer creation and keeps its error visible'
 })
 test('existing-customer linking appends a non-primary contact and preserves customer fields', async () => {
   await click(btn(card('lead'),'Add to Customers')); await click(btn(card('lead'),'Add as a contact on an existing customer'))
-  assert.ok(btn(card('lead'),'Add contact').disabled); await change(card('lead').querySelector('select'),'trade'); await click(btn(card('lead'),'Add contact'))
+  assert.ok(btn(card('lead'),'Add contact').disabled); await change(card('lead').querySelector('select[aria-label="Fictional customer picker"]'),'trade'); await click(btn(card('lead'),'Add contact'))
   const save=calls('saveCustomer')[0]; assert.equal(save[1],'trade'); assert.equal(save[2].country,'HK'); assert.equal(save[2].contacts[0].is_primary,true)
   assert.deepEqual(save[2].contacts[1],{name:'Fictional Lead',email:'lead@example.test',phone:'+1 202 555 0103',is_primary:false})
   assert.deepEqual(calls('linkContactToCustomer')[0],['linkContactToCustomer','lead-1','trade','Fictional existing company']); assert.match(card('lead').textContent,/Added as a contact/)
 })
 test('customer-save failure retains link form and does not link the lead', async () => {
   f.handlers.saveCustomer=()=>({ok:false,result:{errors:[{message:'Fictional customer save failure'}]}})
-  await click(btn(card('lead'),'Add to Customers')); await click(btn(card('lead'),'Add as a contact on an existing customer')); await change(card('lead').querySelector('select'),'trade'); await click(btn(card('lead'),'Add contact'))
-  assert.match(card('lead').textContent,/Fictional customer save failure/); assert.equal(calls('linkContactToCustomer').length,0); assert.equal(card('lead').querySelector('select').value,'trade')
+  await click(btn(card('lead'),'Add to Customers')); await click(btn(card('lead'),'Add as a contact on an existing customer')); await change(card('lead').querySelector('select[aria-label="Fictional customer picker"]'),'trade'); await click(btn(card('lead'),'Add contact'))
+  assert.match(card('lead').textContent,/Fictional customer save failure/); assert.equal(calls('linkContactToCustomer').length,0); assert.equal(card('lead').querySelector('select[aria-label="Fictional customer picker"]').value,'trade')
 })
 test('per-draft Enter chat preserves contact context/history/memory and applies local edits only', async () => {
   await readyChat('lead','  Rewrite fictional copy  '); await enter(chat('lead'),true); assert.equal(calls('discussDraft').length,0); await enter(chat('lead'))
@@ -185,4 +187,74 @@ test('chat note, draft conclusion and standing rule keep their separate write sc
   assert.deepEqual(calls('appendMemoryConclusion')[0],['appendMemoryConclusion','pending-lead',['Keep specific'],'Keep these fictional details'])
   await click(card('lead').querySelector('button[title="Remember as a standing rule for every future draft (goes to review first)"]'))
   assert.deepEqual(calls('createDraftMemoryRule')[0],['createDraftMemoryRule',{text:'Keep these fictional details',source:'confirmed',createdBy:'fictional-reviewer'}]); assert.equal(calls('approveDraftMemoryRule').length,0)
+})
+
+test('explicit save, attachment changes, reload and cancellation retain reviewed content', async () => {
+  const row = () => card('customer')
+  await change(field('customer','subject'), 'Reviewed')
+  assert.match(row().textContent, /Unsaved changes/)
+  await click(btn(row(), 'Save draft'))
+  assert.equal(f.pending[0].draftSubject, 'Reviewed')
+  await click(row().querySelector('img').parentElement.querySelector('button'))
+  assert.deepEqual(f.pending[0].imageUrls, [])
+  await click(btn(row(), '+ Link'))
+  await change(row().querySelector('input[placeholder="https://…"]'), 'https://example.test/new')
+  await click(btn(row(), 'Attach link'))
+  assert.equal(f.pending[0].links.length, 2)
+  await remount()
+  assert.equal(field('customer', 'subject').value, 'Reviewed')
+  assert.match(row().textContent, /example.test\/new/)
+  assert.equal(row().querySelectorAll('img').length, 0)
+  await change(field('customer', 'body'), 'Ready for review')
+  await change(row().querySelector('[aria-label="Schedule time"]'), 'tomorrow')
+  f.handlers.reviewDailyDraft = input => {
+    assert.equal(f.pending[0].draftBody, 'Ready for review')
+    if (input.action === 'cancel') return { cancelled: true }
+    assert.equal(input.action, 'schedule')
+    assert.equal(input.sendAt % 86400000, 0)
+    assert.ok(input.sendAt > Date.now())
+    return { queued: true, nextAt: input.sendAt }
+  }
+  await click(btn(row(), 'Approve & Schedule'))
+  assert.equal(row(), undefined)
+  await click(button('Cancel scheduled send'))
+  assert.equal(field('customer','body').value, 'Ready for review')
+  assert.equal(calls('skipDraft').length + calls('sendPersonalEmail').length, 0)
+})
+
+test('failed save blocks both approval actions and preserves the pending edit', async () => {
+  f.handlers.saveDraftEdits = () => { throw Error('Save conflict') }
+  await change(field('lead', 'body'), 'Keep this')
+  for (const title of ['Approve & Schedule','Send']) {
+    await click(btn(card('lead'), title))
+    assert.equal(field('lead','body').value, 'Keep this')
+    assert.match(host.textContent, /Save conflict/)
+    assert.match(card('lead').textContent, /Unsaved changes/)
+    assert.equal(calls('reviewDailyDraft').length, 0)
+  }
+})
+
+test('upload uses edits made during the upload and later saves cannot overtake it', async () => {
+  let finish, save
+  f.handlers.uploadBytes = () => new Promise(r => { finish = r })
+  f.handlers.saveDraftEdits = () => new Promise(r => { save = r })
+  await changeFiles(card('lead').querySelector('input[type=file]'), [new window.File(['x'], 'photo.jpg')])
+  await change(field('lead','body'), 'Changed during upload')
+  await act(async () => finish())
+  assert.equal(calls('saveDraftEdits')[0][2].draftBody, 'Changed during upload')
+  assert.ok(btn(card('lead'), 'Send').disabled)
+  await click(card('lead').querySelector('img').parentElement.querySelector('button'))
+  assert.equal(calls('saveDraftEdits').length, 1)
+  await act(async () => save())
+  assert.deepEqual(calls('saveDraftEdits')[1][2].imageUrls, [])
+  await act(async () => save())
+  assert.equal(field('lead','body').value, 'Changed during upload')
+})
+
+test('saved contact mismatch prompts a greeting check without blocking review', async () => {
+  f.pending[0].customerEmail = 'kaiser.imtiaz@example.test'
+  f.pending[0].contactName = 'Shahaban Ali'
+  await remount()
+  assert.match(card('customer').textContent, /Name and email differ/)
+  assert.ok(!btn(card('customer'), 'Approve & Schedule').disabled)
 })

@@ -1,3 +1,5 @@
+import { outreachHold } from '../../../src/dailyDraftReview.js'
+import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachBlocked, outreachDaysAgo } from '../../../src/outreachTiming.js'
 import { FieldPath, FieldValue } from 'firebase-admin/firestore'
 import { OC_DAILY_EMAIL_LIMIT, newsletterQuotaDay } from '../../../newsletter/manualLimits.js'
 import { legacyCampaignEligible } from '../../../newsletter/eligibility.js'
@@ -17,7 +19,8 @@ function records(db, job) {
   }
 }
 
-async function applicable(db, tx, job, id) {
+// Check the same records inside the approval and delivery transactions.
+export async function applicable(db, tx, job, id, instant, approving = false) {
   const { draft, person } = records(db,job)
   const [record, recipient, actor, signup] = await tx.getAll(draft,person,db.doc('users/' + job.authorizedBy),
     db.doc('website_newsletter/' + job.email))
@@ -27,7 +30,10 @@ async function applicable(db, tx, job, id) {
     user.modules?.includes(daily ? 'customers' : 'marketing'))
   if (!approved || !data || !contact || isSuppressed(contact) || isSuppressed(signup.data())) return false
   if (daily) {
-    if (data.status !== 'scheduled' || data.queuedMailId !== id || normalize(data.customerEmail) !== job.email ||
+    const expected = approving ? data.status === 'pending_review' && !data.queuedMailId :
+      data.status === 'scheduled' && data.queuedMailId === id
+    if (!expected) return false
+    if ((data.source || 'customer') !== job.recipientKind || normalize(data.customerEmail) !== job.email ||
         data.customerId !== job.recipientId) return false
   } else if (data.status !== 'active' || data.segment?.source === 'newsletter' ||
       campaignOutcomes(data.sent).has(job.recipientId) || campaignOutcomes(data.failed).has(job.recipientId) || !data.queued?.[job.recipientId]) return false
@@ -38,7 +44,24 @@ async function applicable(db, tx, job, id) {
       ...(daily ? [...(contact.contact_emails || []),...(contact.contacts || []).map(row=>row.email)] : [])].map(normalize).filter(Boolean)
     if (daily ? !emails.includes(job.email) : contact.customer_type !== 'retail' || emails[0] !== job.email) return false
   }
-  return !(await newsletterSuppression(db,tx,[job.email])).blocked.has(job.email)
+  const { blocked, legacy } = await newsletterSuppression(db, tx, [job.email])
+  if (blocked.has(job.email)) return false
+  if (!daily) return true
+  if (job.recipientKind === 'contact' && (contact.source_import === 'wordpress_signup' ||
+      !contact.emailable || (contact.status && contact.status !== 'subscribed') || contact.linked_customer_id ||
+      contact.possible_customer_match || !contact.audiences?.includes('trade'))) return false
+  if ([contact, legacy.get(job.email)].some(row => outreachHold(row) ||
+      outreachBlocked(row?.blockOutreachUntil, instant) ||
+      outreachDaysAgo(row?.lastOutreachAt, instant) < COOLDOWN_DAYS)) return false
+  if (data.topicLabel) {
+    const history = await tx.get(db.collection('outreach_drafts').where('topicLabel', '==', data.topicLabel)
+      .select('customerEmail', 'customerId', 'personId', 'sentAt', 'status'))
+    if (history.docs.some(row => row.id !== job.referenceId && row.get('status') === 'sent' &&
+        (normalize(row.get('customerEmail')) === job.email || row.get('customerId') === job.recipientId ||
+          row.get('personId') === job.recipientId) &&
+        outreachDaysAgo(row.get('sentAt'), instant) < TOPIC_COOLDOWN_DAYS)) return false
+  }
+  return true
 }
 
 async function send(request, config, id, job) {
@@ -55,11 +78,11 @@ async function send(request, config, id, job) {
   return {uncertain:true}
 }
 
-async function processQueueItem(db, ref, config, now, apiFetch) {
+export async function processQueueItem(db, ref, config, now, apiFetch) {
   const claim = await db.runTransaction(async tx => {
     const instant = now(), saved = await tx.get(ref), job = saved.data()
     if (!['queued','sending'].includes(job?.state) || job.nextAt > instant) return null
-    const allowed = await applicable(db,tx,job,ref.id)
+    const allowed = await applicable(db,tx,job,ref.id,instant)
     const day = newsletterQuotaDay(instant)
     const retry = job.state === 'sending'
     if (retry && (!allowed || job.day !== day || nextDay(instant)-instant < 60000 || instant - job.startedAt >= 23 * 3600000)) {
@@ -70,8 +93,8 @@ async function processQueueItem(db, ref, config, now, apiFetch) {
       // A deleted parent or a Cancel action should never recreate the draft.
       const parent = await tx.get(records(db,job).draft)
       tx.update(ref,{state:'skipped',nextAt:FieldValue.delete(),note:'The approved send is no longer eligible.',updatedAt:stamp()})
-      if (parent.exists && job.kind === 'daily-draft' && parent.get('status') === 'scheduled') {
-        tx.update(parent.ref,{status:'skipped',queuedMailId:FieldValue.delete(),updatedAt:stamp()})
+      if (parent.exists && job.kind === 'daily-draft' && parent.get('status') === 'scheduled' && parent.get('queuedMailId') === ref.id) {
+        tx.update(parent.ref,{status:'skipped',queuedMailId:FieldValue.delete(),queuedSubject:FieldValue.delete(),scheduledAt:FieldValue.delete(),updatedAt:stamp()})
       } else if (parent.exists && job.kind === 'campaign') {
         tx.update(parent.ref,new FieldPath('queued',job.recipientId),FieldValue.delete())
       }
@@ -82,6 +105,7 @@ async function processQueueItem(db, ref, config, now, apiFetch) {
       if (reserved >= OC_DAILY_EMAIL_LIMIT || nextDay(instant)-instant < 60000) {
         saveEmailQuota(tx,quota,reserved)
         tx.update(ref,{nextAt:nextDay(instant),updatedAt:stamp()})
+        if (job.kind === 'daily-draft') tx.update(records(db,job).draft, { scheduledAt: nextDay(instant) })
         return null
       }
       saveEmailQuota(tx,quota,reserved+1)
@@ -106,7 +130,7 @@ async function processQueueItem(db, ref, config, now, apiFetch) {
       if (claim.kind === 'daily-draft') {
         const message=JSON.parse(claim.payload)
         tx.update(draft,{status:'sent',sentAt:stamp(),reviewedAt:stamp(),reviewedBy:claim.authorizedBy,
-          queuedMailId:FieldValue.delete(),queuedMailError:FieldValue.delete()})
+          queuedMailId:FieldValue.delete(),queuedMailError:FieldValue.delete(),scheduledAt:FieldValue.delete()})
         if (!recipient.exists) return
         tx.update(person,{lastOutreachAt:stamp()})
         const interest=parent.get('topicLabel') || parent.get('productName')
@@ -127,7 +151,9 @@ async function processQueueItem(db, ref, config, now, apiFetch) {
         tx.update(ref,{state:'attention',note:'The mail provider rejected the queued email.',nextAt:FieldValue.delete(),updatedAt:stamp()})
         if (claim.kind==='daily-draft' && parent.exists) tx.update(draft,{queuedMailError:'The mail provider rejected the queued email.'})
       } else {
-        tx.update(ref,{state:'queued',startedAt:FieldValue.delete(),nextAt:receipt.defer==='quota'?nextDay(instant):instant+scheduleInterval,updatedAt:stamp()})
+        const nextAt = receipt.defer === 'quota' ? nextDay(instant) : instant + scheduleInterval
+        tx.update(ref,{state:'queued',startedAt:FieldValue.delete(),nextAt,updatedAt:stamp()})
+        if (claim.kind === 'daily-draft') tx.update(draft, { scheduledAt: nextAt })
       }
       saveEmailQuota(tx,quota,Math.max(0,used-1))
     } else {

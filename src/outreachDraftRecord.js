@@ -12,6 +12,7 @@ export function outreachDraftFields(meta, d, { imageUrls, links }) {
     personId: d.customerId,
     customerEmail: d.customerEmail,
     customerName: d.customerName,
+    contactName: d.contactName || '',
     customerContext: d.customerContext || '',
     // 'customer' | 'contact' — which collection customerId points into,
     // so send-time knows whether to stamp lastOutreachAt on customers/ or
