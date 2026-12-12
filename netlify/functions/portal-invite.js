@@ -883,10 +883,12 @@ export default async function handler(req) {
   if (['list_account_followup_states', 'get_account_followup', 'save_account_followup_draft', 'send_account_followup',
     'mark_account_information_received', 'resolve_account_followup'].includes(action)) {
     try {
-      const response = json(await accountFollowupAction({ db: getFirestore(), actorUid: uid, action, body,
+      const result = await accountFollowupAction({ db: getFirestore(), actorUid: uid, action, body,
         mail: { apiKey: process.env.RESEND_API_KEY,
           from: process.env.MAIL_PERSONAL_FROM || process.env.MAIL_FROM || '',
-          replyTo: process.env.MAIL_REPLY_TO || process.env.MAIL_ADMIN || '' } }))
+          replyTo: process.env.MAIL_REPLY_TO || process.env.MAIL_ADMIN || '' } })
+      if (action === 'list_account_followup_states') console.info('portal-invite list_account_followup_states', { accounts: result.states.length })
+      const response = json(result)
       response.headers.set('Cache-Control', 'private, no-store')
       return response
     } catch (e) {

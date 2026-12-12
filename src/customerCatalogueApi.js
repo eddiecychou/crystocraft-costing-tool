@@ -3,15 +3,20 @@ import { authedUser } from './firebase'
 // Coalesce concurrent mounts only; no persistent cache across users or requests.
 const pending = new Map()
 export async function loadCustomerCatalogue(id, range = false) {
+  return requestCatalogue(id, range)
+}
+
+async function requestCatalogue(id, range, view) {
   const user = await authedUser()
   if (!user) throw new Error('Please sign in.')
-  const key = `${user.uid}:${range}:${id || ''}`
+  const key = `${user.uid}:${view || ''}:${range}:${id || ''}`
   if (pending.has(key)) return pending.get(key)
   const request = (async () => {
     const token = await user.getIdToken()
     const params = new URLSearchParams()
     if (range) params.set('range', '1')
     if (id) params.set('id', id)
+    if (view) params.set('view', view)
     const res = await fetch('/api/customer-catalogue?' + params, {
       headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
     })
@@ -21,6 +26,10 @@ export async function loadCustomerCatalogue(id, range = false) {
   })()
   pending.set(key, request)
   try { return await request } finally { if (pending.get(key) === request) pending.delete(key) }
+}
+export const loadCustomerFeatured = () => requestCatalogue(null, false, 'featured')
+export async function hasCustomerBrandedImages() {
+  return (await requestCatalogue(null, false, 'brand-summary')).hasBrandedImages === true
 }
 export async function loadCustomerProduct(id) {
   return (await loadCustomerCatalogue(id)).products[0] || null

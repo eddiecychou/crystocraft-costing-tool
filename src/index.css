@@ -353,6 +353,46 @@
     @apply bg-white overflow-hidden;
   }
 
+  /* Use even column counts so standard cards can pair around a highlight.
+     Short rows share their width in the saved order. */
+  .homepage-products {
+    --columns: 2;
+    @apply flex flex-wrap justify-center;
+  }
+  @screen lg {
+    .homepage-products { --columns: 4; }
+  }
+  .homepage-products > .mosaic-tile {
+    --span: 1;
+    flex: var(--span) 0 calc((100% + 1px) / var(--columns) * var(--span) - 1px);
+    container-type: inline-size;
+    @apply min-w-0;
+  }
+  .homepage-products > .homepage-product-featured { --span: 2; }
+  .homepage-products > .homepage-product-lead { --span: var(--columns); }
+
+  .homepage-product-content {
+    @apply flex h-full min-w-0 flex-col;
+  }
+  .homepage-products > .homepage-product-standard {
+    max-width: calc((100% - 1px) / 2);
+  }
+  .homepage-product-standard .homepage-product-content {
+    @apply justify-center;
+  }
+  .homepage-product-standard .homepage-product-photo {
+    @apply grow-0;
+  }
+  @screen sm {
+    .homepage-product-featured .homepage-product-photo { aspect-ratio: 4 / 3; }
+  }
+  @container (min-width: 40rem) {
+    .homepage-product-featured .homepage-product-content,
+    .homepage-product-lead .homepage-product-content {
+      @apply grid grid-cols-2 items-center;
+    }
+  }
+
   /* A horizontally-scrolling strip (mobile tab nav, chip rows) with no
      visible scrollbar — the content itself is the affordance, plus an edge
      fade at the call site. */

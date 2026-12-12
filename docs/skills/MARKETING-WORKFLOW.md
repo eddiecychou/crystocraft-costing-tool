@@ -371,6 +371,13 @@ this one:**
   pulls invented numerals/words into the image, on top of what `EXCLUDE`
   already forbids outright.
 
+### Logo fidelity in corporate gift photos
+
+- Use the exact approved logo file as a separate artwork layer. For Crystocraft, use the official [logo artwork](../../src/assets/logo.png). Obtain the customer's approved asset for a customer-branded mock-up.
+- Limit AI retouching to removing the previous print and restoring the underlying photo. Place the approved logo artwork directly after retouching. A generated, traced or retyped logo fails review.
+- Preserve the symbol, custom letters, spacing and aspect ratio. Use proportional scaling, rotation and placement to match the print area. Preserve the artwork's colours or use the approved one-colour version for the intended imprint.
+- Record the source photo and logo asset. At final output size, compare the mark with the source and check each placement, including alternate views and small labels. Submit the checked photos through the existing [OC SEO Review workflow](BILINGUAL-PRODUCT-SEO-REVIEW.md) when they are intended for the website.
+
 ## 5. Sending discipline (Resend)
 
 - **MUST** normalize every Resend **tag name and value** through
@@ -572,9 +579,11 @@ apply to **both**. Additional external-pipeline rules the OC must not break:
 
 - **Multilingual (WPML) is load-bearing for traffic.** EN is the original;
   translations (e.g. `zh-hant`, `es`, `fr`, `ja`) are linked via WPML.
-  **MUST** write meta/content on the **EN original**; a WPML-linked translation
-  is only ever read, or created as a standalone draft — **never bulk-write a
-  linked translation's fields via REST** (it desyncs WPML word-count/status).
+  Write English meta/content on the **EN original**. Prepare new translations
+  as standalone drafts. Edit an existing linked translation in its assigned
+  WPML editor. Direct bulk REST writes can desynchronise WPML word counts and
+  status. For an owner-authorised DSH exception on one named product, follow
+  the [bilingual product review and verification workflow](BILINGUAL-PRODUCT-SEO-REVIEW.md).
   **Never publish a translation until its `trid` link is verified.**
 - **Elementor render cache goes stale after any REST layout save** — the DB is
   right, the rendered page is not. A layout/meta change needs an

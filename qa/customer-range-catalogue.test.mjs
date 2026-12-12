@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createCustomerCatalogueHandler } from '../netlify/functions/lib/customerCatalogue.js'
+import { createCustomerCatalogueHandler, loadFeaturedProducts } from '../netlify/functions/lib/customerCatalogue.js'
 import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { resolveRangeSelection } from '../src/domain/customerRangeSelection.js'
 
@@ -11,12 +11,17 @@ const visible = {active:true,status:'stock',design_code:'QA',gallery:[{url:'ok.j
 const docs = {visible,legacy:{design_code:'QA0',finishes:[{finish_name:'Gold',ws_price_usd:4}]},
   hidden:{...visible,active:false,design_name:'PRIVATE'},retired:{...visible,status:'retired'},unpriced:{...visible,variants:[{ws_price_usd:null}]}}
 const snapshot = id => ({id,data:()=>docs[id]})
-const db = { collection: () => ({doc: id=>({get:async()=>snapshot(id)}),orderBy:()=>({get:async()=>({docs:Object.keys(docs).map(snapshot)})})}) }
+const db = {
+  doc: path=>({path,id:path.split('/')[1],parent:{id:path.split('/')[0]}}),
+  getAll: async (...args)=>args.slice(0,-1).map(ref=>({...snapshot(ref.id),ref})),
+  collection: () => ({doc: id=>({get:async()=>snapshot(id)}),orderBy:()=>({get:async()=>({docs:Object.keys(docs).map(snapshot)})})}),
+}
 const pick = (id,image_url) => ({id,product_id:id,product_type:'range',image_url})
 async function request(params, profile = {role:'customer',status:'approved',ws_discount_pct:125}) {
   const handler = createCustomerCatalogueHandler({
     verifyToken:async()=>({uid:'buyer'}), getProfile:async()=>profile,
     loadRange:(id, viewer)=>loadCustomerRange(db,id,viewer),load:async()=>[],
+    loadFeaturedProducts:(corporate,rangeIds,profile)=>loadFeaturedProducts(db,corporate,rangeIds,profile),
     loadFeatured:async()=>({items:[pick('hidden','PRIVATE'),pick('retired','ok.jpg'),pick('visible','outdated.jpg'),pick('visible','ok.jpg')]})
   })
   return handler(new Request('https://example.test/api/customer-catalogue'+params,{headers:{authorization:'Bearer fixture'}}))

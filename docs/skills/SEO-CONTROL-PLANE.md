@@ -145,6 +145,8 @@ denied (DSH creates via Admin SDK, bypassing rules).
 
 ### `/seo-review` (OC page, admin)
 
+For a bilingual WooCommerce product, follow [the English and Traditional Chinese review workflow](BILINGUAL-PRODUCT-SEO-REVIEW.md). It covers the choice of WPML editor or product-specific API exception and the public checks used for the pin pages.
+
 An optional `review_packet` on create contains language sections with plain-text
 before/after fields and inline WebP photo thumbnails with placement and alt text.
 Use it for a joint review of WordPress changes, copy for an existing linked WPML

@@ -1,0 +1,199 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+import { build } from 'esbuild'
+import { JSDOM } from 'jsdom'
+import React, { act } from 'react'
+
+test('the buyer homepage opens featured tiles and only refreshes on a stale return', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'oc-featured-home-'))
+  const dom = new JSDOM('<div id="root"></div>', {url:'https://fictional.invalid/shop',pretendToBeVisual:true})
+  const require = createRequire(import.meta.url)
+  let root
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const observers = new Map()
+  window.IntersectionObserver = class {
+    constructor(notify, options) {
+      this.notify = notify
+      assert.equal(options.rootMargin,'200px 0px')
+    }
+    observe(photo) {
+      this.photo = photo
+      observers.set(photo,this.notify)
+    }
+    disconnect() {
+      observers.delete(this.photo)
+    }
+  }
+  t.after(async () => {
+    if (root) await act(async () => root.unmount())
+    dom.window.close()
+    delete globalThis.window
+    delete globalThis.document
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    await rm(scratch, {recursive:true,force:true})
+  })
+  const entry = join(scratch, 'homepage.mjs')
+  await build({
+    stdin:{contents:`import HomePage from './src/customer/HomePage.jsx'
+      export { MemoryRouter } from 'react-router-dom'
+      export default HomePage`,resolveDir:resolve('.'),loader:'jsx'},
+    bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:entry,
+    loader:{'.webp':'dataurl'},
+    plugins:[{name:'fictional-buyer',setup(b) {
+      const stubs = {
+        firebase: 'export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
+        customerProposal:'export const loadProposal=async()=>null',
+        store:'export const useCart=()=>({count:0}); export const useFavourites=()=>({count:0});',
+      }
+      b.onResolve({filter:/^(react(?:\/.*)?|react-router-dom|lucide-react)$/}, a=>({path:require.resolve(a.path),external:true}))
+      b.onResolve({filter:/^\.\.?\/(?:firebase|customerProposal|store)$/}, a=>({path:a.path.split('/').at(-1),namespace:'fixture'}))
+      b.onLoad({filter:/.*/,namespace:'fixture'}, a=>({contents:stubs[a.path],loader:'js'}))
+    }}],
+  })
+  const calls = []
+  let now = Date.now(), hidden = false, manualHighlights = false
+  t.mock.method(Date, 'now', () => now)
+  Object.defineProperty(document, 'hidden', {get:()=>hidden})
+  t.mock.method(globalThis, 'setInterval', () => assert.fail('The homepage must not start a polling timer'))
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url)
+    assert.equal(options.headers.Authorization,'Bearer demo-token')
+    assert.equal(options.cache,'no-store')
+    if (url.endsWith('view=brand-summary')) return {ok:true,json:async()=>({hasBrandedImages:true})}
+    assert.equal(url,'/api/customer-catalogue?view=featured')
+    return {ok:true,json:async()=>({featured:{manual_highlights:manualHighlights,items:[
+      {id:'g',product_id:'gift',product_type:'corp_gift',image_url:'gift.jpg',name:'Fictional Gift',is_new:true},
+      {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',poster_url:'range-preview.webp',name:'Fictional Range',highlighted:true},
+      {id:'s',product_id:'swan',product_type:'range',image_url:'swan.jpg',name:'Fictional Swan'},
+      {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.gif',name:'Fictional Trophy',highlighted:true},
+    ]}})}
+  })
+  const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
+  const {createRoot} = await import('react-dom/client')
+  root = createRoot(document.getElementById('root'))
+  await act(async()=>root.render(React.createElement(MemoryRouter,{initialEntries:['/shop'],
+    future:{v7_relativeSplatPath:true,v7_startTransition:true}},
+  React.createElement(HomePage,{profile:{id:'demo-buyer',customer_id:'demo-company'}}))))
+  assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/Fictional Gift/)
+  assert.match(document.querySelector('a[href="/shop/figurine/range"]').textContent,/Fictional Range/)
+  assert.ok(document.querySelector('a[href="/shop/brand-portal"]'))
+  assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/View product/)
+  const gifTile = document.querySelector('a[href="/shop/figurine/range"]')
+  const poster = gifTile.querySelector('img')
+  assert.equal(poster.getAttribute('src'),'range-preview.webp')
+  assert.equal(gifTile.querySelectorAll('img').length,1)
+  const photo = gifTile.querySelector('.homepage-product-photo')
+  const legacyGif = document.querySelector('a[href="/shop/corporate/trophy"] .homepage-product-photo')
+  await act(async()=>poster.dispatchEvent(new window.Event('load')))
+  assert.equal(gifTile.querySelector('img[src="range.gif"]'),null,'An offscreen card must only load its poster')
+  await act(async()=>observers.get(photo)([{isIntersecting:false}]))
+  assert.equal(gifTile.querySelector('img[src="range.gif"]'),null)
+  assert.equal(legacyGif.querySelector('img'),null,'A legacy GIF without a poster must also wait')
+  await act(async()=>observers.get(legacyGif)([{isIntersecting:true}]))
+  assert.equal(legacyGif.querySelector('img').getAttribute('src'),'trophy.gif')
+  await act(async()=>observers.get(photo)([{isIntersecting:true}]))
+  const animation = gifTile.querySelector('img[src="range.gif"]')
+  assert.ok(animation.classList.contains('opacity-0'))
+  await act(async()=>animation.dispatchEvent(new window.Event('load')))
+  assert.ok(animation.classList.contains('opacity-100'))
+  assert.ok(poster.classList.contains('invisible'))
+  assert.equal(document.querySelector('picture img').getAttribute('fetchpriority'),'high')
+  assert.equal(calls.length,2)
+  await act(async()=>window.dispatchEvent(new window.Event('focus')))
+  assert.equal(calls.length,2)
+  now += 300_000
+  hidden = true
+  await act(async()=>document.dispatchEvent(new window.Event('visibilitychange')))
+  assert.equal(calls.length,2)
+  hidden = false
+  manualHighlights = true
+  await act(async()=>{
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    window.dispatchEvent(new window.Event('focus'))
+  })
+  assert.doesNotMatch(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/View product/)
+  const cards = [...document.querySelectorAll('.homepage-products > a')]
+  assert.deepEqual(cards.map(card => card.getAttribute('href')), [
+    '/shop/corporate/gift','/shop/figurine/range','/shop/figurine/swan','/shop/corporate/trophy',
+  ])
+  assert.deepEqual(cards.map(card => card.classList.contains('homepage-product-featured')), [false,true,false,true])
+  for (const href of ['/shop/figurine/range','/shop/corporate/trophy']) {
+    assert.match(document.querySelector(`a[href="${href}"]`).textContent,/View product/)
+  }
+  assert.deepEqual(calls,[
+    '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
+  ])
+})
+
+test('front page reordering compares GIF preview values and still rejects stale edits', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'oc-front-page-order-'))
+  const entry = join(scratch, 'front-page.mjs')
+  const require = createRequire(import.meta.url)
+  const animated = {
+    id:'animated', product_id:'fictional-gift', product_type:'corp_gift',
+    image_url:'gift.gif', highlighted:true, gif_preview:{ source:'gift.gif', url:'gift-first.webp' },
+  }
+  const still = { id:'still', product_id:'fictional-range', product_type:'range', image_url:'range.webp' }
+  const fixture = { current:{ manual_highlights:true, items:[animated, still] }, writes:[] }
+  globalThis.__ocFrontPageOrderFixture = fixture
+  t.after(async () => {
+    delete globalThis.__ocFrontPageOrderFixture
+    await rm(scratch, {recursive:true,force:true})
+  })
+
+  await build({
+    stdin:{
+      contents:"export { getFrontPageFeaturedOnce, saveFrontPageFeatured } from './src/frontPageFeatured.js'",
+      resolveDir:resolve('.'),
+    },
+    bundle:true, platform:'node', format:'esm', outfile:entry,
+    plugins:[{name:'fictional-front-page-record', setup(b) {
+      b.onResolve({filter:/^(react|lucide-react)$/}, args=>({path:require.resolve(args.path),external:true}))
+      b.onResolve({filter:/^\.\/firebase$|^firebase\/firestore$/}, args=>({path:args.path,namespace:'fixture'}))
+      b.onLoad({filter:/.*/,namespace:'fixture'}, args=>({contents:args.path==='./firebase' ? 'export const db = {}' : `
+        const fixture = globalThis.__ocFrontPageOrderFixture
+        function unexpected() { throw Error('Unexpected Firestore operation') }
+        export { unexpected as collection, unexpected as getDocs, unexpected as onSnapshot, unexpected as orderBy, unexpected as query }
+        export const doc = (_, ...keys) => keys.join('/')
+        export const getDoc = async () => ({ exists: () => true, data: () => structuredClone(fixture.current) })
+        export const runTransaction = async (_, save) => save({
+          get: async () => ({ data: () => ({
+            ...fixture.current,
+            items: fixture.current.items.map(item => item.gif_preview ? {
+              ...item,
+              gif_preview: Object.fromEntries(Object.entries(item.gif_preview).reverse()),
+            } : item),
+          }) }),
+          set: (path, fields, options) => {
+            fixture.writes.push({path,fields,options})
+            fixture.current = {...fixture.current,...fields}
+          },
+        })
+      `,loader:'js'}))
+    }}],
+  })
+
+  const {getFrontPageFeaturedOnce, saveFrontPageFeatured} = await import(pathToFileURL(entry))
+  for (const expected of [[still, animated], [animated, still]]) {
+    const baseline = await getFrontPageFeaturedOnce()
+    await saveFrontPageFeatured([...baseline.items].reverse(), baseline)
+    assert.deepEqual(fixture.current,{manual_highlights:true,items:expected})
+    assert.deepEqual(fixture.writes.at(-1),{path:'settings/front_page',fields:{items:expected},options:{merge:true}})
+  }
+
+  const baseline = await getFrontPageFeaturedOnce()
+  fixture.current = {
+    ...fixture.current,
+    items:[{...animated,gif_preview:{source:'gift.gif',url:'newer-first-frame.webp'}},still],
+  }
+  await assert.rejects(saveFrontPageFeatured([...baseline.items].reverse(), baseline), /The front page changed/)
+  assert.equal(fixture.writes.length,2)
+  assert.equal(fixture.current.items[0].gif_preview.url,'newer-first-frame.webp')
+})

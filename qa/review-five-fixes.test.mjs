@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { projectCorporateProduct, createCustomerCatalogueHandler } from '../netlify/functions/lib/customerCatalogue.js'
+import { projectCorporateProduct, createCustomerCatalogueHandler, loadFeaturedProducts } from '../netlify/functions/lib/customerCatalogue.js'
 import { createCustomerOrderHistoryHandler } from '../netlify/functions/lib/customerOrderHistory.js'
 import { productFormFields, productFormPatch } from '../src/productFormFields.js'
 import { pricingMigrationPlan } from '../netlify/functions/lib/accountPricingMigration.js'
@@ -32,6 +32,68 @@ test('API verifies identity/status, derives sensitivity from company, serves onl
  assert.equal((await createCustomerCatalogueHandler(deps)(new Request('https://fictional.test'))).status,401)
  assert.equal((await createCustomerCatalogueHandler(deps)(req('POST'))).status,405)
  assert.equal((await createCustomerCatalogueHandler({...deps,load:async()=>{throw Error('SECRET')}})(req())).status,503)
+})
+test('featured view only loads configured products and photos and keeps the saved card order', async () => {
+ const calls = []
+ const picks = [
+  {id:'r',product_id:'range',product_type:'range',image_url:'range.gif',highlighted:true,
+   gif_preview:{source:'range.gif',url:'https://example.test/range-preview.webp'}},
+  {id:'stale',product_id:'range',product_type:'range',image_url:'new.gif',
+   gif_preview:{source:'old.gif',url:'https://example.test/old-preview.webp'}},
+  ...images.map(im=>({id:im.id,product_id:'p',product_type:'corp_gift',image_url:im.file_url})),
+ ]
+ const records = {
+  'products/p': {...product,is_new:true},
+  'range_products/range': {design_name:'Featured Range design',gallery:['range.gif','new.gif']},
+ }
+ const db = {
+  doc(path) {
+   const [collection,id] = path.split('/')
+   return { path, id, parent:{id:collection}, collection(name) {
+    assert.equal(path,'products/p')
+    assert.equal(name,'images')
+    return { select: () => ({ where: (field,op,urls) => {
+     assert.equal(field,'file_url')
+     assert.equal(op,'in')
+     calls.push(['images',urls])
+     const selected = images.filter(im=>urls.includes(im.file_url))
+      .map(im=>im.id==='generic'?{...im,visibility:'public'}:im)
+     return {get:async()=>({docs:selected.map(im=>({data:()=>im}))})}
+    } }) }
+   } }
+  },
+  async getAll(...args) {
+   const options = args.pop()
+   assert.ok(options.fieldMask.includes('active'))
+   assert.ok(options.fieldMask.includes('gallery'))
+   calls.push(['product batch',args.map(ref=>ref.path)])
+   return args.reverse().map(ref=>({ref,id:ref.id,data:()=>records[ref.path]}))
+  },
+ }
+ const handler = createCustomerCatalogueHandler({
+  ...context,
+  load: () => assert.fail('Featured cards triggered a full catalogue or price lookup'),
+  loadFeatured: async () => ({items:picks,manual_highlights:true}),
+  loadFeaturedProducts: (corporate,rangeIds,profile) => loadFeaturedProducts(db,corporate,rangeIds,profile),
+  loadRange: () => assert.fail('Featured cards triggered a separate Range lookup'),
+ })
+ const response = await handler(new Request('https://fictional.test/api/customer-catalogue?view=featured', {headers:{Authorization:'Bearer fictional'}}))
+ const body = await response.json()
+ assert.deepEqual(calls,[
+  ['product batch',['products/p','range_products/range']],['images',images.map(im=>im.file_url)],
+ ])
+ assert.deepEqual(Object.keys(body),['featured'])
+ assert.equal(body.featured.manual_highlights,true)
+ assert.deepEqual(body.featured.items.map(x=>x.id),['r','stale','ours','generic'])
+ assert.equal(body.featured.items[0].highlighted,true)
+ assert.equal(body.featured.items[0].poster_url,'https://example.test/range-preview.webp')
+ assert.equal(body.featured.items[1].poster_url,undefined)
+ assert.equal(body.featured.items[2].resizable_image,undefined)
+ assert.deepEqual(body.featured.items.at(-1),{
+  id:'generic',product_type:'corp_gift',product_id:'p',image_url:images[3].file_url,name:product.name,is_new:true,resizable_image:true,
+ })
+ assert.doesNotMatch(JSON.stringify(body),/SECRET|markup|tiers|price_hkd/)
+ assert.match(response.headers.get('cache-control'),/private, no-store/)
 })
 test('ERP history never trusts mirrored profile code and blocks arbitrary invoice ownership',async()=>{
  const urls=[];const deps={...context,SUPABASE_URL:'https://erp.test',SERVICE_KEY:'fictional',fetcher:async url=>{urls.push(url);return Response.json(url.includes('code=eq.')&&!url.includes('customer_code')?[{customer_code:'OTHER'}]:[])}}

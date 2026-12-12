@@ -46,7 +46,8 @@ const mount = async (role) =>
   act(async () => root.render(React.createElement(App, { role })))
 before(async () => {
   dom = new JSDOM('<html><body></body></html>', {
-    url: 'https://fictional.invalid/portal'
+    url: 'https://fictional.invalid/portal',
+    pretendToBeVisual: true
   })
   for (const k of [
     'window',
@@ -76,7 +77,9 @@ before(async () => {
     PortalInvitations: 'export default ()=>null'
   }
   const entry = `import React from 'react';import {MemoryRouter} from 'react-router-dom';import Layout from './src/components/Layout.jsx';import Portal from './src/pages/Portal.jsx';import {AccessContext} from './src/access.js';
- export default function TestPortal({role}){return <MemoryRouter initialEntries={['/portal']} future={{v7_relativeSplatPath:true,v7_startTransition:true}}><AccessContext.Provider value={{role,modules:['portal']}}><Layout user={{email:'fictional@example.invalid'}}><Portal/></Layout></AccessContext.Provider></MemoryRouter>}`
+ import {PortalRequestCount} from './src/portalRequestContext.js';
+ function RefreshStatus(){const {refresh}=React.useContext(PortalRequestCount);return <button onClick={refresh}>Refresh follow-up count</button>}
+ export default function TestPortal({role}){return <MemoryRouter initialEntries={['/portal']} future={{v7_relativeSplatPath:true,v7_startTransition:true}}><AccessContext.Provider value={{role,modules:['portal']}}><Layout user={{email:'fictional@example.invalid'}}><Portal/><RefreshStatus/></Layout></AccessContext.Provider></MemoryRouter>}`
   await build({
     stdin: { contents: entry, resolveDir: resolve('.'), loader: 'jsx' },
     outfile: join(scratch, 'page.mjs'),
@@ -239,4 +242,44 @@ test('large pending queues use bounded read-only status requests and count every
   await setAccounts(rows);await mount('admin')
   assert.deepEqual(fixture.calls.map(uids=>uids.length),[100,100,1])
   assert.match(host.textContent,/1 portal access request needs review/)
+})
+
+test('badge checks twelve times per visible hour, stops in a hidden tab, and refreshes once on return or after a decision', async t => {
+  let now = Date.now(), hidden = false, sequence = 0
+  const timers = new Map()
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(window, 'setInterval', (callback, delay) => {
+    timers.set(++sequence, { callback, delay })
+    return sequence
+  })
+  t.mock.method(window, 'clearInterval', id => timers.delete(id))
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  t.after(() => delete document.hidden)
+  const pending = { id: 'waiting', role: 'customer', status: 'pending' }
+  await setAccounts([pending])
+  await mount('admin')
+  assert.equal(timers.size, 1)
+  assert.equal(fixture.calls.length, 1)
+  for (let tick = 0; tick < 12; tick++) {
+    const [{ callback, delay }] = timers.values()
+    assert.equal(delay, 300_000)
+    now += delay
+    await act(async () => callback())
+  }
+  assert.equal(fixture.calls.length, 13)
+  hidden = true
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  assert.equal(timers.size, 0)
+  now += 3_600_000
+  await setAccounts([pending, { ...pending, id: 'new' }])
+  assert.equal(fixture.calls.length, 13)
+  hidden = false
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  assert.equal(fixture.calls.length, 14)
+  assert.deepEqual(fixture.calls.at(-1), ['waiting', 'new'])
+  await click('Refresh follow-up count')
+  assert.equal(fixture.calls.length, 15)
 })

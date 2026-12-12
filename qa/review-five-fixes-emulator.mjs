@@ -7,7 +7,9 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
 import { migrateAccountPricing } from '../netlify/functions/lib/accountPricingMigration.js'
 import { approveLegacyAccount } from '../netlify/functions/lib/approveLegacyAccount.js'
-import { loadCorporateCatalogue, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
+import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateCatalogue, loadFeaturedProducts, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
+import { customerDependencies } from '../netlify/functions/lib/customerAccess.js'
+import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
 import { productFormFields, productFormPatch } from '../src/productFormFields.js'
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '',/^(127\.0\.0\.1|localhost):\d+$/,'Loopback emulator required; live writes forbidden')
@@ -50,6 +52,75 @@ test('buyer Range reads use the projection while catalogue staff retain raw cost
  await assertFails(getDoc(doc(buyer,path + '/history/one')))
  const staff = env.authenticatedContext('range-staff').firestore()
  assert.equal((await assertSucceeds(getDoc(doc(staff,path)))).data().costing.markup,2)
+})
+test('approved buyers get featured tiles and their own prices through separate views; brand summary is company scoped', async () => {
+ const buyerB = id+'-buyer-b', companyB = id+'-company-b', pending = id+'-applicant'
+ const selected = 'https://example.test/fictional.jpg', owned = 'https://example.test/owned.jpg'
+ const other = 'https://example.test/other.jpg', fixed = 'https://example.test/range.jpg'
+ await Promise.all([
+  db.doc('users/'+buyerB).set({role:'customer',status:'approved',customer_id:companyB,ws_discount_pct:80}),
+  db.doc('customers/'+companyB).set({sensitive:true}),
+  db.doc('users/'+pending).set({role:'customer',status:'pending',customer_id:id}),
+  db.doc('users/'+id).update({ws_discount_pct:125}),
+  db.doc(`products/${id}/customer_prices/${buyerB}`).set({tiers:[{quantity:100,price_hkd:27.75}]}),
+  db.doc(`products/${id}/images/owned`).set({file_url:owned,visibility:'private',branded_for_customer_id:id}),
+  db.doc(`products/${id}/images/other`).set({file_url:other,visibility:'internal',branded_for_customer_id:companyB}),
+  db.doc(`suppliers/${id}/images/other`).set({file_url:other,visibility:'public',branded_for_customer_id:companyB}),
+  db.doc('products/'+id+'-hidden').set({name:'PRIVATE hidden',active:false}),
+  db.doc(`products/${id}-hidden/images/other`).set({file_url:other,visibility:'public',branded_for_customer_id:companyB}),
+  db.doc('range_products/'+id).set({design_name:'Fictional Range design',active:true,gallery:[{url:fixed}],
+    variants:[{sku:'QA-C',ws_price_usd:10}],costing:{markup:2}}),
+  db.doc('settings/front_page').set({items:[
+   {id:'public',product_id:id,product_type:'corp_gift',image_url:selected},
+   {id:'owned',product_id:id,product_type:'corp_gift',image_url:owned},
+   {id:'private',product_id:id,product_type:'corp_gift',image_url:'PRIVATE-IMAGE'},
+   {id:'stale',product_id:id,product_type:'corp_gift',image_url:'https://example.test/missing.jpg'},
+   {id:'hidden',product_id:id+'-hidden',product_type:'corp_gift',image_url:other},
+   {id:'range',product_id:id,product_type:'range',image_url:fixed},
+  ]}),
+ ])
+ const reads = []
+ const featuredDb = {
+  doc: path => db.doc(path),
+  getAll: (...args) => {
+   reads.push(['featured batch',args.slice(0,-1).map(ref=>ref.path)])
+   return db.getAll(...args)
+  },
+ }
+ const handler = createCustomerCatalogueHandler({
+  ...customerDependencies(db, {verifyIdToken:async (uid,checkRevoked) => {
+   assert.equal(checkRevoked,true)
+   return {uid}
+  }}),
+  load: (product,uid) => { reads.push(['priced',product,uid]); return loadCorporateCatalogue(db,product,uid) },
+  loadFeaturedProducts: (corporate,rangeIds,profile) => loadFeaturedProducts(featuredDb,corporate,rangeIds,profile),
+  loadRange: (product,profile) => loadCustomerRange(db,product,profile),
+  loadFeatured: async () => (await db.doc('settings/front_page').get()).data(),
+  hasBrandedImages: customer => hasCorporateBrandedImages(db,customer),
+ })
+ const call = (uid,params) => handler(new Request('https://fictional.invalid/api/customer-catalogue?'+params, {headers:{Authorization:'Bearer '+uid}}))
+ assert.equal((await call(pending,'view=featured')).status,403)
+ assert.deepEqual(reads,[])
+ const a = await (await call(id,'view=featured')).json()
+ const b = await (await call(buyerB,'view=featured&uid='+id)).json()
+ assert.deepEqual(a.featured.items.map(x=>x.id),['public','owned','range'])
+ assert.deepEqual(b.featured.items.map(x=>x.id),['public','range'])
+ assert.doesNotMatch(JSON.stringify([a,b]),/PRIVATE|markup|tiers|customer_price|ws_price/)
+ const featuredPaths = ['products/'+id,'products/'+id+'-hidden','range_products/'+id]
+ assert.deepEqual(reads,[['featured batch',featuredPaths],['featured batch',featuredPaths]])
+ assert.deepEqual(await (await call(id,'view=brand-summary')).json(),{hasBrandedImages:true})
+ assert.deepEqual(await (await call(buyerB,'view=brand-summary&customerId='+id)).json(),{hasBrandedImages:false})
+ for (const [uid,price,rangePrice] of [[id,13.37,12.5],[buyerB,27.75,8]]) {
+  const gift = await (await call(uid,'id='+id)).json()
+  assert.equal(gift.products[0].tiers[0].price_hkd,price)
+  assert.doesNotMatch(JSON.stringify(gift),/PRIVATE|markup/)
+  assert.equal((await (await call(uid,'range=1&id='+id)).json()).products[0].variants[0].customer_price_usd,rangePrice)
+ }
+ await approveLegacyAccount(db,pending,id)
+ assert.equal((await call(pending,'view=featured')).status,200)
+ await db.doc('users/'+pending).update({status:'suspended'})
+ assert.equal((await call(pending,'view=featured')).status,403)
+ assert.equal((await call(pending,'view=brand-summary')).status,403)
 })
 test('legacy approval replaces forged mirrored ERP identity, retains unrelated fields and supports unlinked existing accounts',async()=>{
  const uid=id+'-legacy',ref=db.doc('users/'+uid)
