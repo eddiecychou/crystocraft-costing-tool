@@ -19,7 +19,7 @@
     "test:range-costing": "node --test qa/range-costing.test.mjs",
     "test:corporate-pricing": "node --test qa/corporate-pricing-rates.test.mjs",
     "test:quote-excel": "node --test qa/quote-excel-units.test.mjs",
-    "test:quote-rates": "node --test qa/quote-form-rates.test.mjs",
+    "test:quote-rates": "node --test qa/quote-form-rates.test.mjs qa/quote-tier-totals.test.mjs",
     "test:invoice-units": "node --test qa/invoice-units.test.mjs",
     "test:invoice-reconciliation": "node --test qa/invoice-reconciliation.test.mjs qa/invoice-allocator-permissions.test.mjs qa/credit-note-permissions.test.mjs qa/woo-ledger-guard.test.mjs qa/oc-invoice-summaries.test.mjs qa/document-void.test.mjs",
     "test:shipment-display": "node --test qa/shipment-display.test.mjs qa/shipment-references.test.mjs qa/shipment-lifecycle.test.mjs qa/shipping-save.test.mjs qa/order-edit.test.mjs qa/shipment-header-fields.test.mjs qa/shipment-navigation.test.mjs qa/shipment-pi-ownership.test.mjs qa/shipping-routes.test.mjs",

@@ -405,3 +405,33 @@
     display: none;
   }
 }
+
+/* The open staff sidebar and the product image both reduce the space for
+   pricing. Stack the same editable cells based on the remaining line width. */
+.quote-tiers { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .quote-tiers :is(table, tbody, tr, td) { display: block; }
+  .quote-tiers thead { @apply sr-only; }
+  .quote-tiers tr.quote-tier {
+    @apply flex flex-wrap items-end gap-x-2 gap-y-2 border-t border-warm-grey pt-2;
+  }
+  .quote-tier td {
+    @apply p-0 whitespace-normal min-w-0;
+    overflow-wrap: anywhere;
+  }
+  .quote-tier td[data-label]::before {
+    @apply block text-xs font-normal text-ink-60 mb-1;
+    content: attr(data-label);
+  }
+  .quote-tier td:first-child { flex: 1 1 52%; }
+  .quote-tier td:nth-child(2) { flex: 1 1 40%; }
+  .quote-tier td.text-right { flex: 1 1 auto; }
+  .quote-tier td.quote-tier-cost { text-align: left; }
+  .quote-tier .input { @apply w-full min-w-0 px-1.5 py-1 text-base min-h-10; }
+  .quote-tier :is(select.input, .quote-unit) { @apply w-16 shrink-0; }
+  .quote-tiers input[type="text"] { @apply text-base min-h-10; }
+  .quote-tier td.quote-tier-actions { @apply order-first w-full flex items-center justify-between; }
+  .quote-tier td.quote-tier-actions:empty { display: none; }
+  .quote-tier-actions span { display: block; }
+  .quote-tier-actions button { @apply flex items-center justify-center h-10 w-10 opacity-100; }
+}

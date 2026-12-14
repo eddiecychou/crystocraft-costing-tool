@@ -215,6 +215,52 @@ try {
       await page.getByRole('button', { name: 'Create Order', exact: true }).click()
       await page.waitForURL(/\/shipments\/[A-Za-z0-9_-]+$/)
     }
+    const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
+    // Inspect the tier cells themselves. A scrollable wrapper can hide a
+    // clipped subtotal even when the page has no horizontal overflow.
+    await reset()
+    const mixed = db.collection('client_quotes/fictional-quote/items')
+    await mixed.parent.update({ show_total: true })
+    await mixed.doc('item').update({
+      product_name: 'Fictional pencil case — Navy', unit_cost_hkd: 15.56, sort_order: 0,
+      tiers: [{ quantity: 100, price: 4 }, { quantity: 200, price: 3 }],
+    })
+    await mixed.doc('white').set({
+      ...item, product_name: 'Fictional pencil case — White', sort_order: 1,
+      tiers: [{ quantity: 50, price: 5 }], createdAt: FieldValue.serverTimestamp(),
+    })
+    await page.goto(origin + '/quotes/fictional-quote')
+    await page.getByText('Tier 1 total · 150 pcs combined', { exact: true }).waitFor()
+    await page.getByText('USD 650.00', { exact: true }).waitFor()
+    await page.getByText('Tier 2 total · 200 pcs (1/2 items)', { exact: true }).waitFor()
+    await snap('mixed-tiers')
+    const pricing = page.locator('.quote-tiers')
+    assert.equal(await pricing.count(), 2)
+    assert.ok(await pricing.evaluateAll(tables => tables.every(table => {
+      const bounds = table.getBoundingClientRect()
+      return table.scrollWidth <= table.clientWidth + 1 &&
+        [...table.querySelectorAll('td[data-label], input, select, button')].every(cell => {
+          const box = cell.getBoundingClientRect()
+          return box.width > 0 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+        })
+    })), 'Each tier fits its product card')
+    if (width < 640) {
+      assert.ok(await pricing.locator('input, select').evaluateAll(fields =>
+        fields.every(field => parseFloat(getComputedStyle(field).fontSize) >= 16)))
+      assert.equal(await button('Remove tier 2').evaluate(b => getComputedStyle(b).opacity), '1')
+    }
+    await button('Remove tier 2').click()
+    await page.getByText('Total · 150 pcs combined', { exact: true }).waitFor()
+    await page.getByLabel('Quantity for tier 1').last().fill('100')
+    await page.getByText('Total · 100 pcs each', { exact: true }).waitFor()
+    await page.getByLabel('Product unit').last().selectOption('box')
+    await page.getByText('Total · mixed units', { exact: true }).waitFor()
+    await button('Save Changes').click()
+    await page.getByText(/All changes saved/).waitFor()
+    await page.reload()
+    await page.getByText('Total · mixed units', { exact: true }).waitFor()
+    await page.getByText('USD 900.00', { exact: true }).waitFor()
+    reports.push({ width, case: 'Mixed quantities, units, partial tiers, responsive cells and reload', pass: true })
     // Same product, two prices. Close the losing tab and recover its own draft.
     await reset()
     const lines = db.collection('client_quotes/fictional-quote/items')
@@ -222,7 +268,6 @@ try {
     const product = db.doc('products/fictional-pencil')
     await product.set({ name: 'Fictional pencil case', category: 'Stationery', status: 'active' })
     await product.collection('pricing_tiers').doc('base').set({quantity:100,sell_currency:'USD',sell_price:4})
-    const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
     await page.goto(origin + '/quotes/fictional-quote')
     await button('+ Add Products').click()
     await page.getByRole('button', { name: /Fictional pencil case/ }).click()

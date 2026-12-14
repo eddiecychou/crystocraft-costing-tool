@@ -1,3 +1,4 @@
+import { quoteTierTotals } from '../quotes.js'
 import { formatOcDateTime } from '../ocTime.js'
 import { galleryReference } from '../brandGalleryUrls'
 import { gallerySession } from '../brandGallerySession'
@@ -219,27 +220,7 @@ function QuoteEditor({ id, uid }) {
   const quoteRates = { HKD: 1, RMB: quote.rmb_to_hkd || 1.09, USD: quote.usd_to_hkd || 7.78, EUR: quote.eur_to_hkd || 8.60 }
   const incompleteRangeCount = items.filter(hasIncompleteRangeLine).length
 
-  // Totals, one per tier POSITION across all items (2026-08-27) — not
-  // customer-facing (that stays the opt-in "Include grand total on PDF"
-  // checkbox in QuoteExport.jsx, deliberately off by default: a customer
-  // still comparing tiers finds one summed number confusing, see that
-  // file's comment). This is for the admin editing the quote, who often
-  // DOES need to see "what would the whole order come to" while working —
-  // e.g. a single-quantity quote, or checking a customer's likely spend at
-  // each quantity break. Summed positionally (every item's tier N), which
-  // is exact when every item shares the same tier quantities (the normal
-  // case — tiers come from each product's own pricing_tiers) and still
-  // useful, just labelled by whichever item's quantity happened to be read
-  // for that position, when they don't line up.
-  const tierTotals = (() => {
-    const maxTiers = Math.max(0, ...items.map(it => (it.tiers || []).length))
-    return Array.from({ length: maxTiers }, (_, i) => {
-      const atThisTier = items.filter(it => it.tiers?.[i])
-      const total = atThisTier.reduce((sum, it) => sum + (Number(it.tiers[i].quantity) || 0) * (Number(it.tiers[i].price) || 0), 0)
-      const qty = atThisTier[0]?.tiers[i]?.quantity
-      return { qty, total, itemCount: atThisTier.length }
-    }).filter(t => t.total > 0)
-  })()
+  const tierTotals = quote.show_total ? quoteTierTotals(items) : []
 
   return (
     <div className="p-4 md:p-6 max-w-4xl">
@@ -344,7 +325,7 @@ function QuoteEditor({ id, uid }) {
       </div>
 
       {/* Items */}
-      <div className="card p-5 mb-4">
+      <div className="card p-3 sm:p-5 mb-4">
         <div className="flex flex-wrap gap-y-2 items-center justify-between mb-4">
           <h2 className="text-sm text-ink-80">Products ({items.length})</h2>
           <div className="flex items-center gap-2">
@@ -394,16 +375,14 @@ function QuoteEditor({ id, uid }) {
                 onChange={e => patchQuote({ show_total: e.target.checked })}
                 className="rounded-none border-warm-grey"
               />
-              Show total <span className="text-ink-60">— same switch as "Include total on PDF" in Export, so this page and the PDF always agree</span>
+              <span>Show total <span className="text-ink-60">· PDF total uses the first tier only</span></span>
             </label>
             {quote.show_total && tierTotals.length > 0 && (
-              <div className="space-y-1">
+              <div className="space-y-2 sm:space-y-1">
                 {tierTotals.map((t, i) => (
-                  <div key={i} className="flex items-center justify-between text-sm">
-                    <span className="text-ink-60">
-                      Total at {t.qty ? `${t.qty} ${t.itemCount < items.length ? `(${t.itemCount}/${items.length} items)` : 'pcs each'}` : `tier ${i + 1}`}
-                    </span>
-                    <span className="font-semibold text-ink">
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 text-sm">
+                    <span className="text-ink-60">{t.label}</span>
+                    <span className="font-semibold tabular-nums text-ink">
                       {quoteCurrency} {t.total.toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -606,7 +585,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
         </div>
 
         {/* Tier table */}
-        <div className="col-span-full overflow-x-auto -mx-1">
+        <div className="quote-tiers col-span-full min-w-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-ink-60">
@@ -626,12 +605,12 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
               const colSpan = 2 + (recurringCost != null ? 2 : 0) + 2
               return (
               <Fragment key={i}>
-                <tr className="group">
-                  <td className="pr-2 pt-1.5 pb-0">
+                <tr className="group quote-tier">
+                  <td data-label="Quantity" className="pr-2 pt-1.5 pb-0">
                     <div className="flex items-center gap-1">
                       <input
-                        type="number" min="1"
-                        className="input py-1 w-16 sm:w-20 text-sm"
+                        type="number" min="1" aria-label={`Quantity for tier ${i + 1}`}
+                        className="input py-1 w-20 text-sm"
                         value={tier.quantity ?? ''}
                         onChange={e => updateTier(i, 'quantity', e.target.value)}
                         onBlur={e => {
@@ -642,20 +621,20 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                       />
                       {i === 0 ? (
                         <select
-                          className="input py-1 text-xs w-16"
+                          aria-label="Product unit" className="input py-1 text-xs w-16"
                           value={item.product_unit || 'pcs'}
                           onChange={e => onUnitChange(e.target.value)}
                         >
                           {UNIT_OPTIONS.map(u => <option key={u}>{u}</option>)}
                         </select>
                       ) : (
-                        <span className="text-xs text-ink-60 w-16">{item.product_unit || 'pcs'}</span>
+                        <span className="quote-unit text-xs text-ink-60 w-16">{item.product_unit || 'pcs'}</span>
                       )}
                     </div>
                   </td>
-                  <td className="pr-2 pt-1.5 pb-0">
+                  <td data-label={`Unit price (${currency})`} className="pr-2 pt-1.5 pb-0">
                     <input
-                      type="number" step="0.01" min="0"
+                      type="number" step="0.01" min="0" aria-label={`Unit price (${currency}) for tier ${i + 1}`}
                       className="input py-1 w-20 sm:w-28 text-sm"
                       value={tier.price ?? ''}
                       onChange={e => updateTier(i, 'price', e.target.value)}
@@ -663,23 +642,26 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                     />
                   </td>
                   {recurringCost != null && (
-                    <td className="text-right pt-1.5 pb-0 whitespace-nowrap text-xs text-ink-60">
+                    <td data-label="All-in cost" className="quote-tier-cost text-right pt-1.5 pb-0 whitespace-nowrap text-xs text-ink-60">
                       {tierAllIn != null ? tierAllIn.toFixed(2) : '—'}
                     </td>
                   )}
                   {recurringCost != null && (
-                    <td className="text-right pt-1.5 pb-0 whitespace-nowrap">
+                    <td data-label="Margin" className="text-right pt-1.5 pb-0 whitespace-nowrap">
                       {margin != null ? (
                         <span className={`text-xs font-semibold ${marginColor(margin)}`}>{margin.toFixed(1)}%</span>
                       ) : <span className="text-xs text-platinum">—</span>}
                     </td>
                   )}
-                  <td className="text-right pt-1.5 pb-0 font-semibold text-ink whitespace-nowrap">
+                  <td data-label={`Subtotal (${currency})`} className="text-right pt-1.5 pb-0 font-semibold text-ink whitespace-nowrap">
                     {((livePrice || 0) * (tier.quantity || 0)).toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
-                  <td className="pl-2 pt-1.5 pb-0 text-center">
+                  <td className="quote-tier-actions pl-2 pt-1.5 pb-0 text-center">
                     {tiers.length > 1 && (
-                      <button type="button" onClick={() => removeTier(i)} className="text-platinum hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><X size={14} /></button>
+                      <>
+                        <span className="hidden text-xs text-ink-60">Tier {i + 1}</span>
+                        <button type="button" aria-label={`Remove tier ${i + 1}`} onClick={() => removeTier(i)} className="text-ink-60 hover:text-red-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"><X size={14} /></button>
+                      </>
                     )}
                   </td>
                 </tr>
@@ -687,7 +669,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                   <td colSpan={colSpan} className="pb-1.5 pt-0.5">
                     <input
                       type="text"
-                      placeholder="Add remark…"
+                      aria-label={`Remark for tier ${i + 1}`} placeholder="Add remark…"
                       value={tier.remarks ?? ''}
                       onChange={e => updateTier(i, 'remarks', e.target.value)}
                       className="w-full text-xs text-ink-60 placeholder-ink-60 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none py-0.5 transition-colors"
@@ -699,7 +681,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
           </tbody>
         </table>
         </div>
-        <button type="button" onClick={addTier} className="col-span-full justify-self-start mt-1 text-xs text-brand-500 hover:text-brand-700">+ Add tier</button>
+        <button type="button" onClick={addTier} className="col-span-full justify-self-start min-h-10 sm:min-h-0 mt-1 text-xs text-brand-500 hover:text-brand-700">+ Add tier</button>
 
         {/* Product-level remarks */}
         <div className="col-span-full mt-3 pt-2 border-t border-warm-grey">
