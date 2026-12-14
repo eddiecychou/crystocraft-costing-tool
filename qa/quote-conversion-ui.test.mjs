@@ -63,7 +63,7 @@ export const query=(...p)=>p.flat(),orderBy=()=>{},where=()=>{},limit=()=>{},ser
 const data=path=>path.startsWith('client_quotes/')?f().quotes.get(path.split('/')[1]):f().records.get(path);
 export {getDoc as getDocFromServer,getDocs as getDocsFromServer};export const getDoc=async ref=>{f().reads.push(ref.path);if(f().quoteReadFailure&&ref.path.startsWith('client_quotes/'))throw Error('Fictional quote read failure');const value=data(ref.path);return{id:ref.id,exists:()=>value!=null,data:()=>structuredClone(value)}};
 export const getDocs=async raw=>{const path=raw.flat().filter(x=>typeof x==='string').join('/');if(path==='range_products')return{docs:[]};if(path.includes('client_quotes/'))return{docs:f().quoteItems.map((item,i)=>({id:'quote-item-'+i,data:()=>structuredClone(item)}))};return{docs:[...f().records].filter(([key])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1).map(([key,value])=>({id:key.split('/').at(-1),ref:{path:key},data:()=>structuredClone(value)}))}};
-export const onSnapshot=(raw,next)=>{const path=raw.path||raw.flat().filter(x=>typeof x==='string').join('/');if(path.startsWith('client_quotes/'))next({docs:[]});return()=>{}};
+export const onSnapshot=(raw,next)=>{const path=raw.path||raw.flat().filter(x=>typeof x==='string').join('/');if(path.startsWith('client_quotes/'))next({docs:(f().visibleItems||[]).map((item,i)=>({id:'line-'+i,data:()=>structuredClone(item)}))});return()=>{}};
 const forbidden=()=>{throw Error('Legacy client conversion write forbidden')};export{forbidden as runTransaction,forbidden as updateDoc};
 export const addDoc=async(raw,value)=>{const ref=doc(raw);if(ref.path.split('/').length===2&&ref.path.startsWith('client_quotes/')){f().quotes.set(ref.id,structuredClone(value));f().addedQuotes.push({id:ref.id,data:structuredClone(value)});return ref};f().records.set(ref.path,structuredClone(value));return ref};
 const fail=()=>{throw Error('Unexpected independent mutation')};export{fail as writeBatch,fail as deleteDoc,fail as setDoc,fail as increment};`
@@ -477,4 +477,52 @@ test('source becoming an uploaded document still exposes the saved request and c
   assert.equal(Boolean(button('Resume saved conversion')), true)
   assert.equal(Boolean(button('Cancel uncommitted request')), true)
   assert.match(alerts().join(' '), /uploaded document/)
+})
+
+test('two colours convert in quote order, and PI Add variation makes an independent third line', async () => {
+  const gift = { product_id: 'one-gift', product_name: 'Bottle', product_collection: 'products', product_unit: 'pcs' }
+  f.quoteItems = [
+    { ...gift, gift_variation:'White', sort_order:1, tiers:[{quantity:50,price:5}] },
+    { ...gift, gift_variation:'Navy', sort_order:0, tiers:[{quantity:100,price:4}] }
+  ]
+  const proto = dom.window.HTMLDialogElement.prototype
+  proto.showModal = function () { this.open = true }
+  proto.close = function () { this.open = false }
+  await prepare()
+  const descriptions = () => [...active.host.querySelectorAll('textarea[placeholder="Description"]')].map(x=>x.value)
+  assert.deepEqual(descriptions(), ['Bottle — Navy', 'Bottle — White'])
+  await click(button('+ Add variation'))
+  const dialog = active.host.querySelector('dialog')
+  await fill(dialog.querySelectorAll('textarea')[1], 'Bottle — Rose')
+  await click(dialog.querySelector('.btn-primary'))
+  assert.deepEqual(descriptions(), ['Bottle — Navy', 'Bottle — White', 'Bottle — Rose'])
+  assert.equal(f.createAttempts,0)
+  await fill(active.host.querySelectorAll('input[placeholder="Qty"]')[2], '20')
+  await click(submit())
+  assert.equal(orders().length, 1)
+  const lines = f.quoteLatest.payload.lines
+  assert.deepEqual(lines.map(l=>[l.line_no,l.description,l.qty_ordered,l.unit_price,l.matched_product_ref.id]),[
+    [1,'Bottle — Navy',100,4,'one-gift'], [2,'Bottle — White',50,5,'one-gift'], [3,'Bottle — Rose',20,4,'one-gift']
+  ])
+  assert.equal(f.quoteLatest.payload.order.total_amount,730)
+})
+
+test('Quote Detail offers Add variation only on gifts and keeps the fields after a duplicate entry', async () => {
+  const gift = { product_id: 'gift', product_name: 'Bottle', product_unit: 'pcs', tiers: [{ quantity: 100, price: 4 }] }
+  f.visibleItems = [gift, { ...gift, product_collection: 'range_products' }, { ...gift, is_custom: true }]
+  const proto = dom.window.HTMLDialogElement.prototype
+  proto.showModal = function () { this.open = true }
+  proto.close = function () { this.open = false }
+  await mount('/quotes/qa-quote')
+  assert.equal([...active.host.querySelectorAll('button')].filter(b=>b.textContent === '+ Add variation').length, 1)
+  await click(button('+ Add variation'))
+  const dialog = active.host.querySelector('dialog')
+  const inputs = dialog.querySelectorAll('input')
+  await fill(inputs[0], 'Navy')
+  await fill(inputs[1], ' navy ')
+  await click(dialog.querySelector('.btn-primary'))
+  assert.match(dialog.textContent,/two different variations/)
+  assert.equal(inputs[0].value,'Navy')
+  await click(dialog.querySelector('.btn-secondary'))
+  assert.equal(active.host.querySelector('dialog'),null)
 })

@@ -138,3 +138,16 @@ test('quote PDF keeps product text and excludes legacy catalogue category metada
  assert.ok(!output.includes('Figurine Gifts'))
  assert.equal(item.product_category,'Figurine Gifts','Export must not mutate the saved snapshot')
 })
+
+test('two colours of one Corporate Gift render separately and sum independently',async()=>{
+  const gift={product_id:'gift',product_name:'Bottle',unit_cost_hkd:12345}
+  const items=[{...gift,gift_variation:'Navy',tiers:[{quantity:100,price:4}]},
+               {...gift,gift_variation:'White',tiers:[{quantity:50,price:5}]}]
+  const props={quote,items,includeTotal:true}
+  const output=texts(QuotePDF(props))
+  for(const value of ['Bottle — Navy','Bottle — White','400.00','250.00','650.00'])assert.ok(output.includes(value),value)
+  assert.ok(!output.join('').includes('12345'))
+  const bytes=await renderToBuffer(React.createElement(QuotePDF,props))
+  assert.ok(bytes.length>1000)
+  if(process.env.GIFT_QA)await writeFile(join(process.env.GIFT_QA,'quote.pdf'),bytes)
+})

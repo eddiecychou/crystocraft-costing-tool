@@ -1,3 +1,4 @@
+import { quoteLineName } from '../giftVariations.js'
 import { ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState } from 'react'
 import ExcelJS from 'exceljs'
@@ -311,7 +312,9 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         const descPt   = lines * LINE_PT + PAD_PT
         // Image needs ~66pt (88px × 0.75pt/px) minimum
         const imgMinPt = Math.ceil(IMG_SIZE * 0.75) + PAD_PT
-        const totalPt  = Math.max(imgMinPt, descPt)
+        const title = quoteLineName(item)
+        const titlePt = descLineCount(title.replace(/[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/g, 'XX'), 22) * 14 + 12
+        const totalPt  = Math.max(imgMinPt, descPt, titlePt)
         // Distribute evenly — minimum 18pt per tier row
         const rowH     = Math.max(18, Math.ceil(totalPt / tiers.length),
           ...tiers.map(t => t.remarks?.trim() ? descLineCount(t.remarks.replace(/[　-〿㐀-鿿豈-﫿＀-￯]/g, 'XX'), 35) * LINE_PT + 12 : 0))
@@ -371,7 +374,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         }
 
         ws.getRow(firstRow).getCell(COL.NUM).alignment     = { horizontal: 'center', vertical: 'middle' }
-        ws.getRow(firstRow).getCell(COL.PRODUCT).value     = item.product_name || ''
+        ws.getRow(firstRow).getCell(COL.PRODUCT).value     = title
         ws.getRow(firstRow).getCell(COL.PRODUCT).font      = baseFont({ bold: true })
         ws.getRow(firstRow).getCell(COL.PRODUCT).alignment = { vertical: 'middle', wrapText: true }
         ws.getRow(firstRow).getCell(COL.DESC).value        = item.product_description || ''

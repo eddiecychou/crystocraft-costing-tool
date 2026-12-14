@@ -23,7 +23,9 @@ import { listBankAccounts, accountForCurrency, formatBankDetails } from '../bank
 import { loadCustomerAssets, TYPE_LABEL, CATEGORIES, CATEGORY_LABEL } from '../customerAssets'
 import { quoteItemKey, hasIncompleteRangeLine, rangeQuoteSubtitle } from '../rangeQuote'
 import QuoteProductPicker from '../components/QuoteProductPicker'
-import { addCustomQuoteItem, addQuoteProducts, removeQuoteItem } from '../quoteItems'
+import GiftVariation from '../components/GiftVariation'
+import { isGiftItem } from '../giftVariations.js'
+import { addCustomQuoteItem, addQuoteProducts, removeQuoteItem, saveGiftVariation } from '../quoteItems'
 import {duplicateQuoteFields} from '../quoteConversionModel.js'
 import {QuoteOrderHistory} from '../components/shipping/QuoteOrderRecovery'
 import {useCan} from '../access'
@@ -268,6 +270,11 @@ export default function QuoteDetail() {
     }
   }
 
+  async function handleVariation(source, values) {
+    const item_count = await saveGiftVariation(id, source, values)
+    setQuote(q => q?.id === id ? { ...q, item_count } : q)
+  }
+
   async function handleAddProducts(products) {
     const item_count = await addQuoteProducts(id, quote, products)
     setQuote(q => q?.id === id ? { ...q, item_count } : q)
@@ -342,7 +349,7 @@ export default function QuoteDetail() {
             <div key={field} className="flex items-center gap-1.5">
               <span className="text-xs text-ink-60 w-14 shrink-0">{label}</span>
               <input
-                className="text-xs text-ink-70 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none flex-1 py-0.5"
+                className="min-w-0 text-xs text-ink-70 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none flex-1 py-0.5"
                 defaultValue={quote[field] || ''}
                 key={`${field}-${quote[field]}`}
                 placeholder="—"
@@ -436,7 +443,7 @@ export default function QuoteDetail() {
 
       {/* Items */}
       <div className="card p-5 mb-4">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap gap-y-2 items-center justify-between mb-4">
           <h2 className="text-sm text-ink-80">Products ({items.length})</h2>
           <div className="flex items-center gap-2">
             <button className="btn-secondary text-xs py-1.5 px-3" onClick={handleAddCustomItem}>+ Custom Item</button>
@@ -463,6 +470,7 @@ export default function QuoteDetail() {
                     onImageChange={url => handleImageChange(item.id, url)}
                     onItemRemarksChange={r => handleItemRemarksChange(item.id, r)}
                     onNameChange={name => handleProductNameChange(item.id, name)}
+                    onVariation={handleVariation}
                     onRemove={() => handleRemoveItem(item.id)}
                   />
                 ))}
@@ -583,7 +591,7 @@ function marginColor(m) {
   return 'text-red-500'
 }
 
-function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onRemove }) {
+function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const currency = quoteCurrency || 'HKD'
   const baseTiers = (item.tiers || [{ quantity: item.quantity || 200, price: item.price_hkd || 0, currency }])
@@ -655,7 +663,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
   const style = { transform: CSS.Transform.toString(transform), transition }
 
   return (
-    <div ref={setNodeRef} style={style} className={`flex gap-3 p-3 rounded-none border transition-colors ${isDragging ? 'border-brand-300 bg-brand-50 shadow-lg opacity-80' : 'border-warm-grey hover:border-warm-grey'}`}>
+    <div ref={setNodeRef} style={style} className={`grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-2 sm:flex sm:gap-3 p-3 rounded-none border transition-colors ${isDragging ? 'border-brand-300 bg-brand-50 shadow-lg opacity-80' : 'border-warm-grey hover:border-warm-grey'}`}>
       {/* Drag handle */}
       <div {...attributes} {...listeners} className="flex items-start pt-1 cursor-grab active:cursor-grabbing text-platinum hover:text-ink-60 shrink-0 touch-none">
         <svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor">
@@ -665,7 +673,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
         </svg>
       </div>
       {/* Image — click to open product image picker */}
-      <div className="group relative w-20 h-20 rounded-none bg-ivory-dark shrink-0 overflow-hidden flex items-center justify-center cursor-pointer"
+      <div className="group relative w-14 h-14 sm:w-20 sm:h-20 rounded-none bg-ivory-dark shrink-0 overflow-hidden flex items-center justify-center cursor-pointer"
            onClick={() => setShowImgPicker(true)}>
         {displayImage
           ? <img src={displayImage} alt={item.product_name} className="w-full h-full object-cover" />
@@ -692,8 +700,8 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
       )}
 
       {/* Info */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-start justify-between gap-2 mb-2">
+      <div className="contents sm:block flex-1 min-w-0">
+        <div className="min-w-0 flex items-start justify-between gap-2 mb-2">
           <div className="min-w-0 flex-1">
             {item.is_custom ? (
               <input
@@ -718,6 +726,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                 </span>
               )}
             </p>
+            {isGiftItem(item) && <GiftVariation item={item} onSave={onVariation} />}
             {item.product_collection === 'range_products' && (!tiers[0]?.quantity || !tiers[0]?.price) && (
               <p className="text-xs text-amber-700 mt-1">Enter and review the quantity and price before export.</p>
             )}
@@ -726,7 +735,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
         </div>
 
         {/* Tier table */}
-        <div className="overflow-x-auto -mx-1">
+        <div className="col-span-full overflow-x-auto -mx-1">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-ink-60">
@@ -751,7 +760,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                     <div className="flex items-center gap-1">
                       <input
                         type="number" min="1"
-                        className="input py-1 w-20 text-sm"
+                        className="input py-1 w-16 sm:w-20 text-sm"
                         defaultValue={tier.quantity}
                         key={`qty-${i}-${tier.quantity}`}
                         onBlur={e => updateTier(i, 'quantity', e.target.value)}
@@ -772,7 +781,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                   <td className="pr-2 pt-1.5 pb-0">
                     <input
                       type="number" step="0.01" min="0"
-                      className="input py-1 w-28 text-sm"
+                      className="input py-1 w-20 sm:w-28 text-sm"
                       defaultValue={tier.price}
                       key={`price-${i}-${tier.price}`}
                       onChange={e => setLocalPrices(prev => prev.map((p, j) => j === i ? Number(e.target.value) : p))}
@@ -817,10 +826,10 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
           </tbody>
         </table>
         </div>
-        <button type="button" onClick={addTier} className="mt-1 text-xs text-brand-500 hover:text-brand-700">+ Add tier</button>
+        <button type="button" onClick={addTier} className="col-span-full justify-self-start mt-1 text-xs text-brand-500 hover:text-brand-700">+ Add tier</button>
 
         {/* Product-level remarks */}
-        <div className="mt-3 pt-2 border-t border-warm-grey">
+        <div className="col-span-full mt-3 pt-2 border-t border-warm-grey">
           <textarea
             rows={1}
             placeholder="Product remarks (e.g. customisation details, special requirements…)"

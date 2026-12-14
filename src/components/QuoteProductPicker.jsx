@@ -78,6 +78,9 @@ export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
           </div>
           <input type="text" placeholder={catalogue === 'range_products' ? 'Search designs or SKUs…' : 'Search products…'}
             className="input" value={search} onChange={e => setSearch(e.target.value)} autoFocus />
+          {catalogue === 'products' && existingKeys.some(key => key.startsWith('products:')) && (
+            <p className="text-xs text-ink-60 mt-2">For another colour of a product already on the quote, use <strong>+ Add variation</strong> on its line.</p>
+          )}
           {catalogue === 'range_products' && <p className="text-xs text-ink-60 mt-2">Choose the exact SKU. Listed wholesale USD prices are converted to this quote’s currency; review each price before export. Internal cost and margin are not auto-filled.</p>}
         </div>
 

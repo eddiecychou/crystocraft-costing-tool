@@ -1,3 +1,4 @@
+import { quoteLineName } from '../giftVariations.js'
 import { asOcDate, formatOcDate } from '../ocTime.js'
 // On-brand quotation PDF (react-pdf). Embeds the real brand fonts (Questrial +
 // Work Sans) and a Traditional-Chinese fallback (Noto Sans TC) so Chinese client
@@ -253,6 +254,7 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
         {items.map((item, i) => {
           const tiers = item.tiers?.length ? item.tiers : [{ quantity: item.quantity ?? '', price: item.price ?? item.price_hkd ?? '' }]
           const singleTierRemark = tiers.length === 1 ? tiers[0].remarks?.trim() : ''
+          const title = quoteLineName(item)
           const img   = item._imageData || null
           return (
             <View key={i} style={[s.row, i % 2 === 1 ? { backgroundColor: C.rowAlt } : null]} wrap={false}>
@@ -260,7 +262,7 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
               <View style={s.photoCell}>{img ? <Image src={img} style={s.img} /> : null}</View>
               <View style={s.photoGap} />
               <View style={s.productCell}>
-                <Text style={[s.productName, { fontFamily: contentFont(item.product_name) }]}>{wrapTableText(item.product_name || '')}</Text>
+                <Text style={[s.productName, { fontFamily: contentFont(title) }]}>{wrapTableText(title)}</Text>
               </View>
               <View style={s.descCell}>
                 <Text style={[s.descText, { fontFamily: contentFont(item.product_description) }]}>{wrapTableText(item.product_description || '')}</Text>

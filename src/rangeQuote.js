@@ -1,3 +1,5 @@
+import { quoteLineName } from './giftVariations.js'
+
 // A Crystocraft Range design can have several differently priced SKUs. A quote must
 // select and snapshot one variant, never silently price the whole design from
 // whichever variant happens to be first.
@@ -107,7 +109,7 @@ export function quoteItemToOrderLine(item, index) {
   return {
     line_no: index + 1,
     item_code: isRange ? item.product_variant_sku || '' : '',
-    description: item.product_name || item.product_description || '',
+    description: quoteLineName(item) || item.product_description || '',
     qty_ordered: tier.quantity ?? '',
     unit: item.product_unit || 'pcs',
     tier_remarks: tier.remarks || '',

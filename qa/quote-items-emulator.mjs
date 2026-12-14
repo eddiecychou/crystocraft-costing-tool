@@ -199,3 +199,54 @@ test('quotes-only staff retain Range access and get a safe error for a mixed sup
   assert.equal(await save(restricted, [red]), 2)
   assert.equal((await loadQuote()).saved.item_count, 2)
 })
+
+test('intentional gift variation is atomic, retryable, independently editable and removable', { timeout: 20000 }, async () => {
+  await save(writerA, [corporate])
+  const before = await loadQuote()
+  const id = Object.keys(before.lines).find(key => key !== 'original')
+  const source = { id, ...before.lines[id] }
+  const values = { current: 'Navy', next: 'White', requestId: 'second-colour' }
+  const add = () => writerA.saveGiftVariation('fixture-quote', source, values)
+  globalThis.quoteItemsTestStaged = () => { throw Error('Save failed') }
+  await assert.rejects(add(), /Save failed/)
+  assert.deepEqual(await loadQuote(), before)
+  delete globalThis.quoteItemsTestStaged
+  globalThis.quoteItemsTestCommitted = () => { throw Error('Response lost') }
+  await assert.rejects(add(), /Response lost/)
+  delete globalThis.quoteItemsTestCommitted
+  assert.equal(await add(), 3)
+  const { saved, lines } = await loadQuote()
+  assert.equal(saved.item_count, 3)
+  assert.deepEqual(lines[id], { ...before.lines[id], gift_variation: 'Navy' })
+  const white = lines[values.requestId]
+  assert.equal(white.gift_variation, 'White')
+  for (const key of ['tiers', 'unit_cost_hkd', 'tooling_cost_hkd', 'product_id']) assert.deepEqual(white[key], source[key])
+  await updateDoc(doc(dbA, itemPath, values.requestId), { tiers: [{quantity: 45, price: 8.22, currency: 'EUR'}], custom_image: 'white.jpg' })
+  await writerA.saveGiftVariation('fixture-quote', {id:values.requestId, ...white}, {current:'Ivory'})
+  assert.equal(await save(writerA, [corporate]), 3)
+  const edited = await loadQuote()
+  assert.deepEqual(edited.lines[id], lines[id])
+  assert.equal(edited.lines[values.requestId].gift_variation, 'Ivory')
+  assert.equal(edited.lines[values.requestId].tiers[0].price, 8.22)
+  assert.equal(edited.lines[values.requestId].custom_image, 'white.jpg')
+  assert.equal(await writerA.removeQuoteItem('fixture-quote', id), 2)
+  assert.equal(await save(writerA, [corporate]), 2)
+  assert.deepEqual((await loadQuote()).lines[values.requestId], edited.lines[values.requestId])
+})
+
+test('two staff cannot add the same colour or overwrite another label, including on legacy gifts', { timeout: 20000 }, async () => {
+  const source = { product_id: corporate.id, product_name: 'Fictional gift', gift_variation: 'Red' }
+  await setDoc(doc(dbA, itemPath, 'gift'), source)
+  const change = (writer, current, next, requestId) =>
+    writer.saveGiftVariation('fixture-quote', { ...source, id: 'gift' }, {current, next, requestId})
+  const results = await Promise.allSettled([change(writerA, 'Red', 'Light Blue', 'a'), change(writerB, 'Red', ' light  BLUE ', 'b')])
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
+  assert.match(results.find(result => result.status === 'rejected').reason.message, /already on this quote/)
+  await assert.rejects(change(writerA, 'Light blue'), /already on this quote/)
+  await change(writerA, 'Crimson')
+  await assert.rejects(change(writerB, 'Rose'), /changed/)
+  const { saved, lines } = await loadQuote()
+  assert.equal(saved.item_count, 3)
+  assert.equal(lines.gift.gift_variation, 'Crimson')
+  assert.deepEqual(lines.original, original)
+})

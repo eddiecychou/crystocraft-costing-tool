@@ -595,3 +595,26 @@ for(const kind of ['sales','customer'])for(const c of payableCases)test(`${kind}
   if(process.env.INVOICE_EVIDENCE_DIR){const stem=join(process.env.INVOICE_EVIDENCE_DIR,`${kind}-payable-${c.name}`);await writeFile(stem+'.html','<!doctype html><meta charset="utf-8">'+host.innerHTML);await writeFile(stem+'.xlsx',bytes)}
  })}finally{fixture.order=original;fixture.lines=originalLines}
 })
+
+test('PI print and Excel keep same-product colour rows and amounts separate',async()=>{
+ const saved=fixture.lines
+ const gift={product_id:'gift',product_name:'Bottle',product_collection:'products'}
+ fixture.lines=[{...gift,gift_variation:'Navy',tiers:[{quantity:100,price:4}]},
+                {...gift,gift_variation:'White',tiers:[{quantity:50,price:5}]}].map(quoteItemToOrderLine)
+ try {
+  await withPage('pi',async host=>{
+   const rows=[...host.querySelectorAll('table.pi-lines tbody tr')]
+   assert.equal(rows.length,2)
+   assert.match(rows[0].textContent,/Bottle — Navy.*100 pcs.*400\.00/)
+   assert.match(rows[1].textContent,/Bottle — White.*50 pcs.*250\.00/)
+   const {ws,bytes}=await workbook(host)
+   assert.deepEqual(['B7','C7','E7','F7','B8','C8','E8','F8'].map(cell=>ws.getCell(cell).value),
+    ['Bottle — Navy',100,4,400,'Bottle — White',50,5,250])
+   assert.equal(ws.getCell('B7').alignment.wrapText,true)
+   if(process.env.GIFT_QA){
+    await writeFile(join(process.env.GIFT_QA,'pi.html'),'<!doctype html><meta charset="utf-8">'+host.innerHTML)
+    await writeFile(join(process.env.GIFT_QA,'pi.xlsx'),bytes)
+   }
+  })
+ }finally{fixture.lines=saved}
+})

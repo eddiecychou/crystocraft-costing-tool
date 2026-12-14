@@ -2,6 +2,7 @@ import { collection, doc, getDocsFromServer, orderBy, query, runTransaction, ser
 import { db } from './firebase'
 import { costToHKD, isPositiveExchangeRate, normalizeCostCurrency } from './costCurrency'
 import { HKD_ONLY, loadConfiguredExchangeRates } from './configuredExchangeRates'
+import { isGiftItem, variationKey } from './giftVariations.js'
 import { isQuoteChoiceSaved } from './quoteProductSearch'
 import { quoteItemKey, rangeQuoteItem, rangeWholesaleUsd } from './rangeQuote'
 
@@ -25,7 +26,7 @@ function mutateQuoteItems(quoteId, changesFor) {
     const header = await transaction.get(quoteRef)
     if (!header.exists()) throw new Error('This quote could not be found. Reopen it before saving.')
     const items = await readSavedLines(itemsRef)
-    const { additions = [], removal } = changesFor(header.data(), items)
+    const { additions = [], removal, change } = await changesFor(header.data(), items, transaction)
     const existingIds = new Set(items.map(item => item.id))
     const removed = removal && existingIds.has(removal)
 
@@ -33,9 +34,10 @@ function mutateQuoteItems(quoteId, changesFor) {
       if (existingIds.has(ref.id)) throw new Error('A quote line already uses this ID. Reload the quote before saving.')
       transaction.set(ref, { ...data, createdAt: serverTimestamp() })
     }
+    if (change) transaction.update(change.ref, change.fields)
     if (removed) transaction.delete(doc(itemsRef, removal))
     const itemCount = items.length + additions.length - (removed ? 1 : 0)
-    if (additions.length || removed || itemCount !== header.data().item_count) {
+    if (change || additions.length || removed || itemCount !== header.data().item_count) {
       transaction.update(quoteRef, { item_count: itemCount, updatedAt: serverTimestamp() })
     }
     return itemCount
@@ -160,6 +162,41 @@ export async function addQuoteProducts(quoteId, quote, selection) {
       return line
     })
     return { additions }
+  })
+}
+
+// Intentional variation copies use a stable ID per dialog. Ordinary picker
+// retries still deduplicate by product, even after the first colour is removed.
+export function saveGiftVariation(quoteId, source, { current, next, requestId }) {
+  const itemsRef = collection(db, 'client_quotes', quoteId, 'items')
+  const ref = doc(itemsRef, source.id)
+  const label = current.trim()
+  const extra = next?.trim()
+  return mutateQuoteItems(quoteId, async (header, items, transaction) => {
+    const snap = await transaction.get(ref)
+    const item = snap.data()
+    if (!item || !isGiftItem(item) || item.product_id !== source.product_id || header.quote_type === 'uploaded') {
+      throw new Error('The original product is no longer on this quote. Reload and try again.')
+    }
+    const others = items.filter(row => row.id !== source.id && isGiftItem(row) && row.product_id === item.product_id)
+    const copying = next != null
+    const existing = copying && others.find(row => row.id === requestId)
+    if (existing && existing.gift_variation === extra && item.gift_variation === label) return {}
+    if ((item.gift_variation || '') !== (source.gift_variation || '')) {
+      throw new Error('This variation changed. Reopen it to review the saved colour.')
+    }
+    const labels = copying ? [label, extra] : [label]
+    if (labels.some(value => !value || value.length > 80)) throw new Error('Enter a colour or variation of up to 80 characters.')
+    const keys = labels.map(variationKey)
+    if (new Set(keys).size !== keys.length || others.some(row => keys.includes(variationKey(row.gift_variation)))) {
+      throw new Error('That colour or variation is already on this quote. Choose a different one.')
+    }
+    const change = label === item.gift_variation ? null : { ref, fields: { gift_variation: label } }
+    if (!copying) return { change }
+
+    // Copy saved prices and costs, not today's catalogue. Never reuse a row ID.
+    const { id, createdAt, updatedAt, ...copy } = item
+    return { change, additions: [{ ref: doc(itemsRef, requestId), data: { ...copy, gift_variation: extra } }] }
   })
 }
 

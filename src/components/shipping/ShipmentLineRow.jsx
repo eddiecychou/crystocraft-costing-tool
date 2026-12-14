@@ -1,8 +1,9 @@
+import GiftVariation from '../GiftVariation'
 import { galleryDisplayUrl } from '../../brandGalleryUrls'
 import { CheckCircle2, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { LINE_TYPES, lineTypeOf } from '../../shipping'
 
-export default function ShipmentLineRow({ line: l, index: i, setLine, classify, onPickImage, removeLine }) {
+export default function ShipmentLineRow({ line: l, index: i, setLine, classify, onPickImage, removeLine, onVariation }) {
   const t = l.line_type ? lineTypeOf(l.line_type) : null
   return (
     <div className={`rounded-none border p-3 ${l.line_type ? 'border-warm-grey' : 'border-amber-200 bg-amber-50/40'}`}>
@@ -34,7 +35,7 @@ export default function ShipmentLineRow({ line: l, index: i, setLine, classify, 
           </button>
         ) : <div className="w-0" />}
         <div className="min-w-0 space-y-2">
-          <div className="grid grid-cols-[100px_1fr] sm:grid-cols-[140px_1fr] gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-2">
             <input className="input py-1.5 text-sm font-mono" value={l.item_code} onChange={e => setLine(i, { item_code: e.target.value })} placeholder="Item code" />
             {/* A textarea, not an input: one-off "MISC" lines
                 routinely carry multi-line descriptions in JES —
@@ -42,7 +43,7 @@ export default function ShipmentLineRow({ line: l, index: i, setLine, classify, 
                 A single-line input made those impossible to enter
                 at all. Drag to expand; newlines are preserved and
                 printed. */}
-            <textarea className="input py-1.5 text-sm resize-y leading-snug" rows={1} style={{ minHeight: '2.15rem' }}
+            <textarea className="input py-1.5 text-sm resize-y leading-snug" rows={l.line_type === 'corp_gift' ? 2 : 1} style={{ minHeight: '2.15rem' }}
                       value={l.description} onChange={e => setLine(i, { description: e.target.value })} placeholder="Description" />
           </div>
           <textarea className="input py-1.5 text-sm resize-y leading-snug" rows={1}
@@ -59,6 +60,9 @@ export default function ShipmentLineRow({ line: l, index: i, setLine, classify, 
               </span>
             )}
           </div>
+          {l.line_type === 'corp_gift' && onVariation && (
+            <GiftVariation invoice item={l} onSave={(source, values) => onVariation(i, source, values)} />
+          )}
           <div className="flex gap-1.5 flex-wrap">
             {LINE_TYPES.map(lt => (
               <button key={lt.value} type="button" onClick={() => classify(i, lt.value)}

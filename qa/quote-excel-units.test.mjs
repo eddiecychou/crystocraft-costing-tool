@@ -135,3 +135,12 @@ test('quote Excel keeps product text and excludes legacy catalogue category meta
  assert.doesNotMatch(JSON.stringify(ws.model),/Figurine Gifts/)
  assert.equal(item.product_category,'Figurine Gifts')
 })
+
+test('separate gift colours keep their own quote workbook rows',async()=>{
+  const gift={product_id:'gift',product_name:'Bottle',unit_cost_hkd:12345}
+  const {ws,bytes}=await exportWorkbook([{...gift,gift_variation:'Navy',tiers:[{quantity:100,price:4}]},
+                                         {...gift,gift_variation:'White',tiers:[{quantity:50,price:5}]}])
+  assert.deepEqual(['C9','E9','F9','C10','E10','F10'].map(cell=>ws.getCell(cell).value),
+    ['Bottle — Navy',100,4,'Bottle — White',50,5])
+  if(process.env.GIFT_QA)await writeFile(join(process.env.GIFT_QA,'quote.xlsx'),bytes)
+})

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { useCan } from '../access'
+import { addGiftOrderVariation } from '../giftOrderVariation.js'
 import { hasIncompleteRangeLine, quoteItemToOrderLine } from '../rangeQuote'
 import {
   applyExtractedPiHeader,
@@ -345,6 +346,10 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
         if(recovery.source_token!==token)throw new Error('The quote changed while it was loading. Retry to review its current details.')
         const issue=quote.quote_type==='uploaded'?'This quote has no product lines to convert — it\'s an uploaded document.':items.some(hasIncompleteRangeLine)?'A Crystocraft Range line has no quantity or positive price. Complete the quote before converting it to a PI.':''
         if(issue&&!recovery.active&&!recovery.latest&&!recovery.legacy)throw new Error(issue)
+        // Firestore's default ID order would shuffle separately saved colours.
+        // Follow the quote editor's drag order and then creation time.
+        items.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+          (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
         return { quote, lines: items.map(quoteItemToOrderLine),recovery,token,issue }
       })())
     }
@@ -622,6 +627,9 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
       line_no: ls.length + 1, item_code: '', description: '', qty_ordered: '',
       unit: 'pcs', unit_price: '', line_type: null, packable: true, match_status: 'manual',
     }])
+  }
+  function addVariation(index, source, values) {
+    setLines(addGiftOrderVariation(lines, index, source, values))
   }
   const removeLine = i => setLines(ls => ls.filter((_, j) => j !== i))
 
@@ -903,7 +911,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
             <div className="space-y-2">
               {lines.map((line, i) => (
                 <ShipmentLineRow key={i} line={line} index={i}
-                  setLine={setLine} classify={classify} onPickImage={setImgPickerLine} removeLine={removeLine} />
+                  setLine={setLine} classify={classify} onPickImage={setImgPickerLine} removeLine={removeLine} onVariation={addVariation} />
               ))}
             </div>
 
