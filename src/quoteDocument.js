@@ -1,14 +1,14 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase'
 import { conversionCanonical } from './quoteConversionModel.js'
+import { canonical, orderQuoteItems } from './quoteSnapshot.js'
+export { documentVersion } from './quoteSnapshot.js'
 
 const headerFields = ['client_name', 'contact_name', 'contact_email', 'contact_phone', 'contact_address',
   'quote_date', 'quote_no', 'ref_no', 'status', 'notes', 'show_total', 'bank_account_id', 'bank_snapshot']
 const lineFields = ['product_unit', 'custom_image', 'item_remarks', 'product_name', 'gift_variation', 'tiers', 'sort_order']
 const pick = (row, fields) => Object.fromEntries(fields.filter(k => Object.hasOwn(row, k)).map(k => [k, row[k]]))
 const data = snap => ({ ...snap.data(), id: snap.id })
-const sorted = items => [...items].sort((a,b) => a.id.localeCompare(b.id))
-const canonical = ({ quote, items }) => conversionCanonical([quote, sorted(items)])
 const sameDocument = (a,b) => canonical(a) === canonical(b)
 
 export async function loadQuoteDocument(id) {
@@ -18,16 +18,11 @@ export async function loadQuoteDocument(id) {
   const quote = data(header)
   if (quote.quote_type === 'uploaded') return { quote, items: [] }
   const lines = await getDocsFromServer(collection(db, 'client_quotes', id, 'items'))
-  const items = lines.docs.map(data).sort((a,b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
-    (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
+  const items = orderQuoteItems(lines.docs.map(data))
   return { quote, items }
 }
 
 // Keep Firestore metadata, conversion pointers and non-editable header fields out of local drafts.
-export async function documentVersion(base) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(base)))
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
-}
 const stripMeta = ({ createdAt, updatedAt, ...row }) => row
 export function recoveryData(draft, base) {
   // Store only edits for existing records. New lines need their priced snapshot.

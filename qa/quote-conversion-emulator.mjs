@@ -19,6 +19,8 @@ import {
   deleteDoc,
   collection
 } from 'firebase/firestore'
+import { createQuoteDuplicateHandler } from '../netlify/functions/lib/quoteDuplicate.js'
+import { documentVersion } from '../src/quoteSnapshot.js'
 import { createQuoteConversionRepository } from '../netlify/functions/lib/quoteConversionRepository.js'
 import { createQuoteConversionHandler } from '../netlify/functions/lib/quoteConversionHandler.js'
 import { normalizeConversionDraft } from '../netlify/functions/lib/quoteConversionModel.js'
@@ -776,3 +778,158 @@ test(
     assert.equal(a.latest.result.order_id, result.order_id)
   }
 )
+
+// Quote copies use the same isolated database, with a staff-only receipt
+// outside the commercial header and an independent request for every new copy.
+const source = db.collection('client_quotes').doc(qid)
+const copyInput = async () => ({
+  action: 'copy', quote_id: qid, request_id: crypto.randomUUID(),
+  source_version: await documentVersion({
+    quote: { ...(await source.get()).data(), id: qid },
+    items: (await source.collection('items').get()).docs.map(d => ({ ...d.data(), id: d.id })),
+  }),
+})
+async function copyRequest(input, uid = 'quotes', database = db) {
+  const handle = createQuoteDuplicateHandler(database, async token => {
+    if (!profiles[token]) throw Error()
+    return { uid: token }
+  })
+  const res = await handle(new Request('http://127.0.0.1/api/quote-duplicate', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + uid }, body: JSON.stringify(input),
+  }))
+  return { status: res.status, ...await res.json() }
+}
+
+test('repeat vs concurrent retries, ordered colours, price snapshots, attachments and conversion isolation', async () => {
+  await source.update({ status: 'sent', usd_to_hkd: 7.92, rmb_to_hkd: 1.12, eur_to_hkd: 8.63,
+    converted_order_id: 'old-order', order_conversion_version: 2, item_count: 2, bank_snapshot: 'Test bank' })
+  const lines = source.collection('items')
+  const navy = { ...item, product_collection: 'products', gift_variation: 'Navy',
+    custom_image: 'https://example.invalid/navy.jpg', item_remarks: 'Fictional logo', sort_order: 8 }
+  const white = { ...navy, gift_variation: 'White', custom_image: 'https://example.invalid/white.jpg',
+    tiers: [{ quantity: 50, price: 5, remarks: 'white' }], sort_order: 3 }
+  await lines.doc('item').set(navy)
+  await lines.doc('white').set(white)
+  const originalHeader = (await source.get()).data()
+  const intent = await copyInput()
+  const [first, retry] = await Promise.all([copyRequest(intent), copyRequest(intent, 'quotes', db2)])
+  assert.equal(first.state, 'confirmed')
+  assert.deepEqual(retry, first)
+  assert.equal(await count('client_quotes'), 3)
+  const dest = db.collection('client_quotes').doc(first.copy_id)
+  const { createdAt, updatedAt, ...fields } = (await dest.get()).data()
+  assert.deepEqual(fields, { ...original, status: 'draft', usd_to_hkd: 7.92, rmb_to_hkd: 1.12,
+    eur_to_hkd: 8.63, item_count: 2, bank_snapshot: 'Test bank' })
+  const saved = (await dest.collection('items').orderBy('sort_order').get()).docs
+  assert.deepEqual(saved.map(s => { const {createdAt, ...line} = s.data(); return line }),
+    [{ ...white, sort_order: 0 }, { ...navy, sort_order: 1 }])
+  assert.ok(saved.every(s => !['item','white'].includes(s.id)))
+  const repeat = await copyRequest(await copyInput())
+  assert.equal(repeat.state, 'confirmed')
+  assert.notEqual(repeat.copy_id, first.copy_id)
+  assert.deepEqual((await source.get()).data(), originalHeader)
+  assert.equal(await count('orders'), 0)
+  assert.equal(await count('client_quotes'), 4)
+})
+
+test('stale header, price, reorder, addition, removal and missing source block duplication', async () => {
+  const lines = source.collection('items')
+  for (const change of [
+    () => source.update({ notes: 'Edited elsewhere' }),
+    () => lines.doc('item').update({ tiers: [{ quantity: 100, price: 8 }] }),
+    () => lines.doc('item').update({ sort_order: 7 }),
+    () => lines.doc('extra').set(item),
+    () => lines.doc('extra').delete(),
+    () => source.delete(),
+  ]) {
+    const intent = await copyInput()
+    await change()
+    assert.equal((await copyRequest(intent)).state, 'stale')
+  }
+  assert.equal(await count('client_quotes'), 1)
+  assert.equal((await source.collection('copy_requests').get()).size, 0)
+})
+
+test('rejected writes roll back everything, Check is read-only and retry uses the same intent', async () => {
+  await source.collection('items').doc('white').set({ ...item, gift_variation:'White' })
+  const intent = await copyInput()
+  const failedDb = {
+    collection: db.collection.bind(db),
+    runTransaction: work => db.runTransaction(async tx => {
+      const result = await work(tx)
+      assert.equal(result.state, 'created')
+      throw Error('Fictional failure before commit')
+    }),
+  }
+  assert.equal((await copyRequest(intent, 'quotes', failedDb)).status, 503)
+  assert.equal((await copyRequest({ ...intent, action: 'check' })).state, 'absent')
+  assert.equal(await count('client_quotes'), 2)
+  assert.equal((await db.collectionGroup('items').get()).size, 3)
+  const confirmed = await copyRequest(intent)
+  assert.equal(confirmed.state, 'confirmed')
+  await source.update({ usd_to_hkd: 9 })
+  assert.deepEqual(await copyRequest({ ...intent, action: 'check' }), confirmed)
+  assert.deepEqual(await copyRequest(intent), confirmed)
+  assert.equal(await count('client_quotes'), 3)
+})
+
+test('changed, deleted or replaced destinations cannot be recreated or overwritten', async () => {
+  const intent = await copyInput()
+  const result = await copyRequest(intent)
+  const dest = db.collection('client_quotes').doc(result.copy_id)
+  const line = (await dest.collection('items').get()).docs[0]
+  await line.ref.update({ item_remarks: 'staff change' })
+  assert.equal((await copyRequest(intent)).state, 'review')
+  assert.equal((await line.ref.get()).data().item_remarks, 'staff change')
+  await line.ref.delete()
+  await dest.delete()
+  assert.equal((await copyRequest(intent)).state, 'review')
+  assert.equal((await dest.get()).exists, false)
+  await dest.set({ status: 'replacement' })
+  assert.equal((await copyRequest(intent)).state, 'review')
+  assert.deepEqual((await dest.get()).data(), { status: 'replacement' })
+  assert.equal(await count('client_quotes'), 3)
+})
+
+test('only authorized quotation staff can request copies, with no direct receipt access or injected fields', async () => {
+  const intent = await copyInput()
+  for (const uid of ['customer', 'shipping', 'none']) assert.equal((await copyRequest(intent, uid)).status, 403)
+  assert.equal((await copyRequest(intent, 'invalid')).status, 401)
+  await db.doc('users/both').update({ status: 'suspended' })
+  assert.equal((await copyRequest(intent, 'both')).status, 403)
+  for (const fields of [{ price: 1 }, { quote_id: '../other' }, { request_id: 'bad' }, { copy_id: qid2 }])
+    assert.equal((await copyRequest({ ...intent, ...fields })).status, 400)
+  const result = await copyRequest(intent, 'admin')
+  assert.equal(result.state, 'confirmed')
+  assert.equal((await copyRequest(intent, 'quotes')).state, 'review')
+  const path = source.path + '/copy_requests/' + intent.request_id
+  for (const uid of ['quotes','customer']) {
+    const web = client(uid)
+    await assertFails(getDoc(doc(web, path)))
+    await assertFails(setDoc(doc(web, path), {}))
+    await assertFails(deleteDoc(doc(web, path)))
+  }
+  await assertFails(getDoc(doc(client('customer'), 'client_quotes', result.copy_id)))
+})
+
+test('legacy equal positions follow creation time and ID, oversized or uploaded sources never partially copy', async () => {
+  const lines = source.collection('items')
+  await lines.doc('item').set({ ...item, product_name: 'B' })
+  await lines.doc('aaa').set({ ...item, product_name: 'A' })
+  await lines.doc('000').set({ ...item, product_name: 'C', createdAt: stamp() })
+  const copy = await copyRequest(await copyInput())
+  const list = await db.collection('client_quotes').doc(copy.copy_id).collection('items').orderBy('sort_order').get()
+  assert.deepEqual(list.docs.map(d => d.data().product_name), ['A','B','C'])
+  const intent = await copyInput()
+  await source.update({quote_type:'uploaded'})
+  assert.equal((await copyRequest(await copyInput())).state, 'stale')
+  await source.update({quote_type:'built'})
+  for (let batch = 0; batch < 3; batch++) {
+    const writes = db.batch()
+    for (let i = 0; i < 335; i++) writes.set(lines.doc(), { quantity: i })
+    await writes.commit()
+  }
+  assert.equal((await copyRequest(intent)).state, 'oversize')
+  assert.equal(await count('client_quotes'), 3)
+  assert.equal((await source.collection('copy_requests').get()).size, 1)
+})

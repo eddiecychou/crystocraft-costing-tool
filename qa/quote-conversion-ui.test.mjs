@@ -14,7 +14,6 @@ import {
   referenceFixtureQuoteAction,
   fixtureSourceToken
 } from './quote-conversion-page-fixture.mjs'
-import { duplicateQuoteFields } from '../src/quoteConversionModel.js'
 const test = (name, fn) => nodeTest(name, { timeout: 10000 }, fn)
 const require = createRequire(import.meta.url)
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://fictional.test' })
@@ -24,6 +23,7 @@ for (const key of [
   'HTMLElement',
   'Event',
   'MouseEvent',
+  'localStorage',
   'FileReader'
 ])
   globalThis[key] = dom.window[key]
@@ -56,7 +56,8 @@ const stubs = Function(
 delete stubs.router
 delete stubs.soNumber
 stubs.quoteConversionModel =
-  'export const conversionCanonical=JSON.stringify;export const quoteSourceToken=async(...a)=>globalThis.__shipmentReferences.sourceToken(...a);export const duplicateQuoteFields=q=>globalThis.__shipmentReferences.duplicateQuote(q)'
+  'export const conversionCanonical=JSON.stringify;export const quoteSourceToken=async(...a)=>globalThis.__shipmentReferences.sourceToken(...a);export const validConversionId=v=>typeof v==="string" && /^[a-z0-9-]+$/i.test(v)'
+stubs.firebase = 'export const db={},storage={},authHeader=async()=>({Authorization:"Bearer fixture"})'
 stubs.firestore = `const f=()=>globalThis.__shipmentReferences;
 export const collection=(...p)=>p.flat();export const doc=(...p)=>{const parts=p.flat().filter(x=>typeof x==='string');if(parts.length%2)parts.push('fictional-'+(++f().ids));return{id:parts.at(-1),path:parts.join('/'),parts}};
 export const query=(...p)=>p.flat(),orderBy=()=>{},where=()=>{},limit=()=>{},serverTimestamp=()=> 'FICTIONAL timestamp';
@@ -114,7 +115,7 @@ async function mount(path) {
           }),
           React.createElement(Route, {
             path: '/quotes/:id',
-            element: React.createElement(QuotePage)
+            element: React.createElement(QuotePage, { uid: f.uid })
           }),
           React.createElement(Route, {
             path: '/elsewhere',
@@ -125,6 +126,10 @@ async function mount(path) {
     )
   )
   await flush()
+  if (path.startsWith('/quotes/')) await act(async () => {
+    await crypto.subtle.digest('SHA-256', new Uint8Array(1))
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
   return ctx
 }
 const go = async (path) => {
@@ -196,7 +201,12 @@ before(async () => {
   Page = (await import(pathToFileURL(join(scratch, 'form.mjs')))).default
   QuotePage = (await import(pathToFileURL(join(scratch, 'quote.mjs')))).default
   originalFetch = globalThis.fetch
-  globalThis.fetch = () => {
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/quote-duplicate' && f.copy) {
+      const request = JSON.parse(opts.body)
+      f.requests.push(request)
+      return Response.json(await f.copy(request))
+    }
     throw Error('Network forbidden')
   }
 })
@@ -234,7 +244,9 @@ beforeEach(() => {
     addedQuotes: [],
     customers: [{ id: 'qa-customer', company_name: 'Fictional Buyer' }]
   }
-  f.duplicateQuote = duplicateQuoteFields
+  localStorage.clear()
+  f.uid = 'qa-operator'
+  f.requests = []
   f.multipleOrders = true
   f.quoteSequence = 0
   f.quote = f.quotes.get('qa-quote')
@@ -422,30 +434,82 @@ test('legacy additional order needs explicit legacy acknowledgment as well as a 
     review_token: 'fictional-review'
   })
 })
-test('actual QuoteDetail Duplicate strips conversion metadata while preserving original attachments and notes', async () => {
-  Object.assign(f.quote, {
-    converted_order_id: 'existing-order',
-    order_conversion_version: 3,
-    latest_order_conversion_id: 'old-op',
-    legacy_converted_order_id: 'legacy',
-    notes: 'Original 中文 notes',
-    attachments: [{ name: '原始.pdf', url: 'https://fictional.invalid/original.pdf' }]
-  })
-  const original = structuredClone(f.quote)
+test('Duplicate coalesces rapid clicks, stores only identity and checks the same request after interruption', async () => {
+  const late = deferred()
+  f.copy = () => late.promise
   await mount('/quotes/qa-quote')
+  const copy = button('Duplicate')
+  assert.equal(copy.disabled, false)
+  await act(async () => { copy.click(); copy.click() })
+  assert.equal(f.requests.length, 1)
+  const first = f.requests[0]
+  assert.equal(first.action, 'copy')
+  assert.deepEqual(Object.keys(first).sort(), ['action','quote_id','request_id','source_version'])
+  assert.equal(first.source_version.length, 64)
+  const pending = JSON.parse(localStorage.getItem(localStorage.key(0)))
+  assert.deepEqual(pending, { request_id:first.request_id, source_version:first.source_version })
+  await go('/elsewhere')
+  await act(async () => late.resolve({ state:'confirmed', copy_id:'saved-copy' }))
+  assert.equal(active.route, '/elsewhere')
+  f.uid = 'second-operator'
+  await mount('/quotes/qa-quote')
+  assert.ok(button('Duplicate'))
+  f.uid = 'qa-operator'
+  await mount('/quotes/qa-quote')
+  f.quotes.set('saved-copy', { ...f.quote })
+  f.copy = () => ({ state:'confirmed', copy_id:'saved-copy' })
+  await click(button('Check copy'))
+  assert.deepEqual(f.requests[1], { ...first, action:'check' })
+  assert.equal(active.route, '/quotes/saved-copy')
+  assert.equal(localStorage.length, 0)
+  assert.equal(f.addedQuotes.length, 0)
+})
+
+test('lost request offers a read-only check before retry and protects a changed destination', async () => {
+  await mount('/quotes/qa-quote')
+  f.copy = () => { throw Error('timeout') }
   await click(button('Duplicate'))
-  assert.equal(f.addedQuotes.length, 1)
-  const copy = f.addedQuotes[0].data
-  for (const key of [
-    'converted_order_id',
-    'order_conversion_version',
-    'latest_order_conversion_id',
-    'legacy_converted_order_id'
-  ])
-    assert.equal(copy[key], undefined)
-  assert.equal(copy.notes, original.notes)
-  assert.deepEqual(copy.attachments, original.attachments)
-  assert.deepEqual(f.quote, original)
+  assert.match(alerts().join(' '), /Could not confirm/)
+  assert.equal(button('Delete').disabled, true)
+  f.copy = () => ({ state:'absent' })
+  await click(button('Check copy'))
+  f.copy = () => ({ state:'review', copy_id:'changed' })
+  await click(button('Retry copy'))
+  assert.deepEqual(f.requests.map(r=>r.action), ['copy','check','copy'])
+  assert.deepEqual(f.requests[0], f.requests[2])
+  assert.equal(active.route, '/quotes/qa-quote')
+  assert.ok(button('Dismiss after review'))
+  assert.equal(button('Duplicate'), undefined)
+  assert.match(alerts().join(' '), /missing, changed/)
+  assert.equal(f.addedQuotes.length, 0)
+})
+
+test('stale source reports a reload, dirty drafts cannot start a copy', async () => {
+  await mount('/quotes/qa-quote')
+  f.copy = () => ({ state:'stale' })
+  await click(button('Duplicate'))
+  assert.match(alerts().join(' '), /Reload and review/)
+  assert.equal(localStorage.length, 0)
+  assert.equal(button('Delete').disabled, false)
+  await fill(active.host.querySelector('input[placeholder="Client name"]'), 'Changed')
+  assert.equal(button('Duplicate').disabled, true)
+  assert.equal(f.requests.length, 1)
+})
+
+test('storage failure stops the copy before any request is sent', async () => {
+  await mount('/quotes/qa-quote')
+  const prototype = Object.getPrototypeOf(localStorage)
+  const original = prototype.setItem
+  try {
+    prototype.setItem = () => { throw Error('Storage full') }
+    f.copy = () => ({ state: 'absent' })
+    await click(button('Duplicate'))
+    assert.match(alerts().join(' '), /browser storage/)
+    assert.equal(f.requests.length, 0)
+    assert.equal(localStorage.length, 0)
+  } finally {
+    prototype.setItem = original
+  }
 })
 
 test('invalid source prices on re-entry keep committed history accessible without a new Create', async () => {

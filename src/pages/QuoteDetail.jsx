@@ -30,7 +30,7 @@ import { isGiftItem } from '../giftVariations.js'
 import { customQuoteLine, prepareQuoteDraftProducts, editGiftLines } from '../quoteItems'
 import useQuoteDraft from '../hooks/useQuoteDraft'
 import QuoteSaveBar from '../components/QuoteSaveBar'
-import {duplicateQuoteFields} from '../quoteConversionModel.js'
+import useQuoteCopy from '../hooks/useQuoteCopy'
 import {QuoteOrderHistory} from '../components/shipping/QuoteOrderRecovery'
 import {useCan} from '../access'
 import { Package, X, Check, Paperclip, FileText, Copy, Banknote, AlertCircle, Receipt } from 'lucide-react'
@@ -110,7 +110,7 @@ const STATUS_STYLES = {
 
 export default function QuoteDetail({ uid }) {
   const { id } = useParams()
-  return <QuoteEditor key={id} id={id} uid={uid} />
+  return <QuoteEditor key={JSON.stringify([uid, id])} id={id} uid={uid} />
 }
 
 function QuoteEditor({ id, uid }) {
@@ -124,7 +124,7 @@ function QuoteEditor({ id, uid }) {
   const [showProductPicker, setShowProductPicker] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showExport, setShowExport] = useState(false)
-  const [duplicating, setDuplicating] = useState(false)
+  const copy = useQuoteCopy(id, uid, editor.version, dirty || busy)
   const [actionError,setActionError]=useState('')
   const [liveImages, setLiveImages] = useState({}) // { product_id: heroImage }
   const [bankAccounts, setBankAccounts] = useState([])
@@ -168,32 +168,6 @@ function QuoteEditor({ id, uid }) {
     catch{setConfirmDelete(false);setActionError('This quote could not be deleted. Quotes with saved conversion requests retain their history; reload to check the current state.')}
   }
 
-  async function handleDuplicate() {
-    setDuplicating(true)
-    try {
-      // Copy quote header (reset status to draft)
-      const quoteData = duplicateQuoteFields(quote)
-      const newQuote = await addDoc(collection(db, 'client_quotes'), {
-        ...quoteData,
-        status: 'draft',
-        item_count: items.length,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
-      // Copy all items
-      await Promise.all(items.map(item => {
-        const { id: _itemId, ...itemData } = item
-        return addDoc(collection(db, 'client_quotes', newQuote.id, 'items'), {
-          ...itemData,
-          createdAt: serverTimestamp(),
-        })
-      }))
-      navigate(`/quotes/${newQuote.id}`)
-    } finally {
-      setDuplicating(false)
-    }
-  }
-
   function handleVariation(source, values) {
     const updated = editGiftLines(items, source, values)
     changeItems(() => updated)
@@ -226,7 +200,7 @@ function QuoteEditor({ id, uid }) {
     <div className="p-4 md:p-6 max-w-4xl">
       <Link to="/quotes" className="text-sm text-brand-600 hover:underline">← Quotes</Link>
 
-      {!dirty && editor.recoveries.map(entry => (
+      {!dirty && !copy.busy && editor.recoveries.map(entry => (
         <div key={entry.key} className="card mt-3 p-3 flex flex-wrap gap-3 items-center text-sm">
           <span>Local draft · {formatOcDateTime(new Date(entry.time))} HKT</span>
           <button type="button" className="btn-secondary text-xs" onClick={() => editor.recover(entry)}>Restore draft</button>
@@ -235,7 +209,7 @@ function QuoteEditor({ id, uid }) {
           }}>Remove draft</button>
         </div>
       ))}
-      <fieldset disabled={busy || duplicating} className="min-w-0" inert={busy || duplicating ? '' : undefined}>
+      <fieldset disabled={busy || copy.busy} className="min-w-0" inert={busy || copy.busy ? '' : undefined}>
       {/* Header */}
       <div className="mt-2 mb-6">
         <input
@@ -313,11 +287,17 @@ function QuoteEditor({ id, uid }) {
             {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
           </select>
           <button className="btn-secondary text-sm" onClick={() => setShowExport(true)} disabled={dirty || incompleteRangeCount > 0}>Export</button>
-          <button className="btn-secondary text-sm inline-flex items-center gap-1.5" onClick={handleDuplicate} disabled={dirty || duplicating}>
-            {duplicating ? 'Copying…' : <><Copy size={14} />Duplicate</>}
+          <button className="btn-secondary text-sm inline-flex items-center gap-1.5" onClick={copy.run} disabled={copy.disabled}>
+            <Copy size={14} />{copy.label}
           </button>
-          {!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<button className="btn-danger text-sm" disabled={dirty} onClick={() => setConfirmDelete(true)}>Delete</button>}
+          {!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<button className="btn-danger text-sm" disabled={dirty || copy.pending} onClick={() => setConfirmDelete(true)}>Delete</button>}
         </div>
+        {copy.message && (
+          <div role="alert" className="mt-3 text-sm text-brand-700 break-words">
+            {copy.message}
+            {copy.review && <button type="button" className="btn-secondary ml-2 text-xs" onClick={copy.dismiss}>Dismiss after review</button>}
+          </div>
+        )}
         {actionError&&<p role="alert" className="text-sm text-brand-700 mt-3">{actionError}</p>}
         {Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<p className="text-sm text-ink-60 mt-3">Saved conversion history is retained. This quote cannot be deleted.</p>}
         {incompleteRangeCount > 0 && <p className="text-xs text-amber-700 mt-2">{incompleteRangeCount} Crystocraft Range line{incompleteRangeCount === 1 ? '' : 's'} need a quantity and a positive price before export or conversion to PI.</p>}

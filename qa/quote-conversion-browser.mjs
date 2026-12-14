@@ -9,6 +9,7 @@ import { build } from 'esbuild'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing'
+import { createQuoteDuplicateHandler } from '../netlify/functions/lib/quoteDuplicate.js'
 import { createQuoteConversionRepository } from '../netlify/functions/lib/quoteConversionRepository.js'
 import { createQuoteConversionHandler } from '../netlify/functions/lib/quoteConversionHandler.js'
 const out = 'qa/out/quote-conversion-recovery',
@@ -28,11 +29,13 @@ let failCommit = false,
   losePrepare = false,
   server,
   browser
+const verifyToken = async t => {
+  if (t !== 'fictional-browser-admin') throw Error()
+  return { uid: 'admin' }
+}
+const copyHandler = createQuoteDuplicateHandler(db, verifyToken)
 const handler = createQuoteConversionHandler({
-  verifyToken: async (t) => {
-    if (t !== 'fictional-browser-admin') throw Error()
-    return { uid: 'admin' }
-  },
+  verifyToken,
   getProfile: async (uid) => (await db.doc('users/' + uid).get()).data(),
   repo: {
     ...repo,
@@ -154,11 +157,12 @@ const orderCount = async () => (await db.collection('orders').get()).size
 try {
   server = createServer(async (req, res) => {
     try {
-      if (req.url === '/api/quote-order-conversion') {
+      if (['/api/quote-duplicate','/api/quote-order-conversion'].includes(req.url)) {
+        const endpoint = req.url === '/api/quote-duplicate' ? copyHandler : handler
         const chunks = []
         for await (const c of req) chunks.push(c)
-        const response = await handler(
-          new Request('http://127.0.0.1/api/quote-order-conversion', {
+        const response = await endpoint(
+          new Request('http://127.0.0.1' + req.url, {
             method: req.method,
             headers: req.headers,
             body: Buffer.concat(chunks)
@@ -216,6 +220,54 @@ try {
       await page.waitForURL(/\/shipments\/[A-Za-z0-9_-]+$/)
     }
     const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
+    // Drop a real committed response, reload, check and deliberately repeat.
+    await reset()
+    const copySource = db.doc('client_quotes/fictional-quote')
+    const sourceUrl = origin + '/quotes/fictional-quote'
+    await copySource.update({ item_count: 2, show_total: true, usd_to_hkd: 7.92 })
+    const colours = copySource.collection('items')
+    for (const [index, colour] of ['Navy','White'].entries()) {
+      await colours.doc(index ? 'white' : 'item').set({
+        product_id: 'pencil-case', product_name: 'Fictional pencil case', gift_variation: colour,
+        item_remarks: colour + ' finish', product_unit: 'pcs', sort_order: index,
+        createdAt: FieldValue.serverTimestamp(),
+        tiers: [{ quantity: index ? 50 : 100, price: index ? 5 : 4, remarks: colour + ' tier' }],
+      })
+    }
+    await page.goto(sourceUrl)
+    await page.route('**/api/quote-duplicate', async route => {
+      const saved = await route.fetch()
+      assert.equal((await saved.json()).state, 'confirmed')
+      await route.abort()
+    }, { times: 1 })
+    await button('Duplicate').click()
+    await button('Check copy').waitFor()
+    assert.ok(await button('Delete').isDisabled())
+    await snap('copy-interrupted')
+    const destinations = async () => (await db.collection('client_quotes').get()).docs.filter(d => d.id !== copySource.id)
+    const [copiedHeader] = await destinations()
+    await page.reload()
+    await button('Check copy').click()
+    await page.waitForURL(origin + '/quotes/' + copiedHeader.id)
+    await page.getByText('USD 650.00', { exact: true }).waitFor()
+    await button('Navy · Edit').waitFor()
+    await button('White · Edit').waitFor()
+    assert.equal((await destinations()).length, 1)
+    await page.getByText(/No saved order yet/).waitFor()
+    await snap('copy-confirmed')
+    await page.goto(sourceUrl)
+    await button('Duplicate').click()
+    await page.waitForURL(u => u.pathname.startsWith('/quotes/') && u.href !== sourceUrl)
+    assert.equal((await destinations()).length, 2)
+    await page.goto(sourceUrl)
+    await button('Duplicate').waitFor()
+    await page.getByText(/No saved order yet/).waitFor()
+    await colours.doc('white').update({ tiers: [{ quantity: 50, price: 8 }] })
+    await button('Duplicate').click()
+    await page.getByText(/Reload and review it/).waitFor()
+    assert.equal((await destinations()).length, 2)
+    assert.equal(await orderCount(), 0)
+    reports.push({width, case:'Lost quotation copy, reload, confirmed colours, intentional repeat and stale price', pass:true})
     // Inspect the tier cells themselves. A scrollable wrapper can hide a
     // clipped subtotal even when the page has no horizontal overflow.
     await reset()
@@ -260,6 +312,7 @@ try {
     await page.reload()
     await page.getByText('Total · mixed units', { exact: true }).waitFor()
     await page.getByText('USD 900.00', { exact: true }).waitFor()
+    await page.getByText(/No saved order yet/).waitFor()
     reports.push({ width, case: 'Mixed quantities, units, partial tiers, responsive cells and reload', pass: true })
     // Same product, two prices. Close the losing tab and recover its own draft.
     await reset()
