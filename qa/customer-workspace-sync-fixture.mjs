@@ -6,13 +6,15 @@ export async function workspaceSyncPlugin(){
  const stubs=new Map(),keep=new Set(['../components/crm/CustomerCollapsible','../components/crm/crmDates','../components/CustomerWorkspace','../hooks/useSummaryPeriod','../hooks/useSummaryUpdate','../hooks/useOcToday','../customerSummary','../domain/customerWorkItems','../customerWorkItems','../ocTime','../ocTime.js','../components/LoadingBar','../dashboardWorkbench','../components/dashboard/WorkbenchTasks','../components/dashboard/WorkbenchCustomerDialog'])
  // The dashboard shares the real category vocabulary with the CRM filters.
  keep.add('../domain/customerCategories.js')
+ keep.add('../productSource')
+ keep.add('../hooks/useComposeProducts')
  // Keep the real status hook/store; only the unrelated AI boundary is blocked.
  stubs.set(resolve('src/customerActivityApi'),"export const fetchCustomerActivity=async()=>({customers:[],checkedAt:new Date().toISOString()});")
  stubs.set(resolve('src/domain/weeklySummary'), "export async function generateWeeklySummary(){throw Error('AI generation is disabled in the workspace sync fixture')}")
  const special={
   normalizeCustomer:'c=>({...c,contacts:c.contacts||[],tags:c.tags||[]})',RETAIL_TAG:'"Retail Customer"',
   useCan:'()=>()=>false',useRole:'()=>"admin"',useCustomerAssets:'()=>({assets:[]})',
-  loadProposal:'async()=>null',loadBlogProducts:'async()=>[]',loadCustomers:'async()=>[]',listApprovedConcepts:'async()=>[]',
+  loadProposal:'async()=>null',loadCustomers:'async()=>[]',listApprovedConcepts:'async()=>[]',
   useRates:'()=>({})',CUSTOMER_CURRENCIES:'["USD","HKD"]',fromUSD:'v=>v',
   mergeSalesInvoiceHistory:'()=>[]',CHANNELS:'[]',NO_API_CHANNELS:'[]',WHATSAPP_TRANSCRIBE_LANGUAGES:'[]',
   orderStatusOf:'s=>({label:s})',orderUc:'o=>o.uc_no',CustomerPipeline:'()=>null',

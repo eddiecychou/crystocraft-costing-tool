@@ -16,7 +16,7 @@ export function createCustomerNavigationFixture() {
   }
   f.getDocs = async ref => {
     f.reads.push(['getDocs', ref.path, ref.clauses])
-    if (!['client_quotes', 'products', 'users', 'orders', 'customers'].includes(ref.path)) {
+    if (!['client_quotes', 'products', 'range_products', 'users', 'orders', 'customers'].includes(ref.path)) {
       f.unexpected.push(['getDocs', ref.path]); throw Error('Unexpected fictional collection read: ' + ref.path)
     }
     if (f.handlers.getDocs) return f.handlers.getDocs(ref)

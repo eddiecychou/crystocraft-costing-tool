@@ -122,3 +122,75 @@ test('same-customer renders preserve unsaved compose text; another customer star
   await act(async () => next.querySelector('.cursor-pointer').click())
   assert.ok([...next.querySelectorAll('textarea')].every(t => t.value === ''))
 })
+
+const productReads = () => f.reads.filter(([op, path]) =>
+  op === 'getDocs' && ['products', 'range_products'].includes(path)).map(([, path]) => path)
+const docs = (...rows) => ({ docs: rows.map((row, i) => ({ id: String(i), data: () => row })), size: rows.length })
+async function openComposer() {
+  const section = [...host.querySelectorAll('h2')].find(h => h.textContent.includes('Compose Message')).closest('.card')
+  await act(async () => section.querySelector('.cursor-pointer').click())
+  const input = () => section.querySelector('input[placeholder^="Search your products"]')
+  const search = value => act(async () => Simulate.change(input(), { target: { value } }))
+  return { section, input, search }
+}
+
+test('customer and general message skip catalogues, then both product sources load once per visit', async () => {
+  f.handlers.getDocs = ref => {
+    if (ref.path === 'products') return docs({ name: 'Zebra Gift', active: false }, {})
+    if (ref.path === 'range_products') return docs({ design_name: 'Amber Gift' }, { design_name: 'Hidden Gift', active: false })
+    return docs()
+  }
+  await mount(); await settle('A')
+  const { section, input, search } = await openComposer()
+  await act(async () => Simulate.focus(input()))
+  await act(async () => Simulate.change(section.querySelector('textarea'), { target: { value: 'General message' } }))
+  assert.deepEqual(productReads(), [])
+  await search('GiFt')
+  const results = [...section.querySelectorAll('button.w-full.text-left')]
+  assert.deepEqual(results.map(b => b.firstChild.textContent), ['Amber Gift', 'Zebra Gift'])
+  assert.match(results[0].textContent, /Crystocraft Range/)
+  await act(async () => Simulate.mouseDown(results[0]))
+  assert.equal(input(), null)
+  await act(async () => [...section.querySelectorAll('button')].find(b => b.textContent === '×').click())
+  await search('absent')
+  assert.match(section.textContent, /No products found/)
+  await search('zebra')
+  assert.match(section.textContent, /Zebra Gift/)
+  assert.deepEqual(productReads(), ['products', 'range_products'])
+})
+
+test('product failure leaves the customer and draft intact and retries only the failed source', async () => {
+  let failed = false
+  f.handlers.getDocs = ref => {
+    if (ref.path === 'range_products' && !failed) { failed = true; throw Error('offline') }
+    return ref.path === 'products' ? docs({ name: 'Test gift' }) : docs()
+  }
+  await mount(); await settle('A')
+  const { section, input, search } = await openComposer()
+  await search('test')
+  assert.match(section.textContent, /Product search could not load/)
+  await search('test g')
+  assert.equal(heading(), 'Fictional A')
+  assert.deepEqual(productReads(), ['products', 'range_products'])
+  await act(async () => section.querySelector('[role="alert"] button').click())
+  assert.equal(input().value, 'test g')
+  assert.match(section.textContent, /Test gift/)
+  assert.deepEqual(productReads(), ['products', 'range_products', 'range_products'])
+})
+
+test('in-flight searches share reads and late results cannot follow a customer switch', async () => {
+  let finish
+  f.handlers.getDocs = ref => ref.path === 'products' ? new Promise(resolve => { finish = resolve }) : docs()
+  await mount(); await settle('A')
+  const first = await openComposer()
+  await first.search('gift'); await first.search('gift A')
+  assert.match(first.section.textContent, /Loading products/)
+  assert.deepEqual(productReads(), ['products', 'range_products'])
+  await go('B'); await settle('B')
+  const second = await openComposer()
+  f.handlers.getDocs = ref => ref.path === 'products' ? docs({ name: 'Gift B' }) : docs()
+  await second.search('gift')
+  await act(async () => finish(docs({ name: 'Gift A' })))
+  assert.match(second.section.textContent, /Gift B/)
+  assert.doesNotMatch(second.section.textContent, /Gift A/)
+})

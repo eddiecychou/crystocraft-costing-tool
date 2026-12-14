@@ -26,7 +26,7 @@ import { useCustomerWorkItems } from '../domain/customerWorkItems'
 import { combineWorkItems } from '../customerWorkItems'
 import { Star, AlertTriangle, FileText, Sparkle, Check, RotateCcw, Package, Receipt, ChevronDown, ChevronUp, Database, Mail, MessageCircle, MessageSquare, Loader2, RefreshCw, Smartphone, Mic, ShoppingCart } from 'lucide-react'
 import useScrollMemory from '../hooks/useScrollMemory'
-import { loadBlogProducts } from '../productSource'
+import useComposeProducts from '../hooks/useComposeProducts'
 import { normalizeCustomer, CHANNELS, NO_API_CHANNELS } from '../domain/customer'
 import { transcribeMessage, WHATSAPP_TRANSCRIBE_LANGUAGES } from '../domain/whatsappImport'
 import { erpLookup } from '../erpApi'
@@ -191,7 +191,13 @@ function CustomerDetailPage({ id }) {
   const [composeProduct, setComposeProduct]     = useState(null)   // { id, name, category, description }
   const [composeProductSearch, setComposeProductSearch] = useState('')
   const [composeProductOpen, setComposeProductOpen]     = useState(false)
-  const [allProducts, setAllProducts]           = useState([])
+  const showProductResults = composeProductOpen && !!composeProductSearch
+  const catalogue = useComposeProducts(showProductResults)
+  const matchingProducts = useMemo(() => {
+    if (!showProductResults) return []
+    const term = composeProductSearch.toLowerCase()
+    return catalogue.products.filter(p => p.name.toLowerCase().includes(term))
+  }, [catalogue.products, composeProductSearch, showProductResults])
   const [composeContext, setComposeContext]      = useState('')
   const [composeChannel, setComposeChannel]     = useState('')
   const [composeResult, setComposeResult]       = useState('')
@@ -206,11 +212,9 @@ function CustomerDetailPage({ id }) {
     Promise.all([
       getDoc(doc(db, 'customers', id)),
       getDocs(query(collection(db, 'client_quotes'), where('customer_id', '==', id))),
-      getDocs(collection(db, 'products')),
       getDocs(query(collection(db, 'users'), where('customer_id', '==', id))),
-      loadBlogProducts('range'),
       getDocs(query(collection(db, 'orders'), where('customer_id', '==', id))),
-    ]).then(([cSnap, qSnap, pSnap, uSnap, rangeProducts, oSnap]) => {
+    ]).then(([cSnap, qSnap, uSnap, oSnap]) => {
       if (!active) return
       setAccounts(uSnap.docs.map(d => ({ id: d.id, ...d.data() })))
       setOrders(
@@ -227,15 +231,6 @@ function CustomerDetailPage({ id }) {
         qSnap.docs
           .map(d => ({ id: d.id, ...d.data() }))
           .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
-      )
-      const corporate = pSnap.docs
-        .map(d => ({ id: d.id, source: 'corporate', name: d.data().name || '', category: d.data().category || '', description: d.data().description || '' }))
-        .filter(p => p.name)
-      const range = rangeProducts
-        .map(p => ({ id: p.id, source: 'range', name: p.name || '', category: p.category || 'Crystocraft Range', description: p.description || '' }))
-        .filter(p => p.name)
-      setAllProducts(
-        [...corporate, ...range].sort((a, b) => a.name.localeCompare(b.name))
       )
     }).catch(() => {
       if (!active) return
@@ -1830,7 +1825,9 @@ function CustomerDetailPage({ id }) {
                 <button type="button" onClick={() => { setComposeProduct(null); setComposeProductSearch('') }} className="text-brand-400 hover:text-brand-700 text-lg leading-none">×</button>
               </div>
             ) : (
-              <div className="relative">
+              <div className="relative" onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setComposeProductOpen(false)
+              }}>
                 <input
                   type="text"
                   className="input"
@@ -1838,26 +1835,32 @@ function CustomerDetailPage({ id }) {
                   value={composeProductSearch}
                   onChange={e => { setComposeProductSearch(e.target.value); setComposeProductOpen(true) }}
                   onFocus={() => setComposeProductOpen(true)}
-                  onBlur={() => setTimeout(() => setComposeProductOpen(false), 150)}
                 />
-                {composeProductOpen && composeProductSearch && (
+                {composeProductSearch && catalogue.status === 'error' && (
+                  <div role="alert" className="flex items-center gap-2 text-sm text-red-700 py-2">
+                    Product search could not load.
+                    <button type="button" className="btn-secondary text-xs"
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => { setComposeProductOpen(true); catalogue.retry() }}>Retry</button>
+                  </div>
+                )}
+                {showProductResults && catalogue.status !== 'error' && (
                   <div className="absolute z-10 w-full bg-white border border-warm-grey rounded-none shadow-lg mt-1 max-h-48 overflow-y-auto">
-                    {allProducts.filter(p => p.name.toLowerCase().includes(composeProductSearch.toLowerCase())).length === 0 ? (
+                    {catalogue.status !== 'ready' ? (
+                      <p role="status" className="text-xs text-ink-60 px-3 py-2">Loading products…</p>
+                    ) : matchingProducts.length === 0 ? (
                       <p className="text-xs text-ink-60 px-3 py-2">No products found</p>
-                    ) : allProducts
-                        .filter(p => p.name.toLowerCase().includes(composeProductSearch.toLowerCase()))
-                        .map(p => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onMouseDown={() => { setComposeProduct(p); setComposeProductSearch(''); setComposeProductOpen(false) }}
-                            className="w-full text-left px-3 py-2.5 hover:bg-ivory border-b border-warm-grey last:border-0"
-                          >
-                            <p className="text-sm font-medium text-ink">{p.name}</p>
-                            {p.category && <p className="text-xs text-ink-60">{p.category}</p>}
-                          </button>
-                        ))
-                    }
+                    ) : matchingProducts.map(p => (
+                      <button
+                        key={p.source + p.id}
+                        type="button"
+                        onMouseDown={() => { setComposeProduct(p); setComposeProductSearch(''); setComposeProductOpen(false) }}
+                        className="w-full text-left px-3 py-2.5 hover:bg-ivory border-b border-warm-grey last:border-0"
+                      >
+                        <p className="text-sm font-medium text-ink">{p.name}</p>
+                        {p.category && <p className="text-xs text-ink-60">{p.category}</p>}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
