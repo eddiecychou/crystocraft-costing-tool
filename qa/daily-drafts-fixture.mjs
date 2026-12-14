@@ -17,7 +17,7 @@ export function dailyDraftsFixturePlugin() {
     ['src/domain/outreachTopicTemplates', boundary(['listTopicTemplates', 'saveTopicTemplate', 'updateTopicTemplate', 'deleteTopicTemplate'])],
     ['src/customerActivityApi', boundary(['fetchCustomerActivity'])],
     ['src/outreachApi', boundary(['reviewDailyDraft', 'createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
-    ['src/productSource', boundary(['loadBlogProducts', 'loadBlogImages'])],
+    ['src/productSource', boundary(['loadBlogProducts', 'loadBlogImages', 'loadDraftRangeProduct'])],
     ['src/pages/CustomerAccounts', 'import {createElement as h} from "react"; export const CustomerPicker=({customers,value,onChange})=>h("select",{"aria-label":"Fictional customer picker",value,onChange:e=>onChange(e.target.value)},h("option",{value:""},"Choose fictional customer"),...customers.map(c=>h("option",{key:c.id,value:c.id},c.company_name)));'],
   ].map(([path, contents]) => [resolve(path), contents]))
   return { name: 'fictional-daily-drafts-boundaries', setup(b) {

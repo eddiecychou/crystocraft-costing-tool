@@ -74,7 +74,9 @@ stubs.bankAccounts =
   'export const listBankAccounts=async()=>[];export const accountForCurrency=()=>null;export const formatBankDetails=()=>""'
 stubs.brandGallerySession = 'export const gallerySession=async()=>{}'
 stubs.customerAssets =
-  'export const loadCustomerAssets=async()=>[];export const TYPE_LABEL={},CATEGORIES=[],CATEGORY_LABEL={}'
+  `export const loadCustomerAssets=id=>globalThis.__shipmentReferences.loadGallery(id)
+   export const TYPE_LABEL={},CATEGORIES=['brand_asset','product_gallery'],
+     CATEGORY_LABEL={brand_asset:'Brand Assets',product_gallery:'Product Gallery'}`
 stubs.QuoteExport = 'export default()=>null'
 stubs.QuoteProductPicker = 'export default()=>null'
 function Bridge({ context }) {
@@ -589,4 +591,65 @@ test('Quote Detail offers Add variation only on gifts and keeps the fields after
   assert.equal(inputs[0].value,'Navy')
   await click(dialog.querySelector('.btn-secondary'))
   assert.equal(active.host.querySelector('dialog'),null)
+})
+
+
+async function openQuoteGallery() {
+  const requests = []
+  f.loadGallery = id => {
+    const request = deferred()
+    requests.push({ id, ...request })
+    return request.promise
+  }
+  await mount('/quotes/qa-quote')
+  await click([...active.host.querySelectorAll('span')].find(el => el.textContent === 'change'))
+  assert.equal(requests.length, 0)
+  await click(button('Customer brand images'))
+  assert.deepEqual(requests.map(r => r.id), ['qa-customer'])
+  return requests
+}
+
+test('quote gallery loads once across tab changes, including an empty result', async () => {
+  const requests = await openQuoteGallery()
+  await click(button('Product images'))
+  await click(button('Customer brand images'))
+  assert.equal(requests.length, 1)
+  await act(async () => requests[0].resolve([]))
+  await click(button('Product images'))
+  await click(button('Customer brand images'))
+  assert.equal(requests.length, 1)
+  assert.match(active.host.textContent, /No product gallery for this customer/)
+})
+
+test('quote gallery failure waits for explicit retry and still allows logo selection', async () => {
+  const requests = await openQuoteGallery()
+  await act(async () => requests[0].reject(new Error('Fictional outage')))
+  await click(button('Product images'))
+  await click(button('Customer brand images'))
+  assert.equal(requests.length, 1)
+  assert.match(active.host.textContent, /Fictional outage/)
+  await click(button('Retry'))
+  assert.equal(requests.length, 2)
+  assert.ok(!button('Retry'))
+  const logo = { id: 'logo', category: 'brand_asset', title: 'Fictional logo', file_url: '/fictional-logo.png' }
+  await act(async () => requests[1].resolve([logo]))
+  await click(active.host.querySelector('img[alt="Fictional logo"]'))
+  assert.ok(active.host.querySelector('img[src="/fictional-logo.png"]'))
+  assert.equal(requests.length, 2)
+  assert.deepEqual(f.updates, [])
+})
+
+test('quote gallery ignores late results after closing and reopening the picker', async () => {
+  const requests = await openQuoteGallery()
+  await click(button('×'))
+  await click([...active.host.querySelectorAll('span')].find(el => el.textContent === 'change'))
+  await click(button('Customer brand images'))
+  assert.equal(requests.length, 2)
+  await act(async () => requests[1].resolve([]))
+  await act(async () => requests[0].resolve([
+    { id: 'old', category: 'product_gallery', title: 'Old photo', file_url: '/old.png' }
+  ]))
+  assert.match(active.host.textContent, /No product gallery for this customer/)
+  assert.ok(!active.host.querySelector('img[src="/old.png"]'))
+  assert.equal(requests.length, 2)
 })

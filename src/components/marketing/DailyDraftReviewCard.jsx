@@ -24,6 +24,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
   } = actions
   const { maxAttachedImages: MAX_ATTACHED_IMAGES, blockDays: BLOCK_DAYS } = limits
   const approvalBusy = isBusy || saving || draftUploading === d.id || rewriting || isChatBusy
+  const photos = productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`]
   return (
     <div className="card p-4 space-y-3">
       <div className="flex items-start justify-between gap-4">
@@ -115,13 +116,15 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
 
         {photoPickerOpenId === d.id && (
           <div className="flex flex-wrap gap-2 border border-ivory-dark rounded-none p-2">
-            {(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).map(img => (
+            {(photos || []).map(img => (
               <button key={img.id || img.file_url} type="button" onClick={() => toggleDraftImage(d, img.file_url)}
                 className={`relative w-12 h-12 rounded-none overflow-hidden border-2 ${(fields.imageUrls || []).includes(img.file_url) ? 'border-brand-600' : 'border-transparent'}`}>
                 <img src={img.file_url} alt="" className="w-full h-full object-cover" />
               </button>
             ))}
-            {!(productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`] || []).length && <div className="text-xs text-ink-60 py-1">No public photos for this product.</div>}
+            {photos === undefined && <span role="status">Loading photos…</span>}
+            {photos === null && <button type="button" className="underline" onClick={() => ensureProductImages(d.productId, d.productSource)}>Retry photos</button>}
+            {photos?.length === 0 && <div className="text-xs text-ink-60 py-1">No public photos for this product.</div>}
           </div>
         )}
 

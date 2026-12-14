@@ -132,3 +132,19 @@ test('successful generation preserves product identity, selected images and link
   assert.ok(button('+ Link a product (optional, unlocks its photos)')); assert.equal(previews().length, 0); assert.equal(upload(), null); assert.equal(host.querySelector('textarea').value, '')
   await click(button('+ Link a blog post or page (optional)')); assert.equal(linkUrl().value, ''); assert.equal(linkTitle().value, '')
 })
+
+test('product search defers both catalogues, retries a failed source and reuses a successful result', async () => {
+  const open=()=>click(button('+ Link a product (optional, unlocks its photos)'))
+  const load=f.handlers.loadBlogProducts
+  assert.equal(calls('loadBlogProducts').length,0)
+  f.handlers.loadBlogProducts=source=>{if(source==='range') throw Error('offline'); return load(source)}
+  await open()
+  assert.ok(button('Retry products'))
+  assert.doesNotMatch(host.textContent,/No matches/)
+  f.handlers.loadBlogProducts=load
+  await click(button('Retry products'))
+  assert.ok(button('Fictional Range 新系列Range'))
+  await open()
+  await open()
+  assert.equal(calls('loadBlogProducts').length,4)
+})

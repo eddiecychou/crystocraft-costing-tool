@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { db, storage, authedUser } from '../firebase'
-import { loadCustomers, primaryContact, getCustomer, saveCustomer, CRM_CATEGORIES } from '../domain/customer'
+import { primaryContact, getCustomer, saveCustomer, CRM_CATEGORIES } from '../domain/customer'
 import { normalizeContact, blockContactOutreach, promoteContactsToCustomers, linkContactToCustomer } from '../domain/marketingContact'
 import {
   listPendingDrafts, listScheduledDrafts, listDraftsForTopic, listSentDrafts, listRecentDecisions,
@@ -35,7 +35,8 @@ import { listTopicTemplates, saveTopicTemplate, updateTopicTemplate, deleteTopic
 import { draftFields, engagementWindow, greetingWarning, outreachHold, recentVisitor, reviewSnapshot } from '../dailyDraftReview.js'
 import { createExactDrafts, reviewDailyDraft, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
 import { isPublicVisible } from '../constants'
-import { loadBlogProducts, loadBlogImages } from '../productSource'
+import { useDraftCustomers, useDraftProducts } from './useDraftDirectory'
+import { loadDraftRangeProduct, loadBlogImages } from '../productSource'
 
 // Daily Drafts re-engagement engine — compose ANY topic (a product, "news
 // and update", "invite to the portal"), refine it with AI until it's right,
@@ -387,7 +388,6 @@ export default function DailyDrafts({initialContactMode='all'}) {
   // Optional: link a product just to unlock its photo gallery. NOT required
   // to compose a topic — most topics (news/update, portal invite) have no
   // product at all.
-  const [products, setProducts] = useState([]) // merged corporate + Crystocraft Range, each tagged .source
   const [linkedProduct, setLinkedProduct] = useState(null)
   const [linkProductOpen, setLinkProductOpen] = useState(false)
   const [linkProductQuery, setLinkProductQuery] = useState('')
@@ -474,11 +474,10 @@ export default function DailyDrafts({initialContactMode='all'}) {
   // interaction (mirrors addCustomerDone's confirmation-state pattern).
   const [whatsappOpened, setWhatsappOpened] = useState({}) // draftId -> last channel opened ('personal'|'business'|'unknown')
   const [whatsappLogged, setWhatsappLogged] = useState({}) // draftId -> true once logged
-  const [pickerCustomers, setPickerCustomers] = useState(null)
-  const [pickerCustomersError, setPickerCustomersError] = useState('')
-  useEffect(() => {
-    loadCustomers().then(setPickerCustomers).catch(() => setPickerCustomersError('Could not load customers. Reload Daily Drafts to try again.'))
-  }, [])
+  const directory = useDraftCustomers(drafts.length > 0 || contactMode === 'exact')
+  const { customers: pickerCustomers, error: pickerCustomersError } = directory
+  const catalogue = useDraftProducts(linkProductOpen)
+  const { products } = catalogue
 
   // Draft Memory Layer (V8.9) — global writing rules, loaded once (small,
   // admin-curated list) and re-fetched after any approve/disable/delete so
@@ -589,7 +588,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         (created[0].historyWarning ? ' (notes/WhatsApp history may not have fully carried over — check the Interaction Log)' : '')
       setAddCustomerDone(prev => ({ ...prev, [d.id]: msg }))
       setAddCustomerOpenId(null)
-      setPickerCustomers(await loadCustomers())
+      await directory.refresh()
     } catch (e) {
       setAddCustomerError(e.message || 'Could not create the customer.')
     } finally {
@@ -643,26 +642,22 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [replyChannel, setReplyChannel] = useState({}) // draftId -> string
   const [replyText, setReplyText] = useState({}) // draftId -> string
 
-  // Both catalogues, merged — Corporate Gifts (`products`) and the
-  // Crystocraft Range (`range_products`) are separate collections with very
-  // different shapes; productSource.js's loadBlogProducts() already
-  // normalizes either into one common shape (id, source, name, category,
-  // description, images/heroImage). Same adapter FrontPageProductPicker.jsx
-  // and the Blog Writer use for the same "search both catalogues" need.
   useEffect(() => {
-    Promise.all([loadBlogProducts('corporate'), loadBlogProducts('range')]).then(([corp, range]) => {
-      setProducts([...corp, ...range])
-    })
     reload()
     reloadSent()
   }, [])
 
-  // Linked product's own image gallery, filtered to visibility:'public'.
+  // Ignore late gallery responses after unlinking or switching products.
   useEffect(() => {
-    if (!linkedProduct) { setLinkedProductImages([]); return }
+    let current = true
+    setLinkedProductImages([])
+    if (!linkedProduct) return
     loadBlogImages(linkedProduct.source, linkedProduct).then(imgs => {
-      setLinkedProductImages(imgs.filter(isPublicVisible))
+      if (current) setLinkedProductImages(imgs.filter(isPublicVisible))
+    }).catch(() => {
+      if (current) setError('Could not load product photos. Unlink and select the product again.')
     })
+    return () => { current = false }
   }, [linkedProduct])
 
   const filteredLinkProducts = useMemo(() => {
@@ -824,11 +819,14 @@ export default function DailyDrafts({initialContactMode='all'}) {
     setGenerating(true); setError('')
     try {
       const [customers, contactDocs, existingDrafts, recentDecisions] = await Promise.all([
-        loadCustomers(),
+        directory.refresh(),
         getDocs(collection(db, 'marketing_contacts')),
         listDraftsForTopic(topicLabel),
         listRecentDecisions(MAX_HISTORY_DECISIONS),
       ])
+      // A failed or superseded read is not an empty directory. Without it
+      // we cannot screen leads against held customers' email addresses.
+      if (customers === null) return
       const contacts = contactDocs.docs.map(d => normalizeContact(d.id, d.data()))
 
       // Exclude anyone already sitting in pending_review for this topic
@@ -1187,18 +1185,19 @@ export default function DailyDrafts({initialContactMode='all'}) {
     }
   }
 
-  // Lazily loads and caches a linked product's public images, keyed by
-  // "source:productId" (not draftId — every draft in a batch shares the same
-  // product, no need to fetch the same gallery once per draft). Range images
-  // resolve from the already-loaded `products` list (their gallery is an
-  // inline array, not a subcollection — see loadBlogImages) rather than a
-  // fresh Firestore read.
-  async function ensureProductImages(pid, source) {
+  // Range galleries live on the product. Corporate photos use a subcollection.
+  async function ensureProductImages(pid, source = 'corporate') {
     const key = `${source || 'corporate'}:${pid}`
     if (!pid || productImagesCache[key]) return
-    const product = products.find(p => p.id === pid && p.source === (source || 'corporate')) || { id: pid }
-    const imgs = await loadBlogImages(source || 'corporate', product)
-    setProductImagesCache(prev => ({ ...prev, [key]: imgs.filter(isPublicVisible) }))
+    try {
+      const product = source === 'range'
+        ? products.find(p => p.id === pid && p.source === source) || await loadDraftRangeProduct(pid)
+        : { id: pid }
+      const imgs = product ? await loadBlogImages(source || 'corporate', product) : []
+      setProductImagesCache(prev => ({ ...prev, [key]: imgs.filter(isPublicVisible) }))
+    } catch {
+      setProductImagesCache(prev => ({ ...prev, [key]: null }))
+    }
   }
 
   function toggleDraftImage(d, url) {
@@ -1400,6 +1399,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           masterLinks={masterLinks} removeMasterLink={removeMasterLink}
           masterLinkFormOpen={masterLinkFormOpen} setMasterLinkFormOpen={setMasterLinkFormOpen}
           linkProductQuery={linkProductQuery} setLinkProductQuery={setLinkProductQuery}
+          productStatus={catalogue.status} retryProducts={catalogue.retry}
           filteredLinkProducts={filteredLinkProducts} masterLinkUrl={masterLinkUrl}
           setMasterLinkUrl={setMasterLinkUrl} masterLinkTitle={masterLinkTitle}
           setMasterLinkTitle={setMasterLinkTitle} applyMasterLink={applyMasterLink}
@@ -1441,7 +1441,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
       {/* ── 2. Target & Generate ───────────────────────────────────────── */}
       <DailyDraftsTargeting
         exactRecipients={canPickExact ? {
-          customers: pickerCustomers, customersError: pickerCustomersError, create: handleCreateSelectedDrafts,
+          customers: pickerCustomers, customersError: pickerCustomersError, retryCustomers: directory.refresh, create: handleCreateSelectedDrafts,
         } : undefined}
         contactMode={canPickExact || contactMode !== 'exact' ? contactMode : 'all'} setContactMode={mode=>{setContactMode(mode);setContactReview('')}} contactReview={contactReview}
         hasMaster={hasMaster}
@@ -1457,6 +1457,10 @@ export default function DailyDrafts({initialContactMode='all'}) {
         handleGenerate={handleGenerate}
         categories={CRM_CATEGORIES}
       />
+
+      {pickerCustomersError && contactMode !== 'exact' && <div role="alert" className="text-sm text-red-700">
+        {pickerCustomersError} <button type="button" className="underline" disabled={generating} onClick={directory.refresh}>Retry customers</button>
+      </div>}
 
       <div className="space-y-3">
         <DailyDraftsPendingToolbar

@@ -3,7 +3,7 @@ import { authedUser } from './firebase'
 // Coalesce concurrent mounts only; no persistent cache across users or requests.
 const pending = new Map()
 export async function loadCustomerCatalogue(id, range = false) {
-  return requestCatalogue(id, range)
+  return requestCatalogue(id, range, range ? undefined : 'products')
 }
 
 async function requestCatalogue(id, range, view) {
@@ -32,14 +32,14 @@ export async function hasCustomerBrandedImages() {
   return (await requestCatalogue(null, false, 'brand-summary')).hasBrandedImages === true
 }
 export async function loadCustomerProduct(id) {
-  return (await loadCustomerCatalogue(id)).products[0] || null
+  if (!id) return null
+  return (await requestCatalogue(id, false, 'proposal')).products[0] || null
 }
 export async function loadCustomerBrandedImages(customerId) {
   if (!customerId) return []
   try {
-    const { products } = await loadCustomerCatalogue()
-    return products.flatMap(p => p.images.filter(im => im.branded_for_customer_id === customerId)
-      .map(im => ({ ...im, product_id: p.id, product_name: p.name })))
+    const { images } = await requestCatalogue(null, false, 'brand-images')
+    return images.filter(im => im.branded_for_customer_id === customerId)
   } catch {
     // Match the previous gallery loader: unavailable product photos must not
     // strand the customer's independent brand assets/proposal on a spinner.

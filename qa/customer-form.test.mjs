@@ -30,7 +30,8 @@ globalThis.customerFormFixture = {
   },
   async getDocs(path) {
     assert.ok(['customers', 'users'].includes(path))
-    return { docs: [], empty: true }
+    if (globalThis.customerFormFixture.failure) throw Error("offline")
+    return { docs: [], empty: true, metadata:{fromCache:!!globalThis.customerFormFixture.cached} }
   },
   onSnapshot(path, next) {
     assert.equal(path, 'customers')
@@ -47,7 +48,8 @@ const stubs = {
     export {unexpected as updateDoc, unexpected as deleteDoc, unexpected as writeBatch};`,
 }
 const { outputFiles } = await build({
-  stdin: { contents: `export { default as CustomerForm } from './src/pages/CustomerForm.jsx';
+  stdin: { contents: `export { loadCustomers } from './src/domain/customer.js';
+    export { default as CustomerForm } from './src/pages/CustomerForm.jsx';
     export { default as Customers } from './src/pages/Customers.jsx';`, resolveDir: process.cwd() },
   bundle: true, platform: 'node', write: false, jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'react-router-dom'],
@@ -135,4 +137,20 @@ test('the renamed Customers tab includes legacy records and restores the previou
   assert.equal(JSON.parse(localStorage.getItem('customers.viewState')).filterCategory, 'Crystal Fabric')
   await act(async () => button('All B2B 2').click())
   assert.ok(host.querySelector('a[href="/customers/gift"]'))
+})
+
+test('strict customer reads distinguish verified empty results from offline cache and errors',async()=>{
+  const { loadCustomers }=bundled.exports
+  const fixture=globalThis.customerFormFixture
+  try {
+    assert.deepEqual(await loadCustomers({requireServer:true}),[])
+    fixture.cached=true
+    await assert.rejects(loadCustomers({requireServer:true}),/offline/)
+    fixture.failure=true
+    await assert.rejects(loadCustomers({requireServer:true}),/offline/)
+    assert.deepEqual(await loadCustomers(),[])
+  } finally {
+    delete fixture.failure
+    delete fixture.cached
+  }
 })

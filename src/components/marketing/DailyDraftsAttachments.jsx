@@ -4,7 +4,7 @@ import { Link2, Loader2, Upload, X } from 'lucide-react'
 export function DailyDraftsProductLinks({
   linkedProduct, setLinkedProduct, linkProductOpen, setLinkProductOpen,
   masterLinks, removeMasterLink, masterLinkFormOpen, setMasterLinkFormOpen,
-  linkProductQuery, setLinkProductQuery, filteredLinkProducts,
+  linkProductQuery, setLinkProductQuery, filteredLinkProducts, productStatus, retryProducts,
   masterLinkUrl, setMasterLinkUrl, masterLinkTitle, setMasterLinkTitle, applyMasterLink,
 }) {
   return (
@@ -60,7 +60,9 @@ export function DailyDraftsProductLinks({
                 </span>
               </button>
             ))}
-            {!filteredLinkProducts.length && <div className="px-3 py-1.5 text-sm text-ink-60">No matches.</div>}
+            {productStatus === 'error' && <div role="alert" className="px-3 py-2 text-sm text-red-700">Could not load products. <button type="button" className="underline" onClick={retryProducts}>Retry products</button></div>}
+            {productStatus === 'loading' && <div role="status" className="px-3 py-2 text-sm">Loading products…</div>}
+            {productStatus === 'ready' && !filteredLinkProducts.length && <div className="px-3 py-1.5 text-sm text-ink-60">No matches.</div>}
           </div>
         </div>
       )}

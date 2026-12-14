@@ -81,31 +81,79 @@ export function createCustomerCatalogueHandler(deps) {
       const view = url.searchParams.get('view')
       const viewer = { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }
       if (view === 'featured') return privateJson({ featured: await loadFeaturedSelection(deps, ctx, viewer) })
+      if (view === 'brand-images') return privateJson({
+        images: ctx.customerId ? await deps.loadBrandedImages(ctx.customerId) : [],
+      })
       if (view === 'brand-summary') return privateJson({
         hasBrandedImages: !!ctx.customerId && await deps.hasBrandedImages(ctx.customerId),
       })
       if (url.searchParams.get('range') === '1')
         return privateJson({ products: await deps.loadRange(id, ctx.profile) })
-      const records = await deps.load(id, ctx.uid)
+      if (view === 'proposal' && !id) return privateJson({ error: 'Choose a product.' }, 400)
+      const records = await deps.load(id, ctx.uid, view !== 'proposal')
       const products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
         .filter(Boolean)
+      if (view === 'proposal') return privateJson({ products: products.map(
+        ({ id, name, status, active, heroImage, images }) => ({ id, name, status, active, heroImage, images })
+      ) })
+      if (view === 'products') return privateJson({ products })
       return privateJson({ products, featured: await loadFeaturedSelection(deps, ctx, viewer, products) })
     } catch (e) { return privateJson({ error: e.status ? e.message : 'Catalogue could not load. Please try again.' }, e.status || 503) }
   }
 }
-export async function loadCorporateCatalogue(db, id, uid) {
+const imageFields = ['file_url', 'caption', 'visibility', 'is_hero', 'sort_order', 'branded_for_customer_id']
+
+export async function loadCorporateCatalogue(db, id, uid, priced = true) {
   const docs = id ? [await db.doc('products/' + id).get()] : (await db.collection('products').get()).docs
   const results = []
-  // Bound concurrency to avoid one connection per product on large catalogues.
+  // Batch only this authenticated buyer's price paths. getAll reduces round trips,
+  // not the number of documents billed. A missing price must stay with its product.
   for (let i = 0; i < docs.length; i += 20) {
-    results.push(...await Promise.all(docs.slice(i, i + 20).filter(d => d.exists).map(async d => {
-      const product = { ...d.data(), id: d.id }
-      if (!visibleCorporate(product)) return { product, images: [] }
-      const [images, price] = await Promise.all([d.ref.collection('images').get(), d.ref.collection('customer_prices').doc(uid).get()])
-      return { product, images: images.docs.map(im => ({ ...im.data(), id: im.id })), price: price.data() }
-    })))
+    const visible = docs.slice(i, i + 20).filter(d => d.exists && visibleCorporate(d.data()))
+    if (!visible.length) continue
+    const refs = visible.map(d => d.ref.collection('customer_prices').doc(uid))
+    const [prices, galleries] = await Promise.all([
+      priced ? db.getAll(...refs, { fieldMask: ['tiers'] }) : [],
+      Promise.all(visible.map(d => d.ref.collection('images').select(...imageFields).get())),
+    ])
+    const byPath = new Map(prices.map(d => [d.ref.path, d.data()]))
+    visible.forEach((d, index) => results.push({
+      product: { ...d.data(), id: d.id },
+      images: galleries[index].docs.map(im => ({ ...im.data(), id: im.id })),
+      price: byPath.get(refs[index].path),
+    }))
   }
   return results
+}
+
+// Both brand screens use the same company index as the homepage indicator.
+// Never include unrelated galleries, staff-only photos or unpublished products.
+export async function loadCorporateBrandedImages(db, customerId) {
+  const snapshot = await db.collectionGroup('images').where('branded_for_customer_id', '==', customerId)
+    .select(...imageFields).get()
+  const groups = new Map()
+  const viewer = { customerId, sensitive: true }
+  for (const doc of snapshot.docs) {
+    const ref = doc.ref.parent.parent
+    const image = doc.data()
+    if (ref?.parent.path !== 'products' || image.branded_for_customer_id !== customerId ||
+        !visibleCorporateImage(image, viewer)) continue
+    if (!groups.has(ref.id)) groups.set(ref.id, { ref, images: [] })
+    groups.get(ref.id).images.push({ ...image, id: doc.id })
+  }
+  const refs = Array.from(groups.values(), group => group.ref)
+  const result = []
+  for (let i = 0; i < refs.length; i += 100) {
+    const docs = await db.getAll(...refs.slice(i, i + 100), { fieldMask: ['name', 'active', 'status'] })
+    for (const doc of docs) {
+      if (!doc.exists) continue
+      const product = projectCorporateProduct({ ...doc.data(), id: doc.id }, groups.get(doc.id).images, null, viewer)
+      if (product) result.push(...product.images.map(image => ({
+        ...image, product_id: product.id, product_name: product.name,
+      })))
+    }
+  }
+  return result
 }
 
 export async function loadFeaturedProducts(db, corporate, rangeIds, profile) {

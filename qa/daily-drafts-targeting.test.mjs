@@ -198,3 +198,54 @@ test('engaged targeting rechecks sent history and excludes newer interactions an
   assert.equal(f.calls.filter(c => c[0] === 'generateDrafts').length, 1)
   assert.ok(!f.calls.some(c => c[0] === 'reviewDailyDraft' && c[1].action !== 'portal'))
 })
+
+test('scheduled-only review skips directories and does not alter the queue', async () => {
+  f.handlers.listScheduledDrafts = () => [{ id:'scheduled', queuedSubject:'Fictional scheduled message' }]
+  await remount()
+  assert.match(host.textContent, /Fictional scheduled message/)
+  assert.equal(f.calls.some(([name]) => ['loadCustomers','loadBlogProducts','reviewDailyDraft','createDrafts','sendPersonalEmail'].includes(name)), false)
+})
+
+test('customer failure blocks lead generation, keeps the message and rechecks current holds after retry', async () => {
+  await readyMaster()
+  f.handlers.loadCustomers = () => { throw Error('Offline') }
+  await click(button('Generate Drafts'))
+  assert.match(host.textContent, /Could not verify customers/)
+  assert.equal(host.querySelector('input[placeholder=Subject]').value, 'Fictional master subject')
+  assert.equal(generated(), undefined)
+  assert.equal(f.calls.some(([name])=>['createDrafts','sendPersonalEmail'].includes(name)), false)
+  delete f.handlers.loadCustomers
+  await click(button('Retry customers'))
+  assert.equal(button('Retry customers'), undefined)
+  f.customers=[{...f.customers[0],tags:['Outreach Hold']}, ...f.customers.slice(1)]
+  await click(button('Generate Drafts'))
+  assert.deepEqual(candidateIds(), ['gift'])
+  const reads=f.calls.filter(([name])=>name==='loadCustomers')
+  assert.equal(reads.length, 3)
+  assert.ok(reads.every(([,options])=>options.requireServer))
+})
+
+test('a slow customer read cannot generate early or twice on a second click', async () => {
+  await readyMaster()
+  let finish
+  f.handlers.loadCustomers=()=>new Promise(resolve=>{finish=resolve})
+  await click(button('Generate Drafts'))
+  assert.ok(button('Generating…').disabled)
+  await click(button('Generating…'))
+  assert.equal(generated(), undefined)
+  await act(async()=>finish(f.customers))
+  assert.equal(f.calls.filter(([name])=>name==='generateDrafts').length,1)
+  assert.deepEqual(candidateIds(),['gift','trade'])
+})
+
+test('exact recipient retry refreshes the directory without creating or sending anything', async () => {
+  await readyMaster()
+  f.handlers.loadCustomers = () => {throw Error('offline')}
+  await change(contactMode(), 'exact')
+  assert.ok(panel().querySelector('input[type=search]').disabled)
+  delete f.handlers.loadCustomers
+  await click(button('Retry customers'))
+  await change(panel().querySelector('input[type=search]'), 'trade')
+  assert.match(panel().textContent,/trade@example.test/)
+  assert.equal(f.calls.some(([name])=>['createExactDrafts','createDrafts','sendPersonalEmail'].includes(name)),false)
+})

@@ -13,7 +13,7 @@ function Recipient({ row }) {
   )
 }
 
-export default function DailyDraftsExactRecipients({ customers, customersError, generating, hasMaster, create }) {
+export default function DailyDraftsExactRecipients({ customers, customersError, retryCustomers, generating, hasMaster, create }) {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState([])
   const [outcomes, setOutcomes] = useState(new Map())
@@ -43,7 +43,7 @@ export default function DailyDraftsExactRecipients({ customers, customersError, 
         <input type="search" className="input mt-1 max-w-md" value={search}
           onChange={event => setSearch(event.target.value)} disabled={generating || !customers} />
       </label>
-      {customersError && <p role="alert" className="text-sm text-red-700">{customersError}</p>}
+      {customersError && <p role="alert" className="text-sm text-red-700">{customersError} <button type="button" className="underline" disabled={generating} onClick={retryCustomers}>Retry customers</button></p>}
       {!customers && !customersError && <p role="status">Loading customers…</p>}
       {!!customers && !!searchTerms.length && !matches.length && <p role="status">No matching customers.</p>}
       {!!matches.length && (

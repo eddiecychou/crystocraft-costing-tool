@@ -8,7 +8,7 @@
 //   { id, source, name, category, description, marketing_description, status, images }
 // where each image is { file_url, alt_text, label, caption }.
 
-import { collection, getDocs, query, orderBy } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, query, orderBy } from 'firebase/firestore'
 import { db } from './firebase'
 import { galleryUrl } from './constants'
 
@@ -73,6 +73,15 @@ export async function loadBlogProducts(source) {
     // `active !== false`, not `active === true`: products created before the
     // flag existed have no such field and must stay visible.
     .filter(p => p.active !== false)
+}
+
+// A saved draft can open its Range gallery before the product picker has loaded.
+export async function loadDraftRangeProduct(id) {
+  const snap = await getDoc(doc(db, 'range_products', id))
+  if (!snap.exists()) return null
+  const data = snap.data()
+  if (data.active === false || !Object.hasOwn(data, 'design_code')) return null
+  return normalizeRangeModel({ ...data, id })
 }
 
 // Resolve the image list for one selected product. Range images are already on

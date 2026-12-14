@@ -7,7 +7,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
 import { migrateAccountPricing } from '../netlify/functions/lib/accountPricingMigration.js'
 import { approveLegacyAccount } from '../netlify/functions/lib/approveLegacyAccount.js'
-import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateCatalogue, loadFeaturedProducts, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
+import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateBrandedImages, loadCorporateCatalogue, loadFeaturedProducts, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
 import { customerDependencies } from '../netlify/functions/lib/customerAccess.js'
 import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
@@ -92,7 +92,8 @@ test('approved buyers get featured tiles and their own prices through separate v
    assert.equal(checkRevoked,true)
    return {uid}
   }}),
-  load: (product,uid) => { reads.push(['priced',product,uid]); return loadCorporateCatalogue(db,product,uid) },
+  load: (product,uid,priced) => { reads.push([priced?'priced':'unpriced',product,uid]); return loadCorporateCatalogue(db,product,uid,priced) },
+  loadBrandedImages: company => loadCorporateBrandedImages(db,company),
   loadFeaturedProducts: (corporate,rangeIds,profile) => loadFeaturedProducts(featuredDb,corporate,rangeIds,profile),
   loadRange: (product,profile) => loadCustomerRange(db,product,profile),
   loadFeatured: async () => (await db.doc('settings/front_page').get()).data(),
@@ -110,8 +111,24 @@ test('approved buyers get featured tiles and their own prices through separate v
  assert.deepEqual(reads,[['featured batch',featuredPaths],['featured batch',featuredPaths]])
  assert.deepEqual(await (await call(id,'view=brand-summary')).json(),{hasBrandedImages:true})
  assert.deepEqual(await (await call(buyerB,'view=brand-summary&customerId='+id)).json(),{hasBrandedImages:false})
+ const gallery=await call(id,'view=brand-images&customerId='+companyB)
+ assert.match(gallery.headers.get('cache-control'),/no-store/)
+ const photos=await gallery.json()
+ assert.deepEqual(photos.images.map(im=>[im.product_id,im.product_name,im.id,im.file_url]),[[id,'Fictional gift','owned',owned]])
+ assert.deepEqual(await (await call(buyerB,'view=brand-images&customerId='+id)).json(),{images:[]})
+ assert.equal(reads.length,2,'Company galleries must skip priced and featured reads')
+ assert.equal((await call(pending,'view=brand-images')).status,403)
+ assert.equal((await call(id,'view=proposal')).status,400)
+ const proposal=await (await call(id,'view=proposal&id='+id)).json()
+ assert.deepEqual(reads.at(-1),['unpriced',id,id])
+ assert.equal(proposal.products[0].name,'Fictional gift')
+ assert.doesNotMatch(JSON.stringify(proposal),/PRIVATE|tiers|markup|price_hkd|featured/)
  for (const [uid,price,rangePrice] of [[id,13.37,12.5],[buyerB,27.75,8]]) {
-  const gift = await (await call(uid,'id='+id)).json()
+  const list = await (await call(uid,'view=products&uid='+buyerB)).json()
+  assert.deepEqual(Object.keys(list),['products'])
+  const gift = await (await call(uid,'view=products&id='+id)).json()
+  assert.deepEqual(list.products.find(p=>p.id===id),gift.products[0])
+  assert.equal(list.products.some(p=>p.id===id+'-hidden'),false)
   assert.equal(gift.products[0].tiers[0].price_hkd,price)
   assert.doesNotMatch(JSON.stringify(gift),/PRIVATE|markup/)
   assert.equal((await (await call(uid,'range=1&id='+id)).json()).products[0].variants[0].customer_price_usd,rangePrice)
@@ -121,6 +138,9 @@ test('approved buyers get featured tiles and their own prices through separate v
  await db.doc('users/'+pending).update({status:'suspended'})
  assert.equal((await call(pending,'view=featured')).status,403)
  assert.equal((await call(pending,'view=brand-summary')).status,403)
+ for (const view of ['products','brand-images','proposal&id='+id]) assert.equal((await call(pending,'view='+view)).status,403)
+ await db.doc('users/'+buyerB).update({customer_id:'missing-company'})
+ assert.deepEqual(await (await call(buyerB,'view=brand-images&customerId='+id)).json(),{images:[]})
 })
 test('legacy approval replaces forged mirrored ERP identity, retains unrelated fields and supports unlinked existing accounts',async()=>{
  const uid=id+'-legacy',ref=db.doc('users/'+uid)
@@ -175,4 +195,49 @@ test('portal invoices use a projected consistent document and deny direct header
  const rows=await oc.history(id);assert.deepEqual(rows.map(r=>r.no),['SI980001'])
  const detail=await oc.detail(id,id+'a','SI980001');assert.equal(detail.totals.total,24);assert.doesNotMatch(JSON.stringify(detail),/PRIVATE|supplier|notes|customer_id/)
  await assert.rejects(oc.detail(id,id+'a','SI980099'),/Original unavailable/)
+})
+
+test('multiple batches match prices by path across missing documents and out-of-order results',async()=>{
+ const batch=db.batch()
+ for(let i=0;i<24;i++){
+  const product=db.doc('products/batch-'+i)
+  batch.set(product,{name:'Gift '+i,active:true})
+  if(i%3)batch.set(product.collection('customer_prices').doc(id),{tiers:[{quantity:10,price_hkd:i+0.125}],markup:'PRIVATE'})
+  for(let j=0;j<4;j++)batch.set(product.collection('images').doc('photo-'+j),{
+    file_url:'https://example.test/'+i+'-'+j,visibility:'public',sort_order:4-j,
+    branded_for_customer_id:i===0&&j===0?'batch-company':'',prompt:'PRIVATE',
+  })
+ }
+ await batch.commit()
+ const batches=[]
+ const traced={
+  collection: name=>db.collection(name),
+  collectionGroup: name=>db.collectionGroup(name),
+  doc: path=>db.doc(path),
+  getAll:async(...args)=>{
+   batches.push(args.slice(0,-1).map(ref=>ref.path))
+   return (await db.getAll(...args)).reverse()
+  },
+ }
+ const records=await loadCorporateCatalogue(traced,null,id)
+ assert.equal(batches.length,Math.ceil(records.length/20))
+ assert.ok(batches.every(paths=>paths.length<=20&&paths.every(path=>path.endsWith('/customer_prices/'+id))))
+ const gifts=records.filter(r=>r.product.id.startsWith('batch-'))
+ assert.equal(gifts.length,24)
+ for(const r of gifts){
+  const i=Number(r.product.id.slice(6))
+  assert.equal(r.price?.tiers[0].price_hkd,i%3?i+0.125:undefined)
+  assert.equal(r.images.length,4)
+  assert.doesNotMatch(JSON.stringify(r),/PRIVATE/)
+ }
+ batches.length=0
+ const proposal=await loadCorporateCatalogue(traced,'batch-1',id,false)
+ assert.equal(proposal[0].price,undefined)
+ assert.equal(batches.length,0)
+ const brand=await loadCorporateBrandedImages(traced,'batch-company')
+ assert.deepEqual(batches,[['products/batch-0']])
+ const oldPhotos=gifts.flatMap(r=>projectCorporateProduct(r.product,r.images,r.price,{sensitive:false}).images
+  .filter(im=>im.branded_for_customer_id==='batch-company').map(im=>({...im,product_id:r.product.id,product_name:r.product.name})))
+ assert.deepEqual(brand,oldPhotos)
+ assert.equal(brand.length,1)
 })

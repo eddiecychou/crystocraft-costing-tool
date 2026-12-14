@@ -197,3 +197,40 @@ test('front page reordering compares GIF preview values and still rejects stale 
   assert.equal(fixture.writes.length,2)
   assert.equal(fixture.current.items[0].gif_preview.url,'newer-first-frame.webp')
 })
+
+test('catalogue client separates buyer prices, proposal photos and the linked company across logins', async t => {
+  const { outputFiles } = await build({
+    entryPoints:['src/customerCatalogueApi.js'], bundle:true, platform:'node', format:'esm', write:false,
+    plugins:[{name:'fictional-logins',setup(b) {
+      b.onResolve({filter:/^\.\/firebase$/},()=>({path:'firebase',namespace:'fixture'}))
+      b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const authedUser=async()=>globalThis.__fictionalBuyer'}))
+    }}],
+  })
+  const api=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+  const calls=[]
+  const login=uid=>{globalThis.__fictionalBuyer={uid,getIdToken:async()=>uid}}
+  t.after(()=>{delete globalThis.__fictionalBuyer})
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls.push(url)
+    assert.equal(options.cache,'no-store')
+    const buyer=options.headers.Authorization.slice(7)
+    const view=new URL(url,'https://example.invalid').searchParams.get('view')
+    if(view==='brand-images')return {ok:true,json:async()=>({images:[{id:'photo',branded_for_customer_id:buyer}]})}
+    const products=[{id:'gift',...(view==='products'&&{tiers:[{price_hkd:buyer==='a'?10:20}]})}]
+    return {ok:true,json:async()=>({products})}
+  })
+  login('a')
+  const [priced,proposal]=await Promise.all([api.loadCustomerCatalogue('gift'),api.loadCustomerProduct('gift')])
+  assert.equal(priced.products[0].tiers[0].price_hkd,10)
+  assert.deepEqual(proposal,{id:'gift'})
+  assert.equal((await api.loadCustomerBrandedImages('a')).length,1)
+  login('b')
+  assert.deepEqual(await api.loadCustomerBrandedImages('a'),[])
+  assert.equal((await api.loadCustomerCatalogue('gift')).products[0].tiers[0].price_hkd,20)
+  await api.loadCustomerCatalogue()
+  await api.loadCustomerCatalogue('range',true)
+  assert.deepEqual(calls.map(url=>url.split('?')[1]),[
+    'id=gift&view=products','id=gift&view=proposal','view=brand-images','view=brand-images',
+    'id=gift&view=products','view=products','range=1&id=range',
+  ])
+})

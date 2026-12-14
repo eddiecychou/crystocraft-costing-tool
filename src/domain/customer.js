@@ -499,11 +499,13 @@ const fromDoc = d => ({ id: d.id, ...normalizeCustomer(d.data()), _raw: d.data()
 // Firestore orderBy('company_name') here — that silently drops any doc missing
 // the field (the legacy-`name`-only bug). We fetch unordered and sort the
 // normalized name client-side so every customer appears in dropdowns/lists.
-export async function loadCustomers() {
+export async function loadCustomers({ requireServer = false } = {}) {
   try {
     const snap = await getDocs(COL())
+    if (requireServer && snap.metadata.fromCache) throw Error('Customer list is offline.')
     return snap.docs.map(fromDoc).sort((a, b) => a.company_name.localeCompare(b.company_name))
-  } catch {
+  } catch (error) {
+    if (requireServer) throw error
     return []
   }
 }

@@ -258,3 +258,19 @@ test('saved contact mismatch prompts a greeting check without blocking review', 
   assert.match(card('customer').textContent, /Name and email differ/)
   assert.ok(!btn(card('customer'), 'Approve & Schedule').disabled)
 })
+
+test('saved Range photo picker retries one product without either catalogue or changing the draft',async()=>{
+  f.pending[0].productSource='range'
+  f.handlers.loadDraftRangeProduct=()=>{throw Error('offline')}
+  await remount()
+  await change(field('customer','subject'),'Unsaved subject')
+  await click(btn(card('customer'),'+ Photo'))
+  f.handlers.loadDraftRangeProduct=id=>({id,source:'range',images:[]})
+  await click(btn(card('customer'),'Retry photos'))
+  assert.equal(calls('loadDraftRangeProduct').length,2)
+  assert.equal(calls('loadBlogProducts').length,0)
+  assert.equal(calls('loadBlogImages')[0][1],'range')
+  assert.equal(gallery('customer').length,2)
+  assert.equal(field('customer','subject').value,'Unsaved subject')
+  assert.equal(calls('saveDraftEdits').length,0)
+})
