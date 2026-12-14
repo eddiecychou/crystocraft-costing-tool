@@ -1,10 +1,8 @@
 import { useState, useEffect } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
-import { db } from '../firebase'
+import { createFrontPageProducts } from '../frontPageProducts'
 import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, loadFrontPageProductImages } from '../frontPageFeatured'
 import { isGifImageUrl } from '../imageDownloadUrl'
 import { prepareFrontPageGifPoster } from '../frontPageGifPoster'
-import { normGallery } from '../constants'
 import FrontPageProductPicker from '../components/FrontPageProductPicker'
 import LoadingBar from '../components/LoadingBar'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -34,7 +32,10 @@ function SortableFrontPageCard({ id, name, disabled, children }) {
 // src/components/FrontPageProductPicker.jsx for the product+photo picker.
 export default function FrontPageConfig({ embedded = false }) {
   const cfg = useFrontPageFeatured()
-  const [products, setProducts] = useState(null) // id+type -> {name, cat} lookup for the list display
+  const [catalogue] = useState(createFrontPageProducts)
+  const [products, setProducts] = useState(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [pickerFor, setPickerFor] = useState(null) // null | 'new' | original featured card
   const [confirmRemove, setConfirmRemove] = useState(null)
   const [status, setStatus] = useState(null)
@@ -44,20 +45,14 @@ export default function FrontPageConfig({ embedded = false }) {
   )
 
   useEffect(() => {
-    Promise.all([getDocs(collection(db, 'range_products')), getDocs(collection(db, 'products'))])
-      .then(([rangeSnap, corpSnap]) => {
-        const map = {}
-        rangeSnap.docs.forEach(d => {
-          const p = d.data()
-          map[`range:${d.id}`] = { name: p.design_name || p.description || p.design_code || d.id, image: normGallery(p.gallery)[0]?.url || '' }
-        })
-        corpSnap.docs.forEach(d => {
-          const p = d.data()
-          map[`corp_gift:${d.id}`] = { name: p.name || d.id, image: p.heroImage || '' }
-        })
-        setProducts(map)
-      })
-  }, [])
+    if (!cfg) return
+    let active = true
+    setLoadFailed(false)
+    catalogue.namesFor(cfg.items).then(map => {
+      if (active) setProducts(map)
+    }).catch(() => { if (active) setLoadFailed(true) })
+    return () => { active = false }
+  }, [catalogue, cfg, attempt])
 
   const items = cfg?.items || []
   const productName = item => products?.[`${item.product_type}:${item.product_id}`]?.name || item.product_id
@@ -125,6 +120,9 @@ export default function FrontPageConfig({ embedded = false }) {
     setConfirmRemove(null)
   }
 
+  if (loadFailed) return (
+    <div role="alert">Could not load featured products. <button className="btn-secondary" onClick={() => setAttempt(n => n + 1)}>Retry</button></div>
+  )
   if (cfg === null || products === null) return <LoadingBar />
 
   const highlights = items.map((item, index) => cfg.manual_highlights ? item.highlighted === true : index === 0)
@@ -228,7 +226,7 @@ export default function FrontPageConfig({ embedded = false }) {
       )}
 
       {pickerFor && (
-        <FrontPageProductPicker initialProduct={pickerFor === 'new' ? null : {
+        <FrontPageProductPicker loadProducts={catalogue.picker} initialProduct={pickerFor === 'new' ? null : {
           id: pickerFor.product_id, type: pickerFor.product_type,
           name: products[`${pickerFor.product_type}:${pickerFor.product_id}`]?.name || pickerFor.product_id,
         }} currentImage={pickerFor.image_url}

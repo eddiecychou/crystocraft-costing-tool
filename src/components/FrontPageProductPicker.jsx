@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
-import { db } from '../firebase'
-import { normGallery } from '../constants'
 import { loadFrontPageProductImages } from '../frontPageFeatured'
+import { checkPickerProduct } from '../frontPageProducts'
 import { Check, Search } from 'lucide-react'
 
 // Two-step "pick a product, then pick one of its gallery photos" modal for
@@ -18,8 +16,9 @@ import { Check, Search } from 'lucide-react'
 // for one specific client must never even be selectable here (the same leak
 // this codebase has hit twice before in other surfaces — see
 // sensitiveImages.js and CorporateShop.jsx's resolveSafeImage comment).
-export default function FrontPageProductPicker({ initialProduct = null, currentImage, positions, onSelect, onClose }) {
+export default function FrontPageProductPicker({ loadProducts, initialProduct = null, currentImage, positions, onSelect, onClose }) {
   const [products, setProducts] = useState(null) // null = loading
+  const [refresh, setRefresh] = useState(0)
   const [search, setSearch] = useState('')
   const [chosen, setChosen] = useState(initialProduct)      // { id, type, name } whose gallery is open
   const [images, setImages] = useState([])
@@ -28,6 +27,7 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
   const [saving, setSaving] = useState(false)
   const [position, setPosition] = useState('end')
   const [error, setError] = useState('')
+  const original = useRef(initialProduct)
   const dialog = useRef(null)
   useEffect(() => {
     const element = dialog.current
@@ -38,40 +38,27 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
   useEffect(() => {
     if (chosen || products) return
     let active = true
-    Promise.all([
-      getDocs(collection(db, 'range_products')),
-      getDocs(collection(db, 'products')),
-    ]).then(([rangeSnap, corpSnap]) => {
-      const range = rangeSnap.docs.map(d => {
-        const p = d.data()
-        return {
-          id: d.id, type: 'range',
-          name: p.design_name || p.description || p.design_code || d.id,
-          cat: p.design_type || p.category || '',
-          image: normGallery(p.gallery)[0]?.url || '',
-          active: p.active !== false && p.status !== 'retired',
-        }
-      })
-      const corp = corpSnap.docs.map(d => {
-        const p = d.data()
-        return {
-          id: d.id, type: 'corp_gift',
-          name: p.name || d.id,
-          cat: p.category || '',
-          image: p.heroImage || '',
-          active: p.active !== false && !['retired', 'discontinued'].includes(p.status),
-        }
-      })
-      if (active) setProducts([...range, ...corp].filter(p => p.active))
+    loadProducts(refresh > 0).then(rows => {
+      if (active) setProducts(rows)
     }).catch(() => { if (active) setError('Could not load products. Close the picker and try again.') })
     return () => { active = false }
-  }, [chosen, products])
+  }, [chosen, products, loadProducts, refresh])
 
   useEffect(() => {
     if (!chosen) return
     let active = true
     setImages([]); setImgLoading(true); setError('')
-    loadFrontPageProductImages(chosen).then(rows => {
+    async function loadImages() {
+      if (chosen !== original.current && chosen.type === 'corp_gift') {
+        try { await checkPickerProduct(chosen) }
+        catch {
+          if (active) setError('Could not verify this product. Return to the list and refresh it.')
+          return []
+        }
+      }
+      return loadFrontPageProductImages(chosen)
+    }
+    loadImages().then(rows => {
       if (active) setImages([...new Map(rows.map(im => [im.url, im])).values()])
     }).catch(() => { if (active) setError('Could not load photos. Close the picker and try again.') })
       .finally(() => { if (active) setImgLoading(false) })
@@ -105,8 +92,8 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
         </div>
 
         {!chosen && (
-          <div className="px-4 pt-3">
-            <div className="relative">
+          <div className="px-4 pt-3 flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-platinum" />
               <input
                 value={search}
@@ -115,6 +102,8 @@ export default function FrontPageProductPicker({ initialProduct = null, currentI
                 className="w-full pl-8 pr-3 py-1.5 text-sm border border-warm-grey rounded-none focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               />
             </div>
+            <button type="button" className="text-xs text-brand-600" disabled={!products}
+              onClick={() => { setProducts(null); setRefresh(n => n + 1) }}>Refresh</button>
           </div>
         )}
 
