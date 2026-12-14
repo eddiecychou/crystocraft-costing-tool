@@ -1,3 +1,7 @@
+## 14 December 2026 · Corporate Gift colours on quotations and PIs
+
+Released `42b5ff74`. **+ Add variation** gives each colour its own quotation and PI line while keeping one catalogue product. [Pencil case example, search behaviour and release checks](docs/plans/V8.20-QUOTE-COLOUR-VARIATIONS-RELEASE.md#quoting-two-colours-of-one-product)
+
 ## 7 December 2026 — Newsletter and Campaigns session handoff
 
 The WordPress intake and OC newsletter handoff records the single opt-in welcome, draft editor, audience source selection, shared email queue, verified releases and completed campaign history. [Session handoff](docs/plans/V8.20-NEWSLETTER-SESSION-HANDOFF-2026-12-07.md)
