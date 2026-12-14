@@ -79,8 +79,8 @@ test('authorized response contains only scoped dates, has no shared cache, and r
 })
 test('repository selects metadata only and paginates every source without fetching bodies',async()=>{
  const selections=[],reads=[]
- const target=name=>({select(...fields){selections.push([name,...fields]);return {orderBy(){return this},limit(){return this},startAfter(){return this},async get(){reads.push(name);return {size:0,docs:[]}}}}})
- const data=await loadCustomerActivity({collection:target,collectionGroup:target},()=> '__name__')
+ const target=name=>({select(...fields){selections.push([name,...fields]);return {where(){return this},orderBy(){return this},limit(){return this},startAfter(){return this},async get(){reads.push(name);return {size:0,docs:[]}}}}})
+ const data=await loadCustomerActivity({doc:path=>path,collection:target,collectionGroup:target},()=> '__name__')
  assert.deepEqual(data,{customers:[],records:[]});assert.equal(reads.length,5)
  assert.ok(selections.every(s=>!s.includes('messages')&&!s.includes('attachments')))
 })

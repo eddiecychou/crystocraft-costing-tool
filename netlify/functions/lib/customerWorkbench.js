@@ -73,16 +73,36 @@ export async function loadCustomerActivity(db,documentId) {
     }
     throw Error('Contact history is too large for one review.')
   }
-  const [customers,...groups]=await Promise.all([
-    pages(db.collection('customers').select('customer_type','tags','last_contacted','lastOutreachAt','linked_marketing_contact_ids')),
-    ...['email_threads','whatsapp_threads','alibaba_threads','enquiries'].map(name=>pages(db.collectionGroup(name).select('date_range','last_message_at','migrated_to','channel','date'))),
-  ])
+  const customers=await pages(db.collection('customers').select('customer_type','tags','last_contacted','lastOutreachAt','linked_marketing_contact_ids'))
   const leadIds = [...new Set(customers.filter(isDashboardB2B).flatMap(c => Array.isArray(c.linked_marketing_contact_ids) ? c.linked_marketing_contact_ids : []))]
     .filter(id => typeof id==='string' && id && !id.includes('/'))
-  const leads = []
-  for (let i=0;i<leadIds.length;i+=100) {
-    const snaps = await db.getAll(...leadIds.slice(i,i+100).map(id=>db.doc('marketing_contacts/'+id)), {fieldMask:['last_contacted','lastOutreachAt']})
-    leads.push(...snaps.map(d=>({...d.data(),path:d.ref.path,missing:!d.exists})))
+  // Only customers and linked marketing_contacts contribute to the projection.
+  // Firestore orders __name__ by path segments. Every customers/... path
+  // precedes d/0, regardless of the customer ID. Other early roots are
+  // harmless and still rejected by the exact path checks above.
+  const fields=['date_range','last_message_at','migrated_to','channel','date']
+  const groups=['email_threads','whatsapp_threads','alibaba_threads','enquiries']
+  const sources=groups.map(name=>db.collectionGroup(name).select(...fields))
+  // Bound fan-out if many leads become linked. The original scan handles
+  // that case without a separate request per lead and channel.
+  if(leadIds.length<=4){
+    const end=db.doc('d/0')
+    for(const [i,name] of groups.entries()){
+      sources[i]=sources[i].where(documentId(),'<',end)
+      for(const id of leadIds){
+        sources.push(db.collection('marketing_contacts/'+id+'/'+name).select(...fields))
+      }
+    }
   }
-  return {customers,records:[...leads,...groups.flat()]}
+  const [histories,leads]=await Promise.all([Promise.all(sources.map(pages)),loadLeads()])
+  return {customers,records:[...leads,...histories.flat()]}
+
+  async function loadLeads(){
+    const leads = []
+    for (let i=0;i<leadIds.length;i+=100) {
+      const snaps = await db.getAll(...leadIds.slice(i,i+100).map(id=>db.doc('marketing_contacts/'+id)), {fieldMask:['last_contacted','lastOutreachAt']})
+      leads.push(...snaps.map(d=>({...d.data(),path:d.ref.path,missing:!d.exists})))
+    }
+    return leads
+  }
 }
