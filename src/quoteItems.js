@@ -72,7 +72,7 @@ async function prepareCorporateChoice(choice, currency, rates) {
     product_id: choice.id,
     product_collection: 'products',
     product_name: choice.name,
-    product_category: choice.category,
+    product_category: choice.category || '',
     product_description: choice.description || '',
     hero_image: choice.heroImage || null,
     product_unit: choice.unit || 'pcs',
@@ -87,7 +87,7 @@ async function prepareCorporateChoice(choice, currency, rates) {
       if (!Number.isFinite(Number(price))) throw new Error(`Cannot add ${choice.name}. A tier price is invalid.`)
       return { quantity: tier.quantity || 200, price, currency }
     }) : [{ quantity: 200, price: 0, currency }],
-    status: choice.status,
+    status: choice.status || 'active',
   }
   const costs = parts.flatMap(({ preferred, qty }) => {
     if (!preferred) return []
@@ -139,6 +139,17 @@ async function prepareCatalogueLines(itemsRef, choices, currency, rates) {
   })
 }
 
+// Price the selection without persisting anything. The editor assigns stable
+// IDs once, so a save retry never re-prices a line or creates a second copy.
+export async function prepareQuoteDraftProducts(quote, items, selection) {
+  const saved = savedChoiceKeys(items)
+  const choices = [...new Map(selection.map(p => [p.key, p])).values()]
+    .filter(p => !isQuoteChoiceSaved(p, saved))
+  const rows = await prepareCatalogueLines(collection(db, 'client_quotes', quote.id, 'items'),
+    choices, quoteCurrency(quote), quoteRates(quote))
+  return rows.map(({ data }) => ({ ...data, id: crypto.randomUUID() }))
+}
+
 export async function addQuoteProducts(quoteId, quote, selection) {
   const itemsRef = collection(db, 'client_quotes', quoteId, 'items')
   const currency = quoteCurrency(quote)
@@ -185,12 +196,7 @@ export function saveGiftVariation(quoteId, source, { current, next, requestId })
     if ((item.gift_variation || '') !== (source.gift_variation || '')) {
       throw new Error('This variation changed. Reopen it to review the saved colour.')
     }
-    const labels = copying ? [label, extra] : [label]
-    if (labels.some(value => !value || value.length > 80)) throw new Error('Enter a colour or variation of up to 80 characters.')
-    const keys = labels.map(variationKey)
-    if (new Set(keys).size !== keys.length || others.some(row => keys.includes(variationKey(row.gift_variation)))) {
-      throw new Error('That colour or variation is already on this quote. Choose a different one.')
-    }
+    validateGiftLabels(others, label, extra, copying)
     const change = label === item.gift_variation ? null : { ref, fields: { gift_variation: label } }
     if (!copying) return { change }
 
@@ -200,14 +206,39 @@ export function saveGiftVariation(quoteId, source, { current, next, requestId })
   })
 }
 
+function validateGiftLabels(others, label, extra, copying) {
+  const labels = copying ? [label, extra] : [label]
+  if (labels.some(value => !value || value.length > 80)) throw new Error('Enter a colour or variation of up to 80 characters.')
+  const keys = labels.map(variationKey)
+  if (new Set(keys).size !== keys.length || others.some(row => keys.includes(variationKey(row.gift_variation)))) {
+    throw new Error('That colour or variation is already on this quote. Choose a different one.')
+  }
+}
+
+export function editGiftLines(items, source, {current, next, requestId}) {
+  const row = items.find(item => item.id === source.id)
+  if (!row || !isGiftItem(row)) throw new Error('Reopen the product line and try again.')
+  const label = current.trim()
+  const others = items.filter(item => item.id !== row.id && isGiftItem(item) && item.product_id === row.product_id)
+  validateGiftLabels(others, label, next?.trim(), next != null)
+  const changed = items.map(item => item === row ? { ...row, gift_variation: label } : item)
+  if (next == null) return changed
+  const { createdAt, updatedAt, ...copy } = row
+  return [...changed, { ...copy, id: requestId, gift_variation: next.trim() }]
+}
+
 export function addCustomQuoteItem(quoteId) {
   const ref = doc(collection(db, 'client_quotes', quoteId, 'items'))
-  return mutateQuoteItems(quoteId, quote => ({ additions: [{ ref, data: {
+  return mutateQuoteItems(quoteId, quote => ({ additions: [{ ref, data: customQuoteLine(quote) }] }))
+}
+
+export function customQuoteLine(quote) {
+  return {
     product_id: null, product_name: '', product_category: '', product_description: '',
     hero_image: null, product_unit: 'pcs', unit_cost_hkd: null, tooling_cost_hkd: null,
     tiers: [{ quantity: '', price: '', currency: quoteCurrency(quote) }],
     is_custom: true, status: 'active',
-  } }] }))
+  }
 }
 
 export function removeQuoteItem(quoteId, itemId) {

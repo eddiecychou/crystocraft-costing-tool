@@ -149,11 +149,11 @@ export default function QuoteOrderRecovery({
               >
                 Resume saved conversion
               </button>
-            ) : (
+            ) : startHref ? (
               <Link className="btn-primary min-h-[44px]" to={startHref}>
                 Resume saved conversion
               </Link>
-            )}
+            ) : null}
             {onCancel && (
               <button
                 type="button"
@@ -366,7 +366,7 @@ export default function QuoteOrderRecovery({
 }
 
 // QuoteDetail reads status only. Creating/resuming remains on the order editor.
-export function QuoteOrderHistory({ quoteId, disabled = false }) {
+export function QuoteOrderHistory({ quoteId, disabled = false, unsaved = false }) {
   const [state, setState] = useState(null),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(''),
@@ -420,9 +420,9 @@ export function QuoteOrderHistory({ quoteId, disabled = false }) {
       error={error}
       onReload={() => setRevision((v) => v + 1)}
       onMore={more}
-      startDisabled={disabled}
+      startDisabled={disabled || unsaved}
       startHref={
-        state ? `/shipments/new?from_quote=${encodeURIComponent(quoteId)}` : null
+        state && !unsaved ? `/shipments/new?from_quote=${encodeURIComponent(quoteId)}` : null
       }
     />
   )

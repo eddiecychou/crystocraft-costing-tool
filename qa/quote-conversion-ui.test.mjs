@@ -56,13 +56,13 @@ const stubs = Function(
 delete stubs.router
 delete stubs.soNumber
 stubs.quoteConversionModel =
-  'export const quoteSourceToken=async(...a)=>globalThis.__shipmentReferences.sourceToken(...a);export const duplicateQuoteFields=q=>globalThis.__shipmentReferences.duplicateQuote(q)'
+  'export const conversionCanonical=JSON.stringify;export const quoteSourceToken=async(...a)=>globalThis.__shipmentReferences.sourceToken(...a);export const duplicateQuoteFields=q=>globalThis.__shipmentReferences.duplicateQuote(q)'
 stubs.firestore = `const f=()=>globalThis.__shipmentReferences;
 export const collection=(...p)=>p.flat();export const doc=(...p)=>{const parts=p.flat().filter(x=>typeof x==='string');if(parts.length%2)parts.push('fictional-'+(++f().ids));return{id:parts.at(-1),path:parts.join('/'),parts}};
 export const query=(...p)=>p.flat(),orderBy=()=>{},where=()=>{},limit=()=>{},serverTimestamp=()=> 'FICTIONAL timestamp';
 const data=path=>path.startsWith('client_quotes/')?f().quotes.get(path.split('/')[1]):f().records.get(path);
 export {getDoc as getDocFromServer,getDocs as getDocsFromServer};export const getDoc=async ref=>{f().reads.push(ref.path);if(f().quoteReadFailure&&ref.path.startsWith('client_quotes/'))throw Error('Fictional quote read failure');const value=data(ref.path);return{id:ref.id,exists:()=>value!=null,data:()=>structuredClone(value)}};
-export const getDocs=async raw=>{const path=raw.flat().filter(x=>typeof x==='string').join('/');if(path==='range_products')return{docs:[]};if(path.includes('client_quotes/'))return{docs:f().quoteItems.map((item,i)=>({id:'quote-item-'+i,data:()=>structuredClone(item)}))};return{docs:[...f().records].filter(([key])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1).map(([key,value])=>({id:key.split('/').at(-1),ref:{path:key},data:()=>structuredClone(value)}))}};
+export const getDocs=async raw=>{const path=raw.flat().filter(x=>typeof x==='string').join('/');if(path==='range_products')return{docs:[]};if(path.includes('client_quotes/'))return{docs:(f().visibleItems||f().quoteItems).map((item,i)=>({id:'quote-item-'+i,data:()=>structuredClone(item)}))};return{docs:[...f().records].filter(([key])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1).map(([key,value])=>({id:key.split('/').at(-1),ref:{path:key},data:()=>structuredClone(value)}))}};
 export const onSnapshot=(raw,next)=>{const path=raw.path||raw.flat().filter(x=>typeof x==='string').join('/');if(path.startsWith('client_quotes/'))next({docs:(f().visibleItems||[]).map((item,i)=>({id:'line-'+i,data:()=>structuredClone(item)}))});return()=>{}};
 const forbidden=()=>{throw Error('Legacy client conversion write forbidden')};export{forbidden as runTransaction,forbidden as updateDoc};
 export const addDoc=async(raw,value)=>{const ref=doc(raw);if(ref.path.split('/').length===2&&ref.path.startsWith('client_quotes/')){f().quotes.set(ref.id,structuredClone(value));f().addedQuotes.push({id:ref.id,data:structuredClone(value)});return ref};f().records.set(ref.path,structuredClone(value));return ref};

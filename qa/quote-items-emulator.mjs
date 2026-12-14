@@ -28,7 +28,7 @@ before(async () => {
   await mkdir('qa/out', { recursive: true })
   scratch = await mkdtemp(resolve('qa/out/quote-items-tx-'))
   const bundle = join(scratch, 'writer.mjs')
-  await build({ entryPoints: ['src/quoteItems.js'], outfile: bundle, bundle: true, platform: 'node', format: 'esm',
+  await build({ stdin: {contents: "export * from './src/quoteItems.js';export * from './src/quoteDocument.js'", resolveDir:process.cwd()}, outfile: bundle, bundle: true, platform: 'node', format: 'esm',
     plugins: [{ name: 'quote-item-test-boundary', setup(builder) {
       builder.onResolve({ filter: /^\.\/firebase$/ }, () => ({ path: 'db', namespace: 'fixture' }))
       builder.onResolve({ filter: /^firebase\/firestore$/ }, args => args.namespace === 'fixture'
@@ -249,4 +249,52 @@ test('two staff cannot add the same colour or overwrite another label, including
   assert.equal(saved.item_count, 3)
   assert.equal(lines.gift.gift_variation, 'Crimson')
   assert.deepEqual(lines.original, original)
+})
+
+test('draft pricing, variations, removal and order stay local until one complete commit', async () => {
+  const base = await writerA.loadQuoteDocument('fixture-quote')
+  const [gift, range] = await writerA.prepareQuoteDraftProducts(base.quote, base.items, [corporate, red, corporate])
+  const items = writerA.editGiftLines([range, gift], gift, {current:'Black', next:'Dark Blue', requestId:'second'})
+  items[2].tiers = [{quantity:100,price:84,remarks:'Keep this price'}]
+  items[2].custom_image = 'fixture-photo'
+  const draft = { quote: {...base.quote, notes:'Revised', status:'sent', usd_to_hkd:999}, items }
+  const restored = writerA.restoreDocument(base, JSON.parse(JSON.stringify(writerA.recoveryData(draft, base))))
+  assert.equal(restored.quote.usd_to_hkd, '8.25')
+  assert.equal((await loadQuote()).saved.notes, header.notes)
+  globalThis.quoteItemsTestStaged = () => { throw Error('Interrupted') }
+  await assert.rejects(writerA.commitQuoteDocument(base, restored), /Interrupted/)
+  assert.deepEqual(await loadQuote(), {saved:header, lines:{original}})
+  delete globalThis.quoteItemsTestStaged
+  globalThis.quoteItemsTestCommitted = () => { throw Error('Lost acknowledgement') }
+  await assert.rejects(writerA.commitQuoteDocument(base, restored), /Lost acknowledgement/)
+  delete globalThis.quoteItemsTestCommitted
+  await writerA.commitQuoteDocument(base, restored)
+  const saved = await writerB.loadQuoteDocument('fixture-quote')
+  assert.equal(saved.quote.item_count, 3)
+  assert.equal(saved.quote.notes, 'Revised')
+  assert.equal(saved.quote.usd_to_hkd, '8.25')
+  assert.deepEqual(saved.items.map(r => r.id), [range.id,gift.id,'second'])
+  assert.equal(saved.items[2].custom_image, 'fixture-photo')
+  assert.deepEqual(saved.items[2].tiers, items[2].tiers)
+  assert.equal(saved.items[1].gift_variation, 'Black')
+  assert.equal(saved.items[2].gift_variation, 'Dark Blue')
+})
+
+test('competing editors cannot overwrite the winner, even on different fields', async () => {
+  const [a,b] = await Promise.all([writerA.loadQuoteDocument('fixture-quote'), writerB.loadQuoteDocument('fixture-quote')])
+  const results = await Promise.allSettled([writerA.commitQuoteDocument(a,{...a,quote:{...a.quote,notes:'A'}}),
+    writerB.commitQuoteDocument(b,{...b,items:[{...b.items[0], product_name:'B'}]})])
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1)
+  assert.equal(results.find(x=>x.status==='rejected').reason.code,'quote-conflict')
+  const {saved,lines}=await loadQuote()
+  assert.notEqual(saved.notes==='A',lines.original.product_name==='B')
+})
+
+test('legacy line-only edits and conversion history changes both stop a stale draft',async()=>{
+  for(const path of [itemPath+'/original', quotePath]) {
+    const base = await writerA.loadQuoteDocument('fixture-quote')
+    await asAdmin(db=>updateDoc(doc(db,path),path===quotePath?{order_conversion_version:2}:{tiers:[{price:74}]}))
+    await assert.rejects(writerA.commitQuoteDocument(base,{...base,items:[]}),{code:'quote-conflict'})
+    assert.equal((await loadQuote()).lines.original.tiers[0].price,74)
+  }
 })

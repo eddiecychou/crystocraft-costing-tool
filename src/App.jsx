@@ -288,7 +288,7 @@ function AdminApp({ user, profile, role }) {
                 <Route path="/purchase-orders/:id/edit" element={<Gate module="supply"><PurchaseOrderForm /></Gate>} />
                 <Route path="/quotes" element={<Gate module="quotes"><Quotes /></Gate>} />
                 <Route path="/quotes/new" element={<Gate module="quotes"><QuoteForm /></Gate>} />
-                <Route path="/quotes/:id" element={<Gate module="quotes"><QuoteDetail /></Gate>} />
+                <Route path="/quotes/:id" element={<Gate module="quotes"><QuoteDetail uid={user.uid} /></Gate>} />
                 <Route path="/customers" element={<Gate module="customers"><Customers /></Gate>} />
                 <Route path="/customers/new" element={<Gate module="customers"><CustomerForm /></Gate>} />
                 <Route path="/customers/tags" element={<Gate module="customers"><TagManager /></Gate>} />

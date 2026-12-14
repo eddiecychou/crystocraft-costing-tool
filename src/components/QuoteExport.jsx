@@ -2,7 +2,7 @@ import { quoteLineName } from '../giftVariations.js'
 import { ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState } from 'react'
 import ExcelJS from 'exceljs'
-import { doc, getDoc, updateDoc } from 'firebase/firestore'
+import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Download, Eye } from 'lucide-react'
 import logoUrl from '../assets/logo.png'
@@ -83,7 +83,6 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
   // customer who already knows their selection wants to see it.
   const includeTotal = !!quote.show_total
   function setIncludeTotal(v) {
-    updateDoc(doc(db, 'client_quotes', quote.id), { show_total: v })
     onQuoteChange?.({ show_total: v })
   }
 
@@ -528,7 +527,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         <label className="flex items-center gap-2 mb-4 text-xs text-ink-70 cursor-pointer select-none">
           <input type="checkbox" checked={includeTotal} onChange={e => setIncludeTotal(e.target.checked)}
             className="rounded-none border-warm-grey" />
-          Include total on PDF <span className="text-ink-60">(same "Show total" switch as the quote page)</span>
+          Include total on PDF <span className="text-ink-60">(changing this returns you to the quotation to save)</span>
           <span className="text-ink-60">— best for a customer who already knows what they're ordering</span>
         </label>
 

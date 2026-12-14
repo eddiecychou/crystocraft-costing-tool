@@ -66,7 +66,7 @@ const stubs = {
   customerAssets:
     'export const loadCustomerAssets=async()=>[];export const TYPE_LABEL={},CATEGORIES=[],CATEGORY_LABEL={};',
   QuoteExport: 'export default()=>null;',
-  QuoteProductPicker: 'export default()=>null;',
+  brandGallerySession: 'export const gallerySession=async()=>{throw Error("No private gallery in this fixture")}',
   ConfirmDialog: 'export default()=>null;',
   LineImagePicker: 'export default()=>null;',
   PackingListEditor: 'export default()=>null;',
@@ -86,7 +86,7 @@ const stubs = {
   erpSoImport:
     'const fail=()=>{throw Error("No ERP calls allowed")};export{fail as fetchErpSoLines,fail as diffLines,fail as adoptErpLineUnits};'
 }
-const entry = `import React from'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route,Link}from'react-router-dom';import Page from'./src/pages/ShipmentForm.jsx';import Quote from'./src/pages/QuoteDetail.jsx';createRoot(document.getElementById('root')).render(<BrowserRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><main className="p-4 max-w-6xl mx-auto"><p className="text-sm mb-4">FICTIONAL CONVERSION QA · isolated demo</p><Link className="btn-secondary mb-4" to="/elsewhere">Fictional other page</Link><Routes><Route path="/shipments/new" element={<Page/>}/><Route path="/shipments/:id" element={<Page/>}/><Route path="/quotes/:id" element={<Quote/>}/><Route path="/elsewhere" element={<p>Fictional other page</p>}/></Routes></main></BrowserRouter>);`
+const entry = `import React from'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route,Link}from'react-router-dom';import Page from'./src/pages/ShipmentForm.jsx';import Quote from'./src/pages/QuoteDetail.jsx';createRoot(document.getElementById('root')).render(<BrowserRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><main className="p-4 max-w-6xl mx-auto"><p className="text-sm mb-4">FICTIONAL CONVERSION QA · isolated demo</p><Link className="btn-secondary mb-4" to="/elsewhere">Fictional other page</Link><Routes><Route path="/shipments/new" element={<Page/>}/><Route path="/shipments/:id" element={<Page/>}/><Route path="/quotes/:id" element={<Quote uid="admin"/>}/><Route path="/elsewhere" element={<p>Fictional other page</p>}/></Routes></main></BrowserRouter>);`
 await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: 'jsx' },
   outfile: out + '/browser.js',
@@ -215,6 +215,63 @@ try {
       await page.getByRole('button', { name: 'Create Order', exact: true }).click()
       await page.waitForURL(/\/shipments\/[A-Za-z0-9_-]+$/)
     }
+    // Same product, two prices. Close the losing tab and recover its own draft.
+    await reset()
+    const lines = db.collection('client_quotes/fictional-quote/items')
+    await lines.doc('item').delete()
+    const product = db.doc('products/fictional-pencil')
+    await product.set({ name: 'Fictional pencil case', category: 'Stationery', status: 'active' })
+    await product.collection('pricing_tiers').doc('base').set({quantity:100,sell_currency:'USD',sell_price:4})
+    const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
+    await page.goto(origin + '/quotes/fictional-quote')
+    await button('+ Add Products').click()
+    await page.getByRole('button', { name: /Fictional pencil case/ }).click()
+    await button('Add 1 Product').click()
+    await button('+ Add variation').click()
+    await page.getByLabel('Current colour or variation').fill('Black')
+    await page.getByLabel('New colour or variation').fill('Dark Blue')
+    await button('Add line').click()
+    const price = tab => tab.locator('input[step="0.01"]').last()
+    await price(page).fill('5')
+    await page.getByPlaceholder('Client name').fill('Fictional new header')
+    assert.equal((await lines.get()).size, 0)
+    assert.ok(await button('Export').isDisabled())
+    assert.equal(await page.getByRole('link',{ name: 'Convert to PI' }).count(), 0)
+    page.once('dialog', d => d.dismiss())
+    await page.getByText('Fictional other page').click()
+    assert.ok(page.url().includes('/quotes/'))
+    page.once('dialog', d => d.accept())
+    await page.reload()
+    await button('Restore draft').click()
+    assert.equal(await price(page).inputValue(), '5')
+    await button('Save Changes').click()
+    await page.getByText(/All changes saved/).waitFor()
+    assert.equal((await lines.get()).size, 2)
+    assert.equal((await lines.parent.get()).data().client_name, 'Fictional new header')
+    const other = await context.newPage()
+    await other.goto(page.url())
+    await price(other).fill('91')
+    await price(page).fill('6')
+    await button('Save Changes').click()
+    await page.getByText(/All changes saved/).waitFor()
+    await button('Save Changes', other).click()
+    await other.getByText(/saved quotation changed/).waitFor()
+    await other.close()
+    await page.reload()
+    await button('Restore draft').click()
+    await page.getByText(/saved quotation changed/).waitFor()
+    assert.equal(await price(page).inputValue(), '91')
+    assert.ok(await button('Save Changes').isDisabled())
+    await snap('conflict')
+    page.once('dialog', d => d.accept())
+    await button('Discard changes').click()
+    await button('Save Changes').waitFor({ state: 'hidden' })
+    assert.equal(await price(page).inputValue(), '6')
+    await page.getByRole('link', { name: 'Convert to PI', exact: true }).click()
+    await page.getByRole('button', { name: 'Create Order', exact: true }).waitFor()
+    assert.deepEqual(await page.getByPlaceholder('Description', { exact:true }).allTextContents(),
+      ['Fictional pencil case — Black', 'Fictional pencil case — Dark Blue'])
+    reports.push({ width, case: 'Local colour drafts, explicit save, close and restore, two-tab conflict, discard and PI', pass:true })
     await reset()
     await start()
     await snap('new')

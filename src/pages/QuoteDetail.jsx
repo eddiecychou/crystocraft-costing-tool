@@ -1,3 +1,4 @@
+import { formatOcDateTime } from '../ocTime.js'
 import { galleryReference } from '../brandGalleryUrls'
 import { gallerySession } from '../brandGallerySession'
 import { useState, useEffect, useRef, Fragment } from 'react'
@@ -12,7 +13,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   doc, getDoc, updateDoc, deleteDoc,
-  collection, onSnapshot, orderBy, query, addDoc, getDocs, serverTimestamp,
+  collection, orderBy, query, addDoc, getDocs, serverTimestamp,
 } from 'firebase/firestore'
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
 import { db, storage } from '../firebase'
@@ -25,7 +26,9 @@ import { quoteItemKey, hasIncompleteRangeLine, rangeQuoteSubtitle } from '../ran
 import QuoteProductPicker from '../components/QuoteProductPicker'
 import GiftVariation from '../components/GiftVariation'
 import { isGiftItem } from '../giftVariations.js'
-import { addCustomQuoteItem, addQuoteProducts, removeQuoteItem, saveGiftVariation } from '../quoteItems'
+import { customQuoteLine, prepareQuoteDraftProducts, editGiftLines } from '../quoteItems'
+import useQuoteDraft from '../hooks/useQuoteDraft'
+import QuoteSaveBar from '../components/QuoteSaveBar'
 import {duplicateQuoteFields} from '../quoteConversionModel.js'
 import {QuoteOrderHistory} from '../components/shipping/QuoteOrderRecovery'
 import {useCan} from '../access'
@@ -47,12 +50,6 @@ const STATUS_OPTIONS = ['draft', 'sent', 'confirmed', 'lost']
 function BankDetailsPicker({ quote, accounts, currency, onChange }) {
   const selected = accounts.find(a => a.id === quote.bank_account_id) || null
   const suggested = accountForCurrency(accounts, currency)
-
-  // Nothing chosen yet: adopt the currency-matched default once accounts load.
-  useEffect(() => {
-    if (!quote.bank_account_id && suggested) onChange(suggested)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [suggested?.id, quote.bank_account_id])
 
   const mismatch = selected && currency && selected.currency !== currency
 
@@ -82,6 +79,8 @@ function BankDetailsPicker({ quote, accounts, currency, onChange }) {
             ))}
           </select>
 
+          {!selected && suggested && <button type="button" className="text-sm text-brand-700 mb-2"
+            onClick={() => onChange(suggested)}>Use suggested {currency} account · {suggested.label || suggested.bank_name}</button>}
           {mismatch && (
             <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-none px-3 py-2 mb-2">
               <AlertCircle size={14} className="mt-0.5 shrink-0" />
@@ -108,14 +107,19 @@ const STATUS_STYLES = {
   lost:  'bg-red-100 text-red-600',
 }
 
-export default function QuoteDetail() {
-  const can=useCan()
+export default function QuoteDetail({ uid }) {
   const { id } = useParams()
-  const navigate = useNavigate()
+  return <QuoteEditor key={id} id={id} uid={uid} />
+}
 
-  const [quote, setQuote]           = useState(null)
-  const [items, setItems]           = useState([])
-  const [loading, setLoading]       = useState(true)
+function QuoteEditor({ id, uid }) {
+  const can = useCan()
+  const navigate = useNavigate()
+  const editor = useQuoteDraft(id, uid)
+  const { quote, items, edit, dirty, busy } = editor
+  const patchQuote = patch => edit(state => ({ ...state, quote: { ...state.quote, ...patch } }))
+  const changeItems = fn => edit(state => ({ ...state, items: fn(state.items) }))
+  const patchItem = (id, patch) => changeItems(rows => rows.map(row => row.id === id ? { ...row, ...patch } : row))
   const [showProductPicker, setShowProductPicker] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showExport, setShowExport] = useState(false)
@@ -131,37 +135,22 @@ export default function QuoteDetail() {
       .catch((e) => console.error('bank accounts failed to load', e))
   }, [])
 
+  // Refresh display images only when product membership changes. Never let a
+  // late catalogue response replace editable quote lines.
+  const heroIds = JSON.stringify([...new Set(items.filter(i => i.product_collection !== 'range_products')
+    .map(i => i.product_id).filter(Boolean))].sort())
+  const privateImage = items.some(i => galleryReference(i.custom_image, import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET))
   useEffect(() => {
-    getDoc(doc(db, 'client_quotes', id)).then(snap => {
-      if (snap.exists()) setQuote({ id: snap.id, ...snap.data() })
-      setLoading(false)
-    })
-  }, [id])
-
+    if (privateImage) gallerySession().catch(() => {})
+  }, [privateImage])
   useEffect(() => {
-    const q = query(collection(db, 'client_quotes', id, 'items'), orderBy('createdAt'))
-    return onSnapshot(q, async snap => {
-      const loaded = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      let hasGalleryImage = false
-      for (const item of loaded) {
-        const media = galleryReference(item.custom_image, import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET)
-        if (media) { item.custom_image = media; hasGalleryImage = true }
-      }
-      if (hasGalleryImage) await gallerySession().catch(() => {})
-      setItems(loaded)
-      // Fetch live heroImage for each product so image updates are reflected
-      const productIds = [...new Set(loaded.filter(i => i.product_collection !== 'range_products').map(i => i.product_id).filter(Boolean))]
-      const entries = await Promise.all(
-        productIds.map(async pid => {
-          const pSnap = await getDoc(doc(db, 'products', pid))
-          return [pid, pSnap.data()?.heroImage || null]
-        })
-      )
-      setLiveImages(Object.fromEntries(entries))
-    })
-  }, [id])
+    let active = true
+    Promise.all(JSON.parse(heroIds).map(async pid => {
+      const product = await getDoc(doc(db, 'products', pid)).catch(() => null)
+      return [pid, product?.data()?.heroImage || null]
+    })).then(entries => { if (active) setLiveImages(Object.fromEntries(entries)) })
+    return () => { active = false }
+  }, [heroIds])
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
@@ -170,19 +159,7 @@ export default function QuoteDetail() {
     if (!over || active.id === over.id) return
     const oldIndex = items.findIndex(i => i.id === active.id)
     const newIndex = items.findIndex(i => i.id === over.id)
-    const reordered = arrayMove(items, oldIndex, newIndex)
-    setItems(reordered)
-    // Persist new sort_order to Firestore
-    await Promise.all(
-      reordered.map((item, idx) =>
-        updateDoc(doc(db, 'client_quotes', id, 'items', item.id), { sort_order: idx })
-      )
-    )
-  }
-
-  async function handleStatusChange(status) {
-    await updateDoc(doc(db, 'client_quotes', id), { status })
-    setQuote(q => ({ ...q, status }))
+    if (oldIndex >= 0 && newIndex >= 0) changeItems(rows => arrayMove(rows, oldIndex, newIndex))
   }
 
   async function handleDelete() {
@@ -216,73 +193,18 @@ export default function QuoteDetail() {
     }
   }
 
-  async function handleRemoveItem(itemId) {
-    setActionError('')
-    try {
-      const item_count = await removeQuoteItem(id, itemId)
-      setQuote(q => q?.id === id ? { ...q, item_count } : q)
-    } catch {
-      setActionError('Could not remove the quote line. Check the current quote and try again.')
-    }
-  }
-
-  async function handleTiersChange(itemId, tiers) {
-    await updateDoc(doc(db, 'client_quotes', id, 'items', itemId), { tiers })
-  }
-
-  async function handleUnitChange(itemId, unit) {
-    await updateDoc(doc(db, 'client_quotes', id, 'items', itemId), { product_unit: unit })
-  }
-
-
-  async function handleImageChange(itemId, url) {
-    await updateDoc(doc(db, 'client_quotes', id, 'items', itemId), { custom_image: url || null })
-  }
-
-  async function handleItemRemarksChange(itemId, item_remarks) {
-    await updateDoc(doc(db, 'client_quotes', id, 'items', itemId), { item_remarks })
-  }
-
-  async function handleProductNameChange(itemId, product_name) {
-    await updateDoc(doc(db, 'client_quotes', id, 'items', itemId), { product_name })
-  }
-
-  // Custom line item (2026-08-27) — same escape hatch ShipmentForm.jsx's
-  // "Ad-hoc" line type gives orders/invoices, for a quote item that isn't in
-  // the product catalogue. is_custom (not product_id being null — legacy
-  // items may already lack one) drives the editable-name input above and
-  // is the one flag downstream code should check. No unit_cost_hkd/
-  // tooling_cost_hkd — QuoteItem already hides Cost/All-in cost/Margin
-  // whenever unit_cost_hkd is falsy, same as a catalogue item with no
-  // preferred supplier quote yet.
-  // Adds a blank row straight away — no browser prompt() dialog, which looks
-  // like a system error next to this page's own styled inputs. The name
-  // field renders with a placeholder and autoFocus (see QuoteItem below) so
-  // typing it is the very next thing that happens, same as "+ Add line"
-  // dropping a blank, fill-in-place row on the order form.
-  async function handleAddCustomItem() {
-    setActionError('')
-    try {
-      const item_count = await addCustomQuoteItem(id)
-      setQuote(q => q?.id === id ? { ...q, item_count } : q)
-    } catch {
-      setActionError('Could not confirm the custom line save. Check the current quote before trying again.')
-    }
-  }
-
-  async function handleVariation(source, values) {
-    const item_count = await saveGiftVariation(id, source, values)
-    setQuote(q => q?.id === id ? { ...q, item_count } : q)
+  function handleVariation(source, values) {
+    const updated = editGiftLines(items, source, values)
+    changeItems(() => updated)
   }
 
   async function handleAddProducts(products) {
-    const item_count = await addQuoteProducts(id, quote, products)
-    setQuote(q => q?.id === id ? { ...q, item_count } : q)
+    const additions = await prepareQuoteDraftProducts(quote, items, products)
+    if (additions.length) changeItems(rows => [...rows, ...additions])
     setShowProductPicker(false)
   }
 
-  if (loading) return <LoadingBar />
-  if (!quote) return <div className="p-6 text-ink-60">Quote not found.</div>
+  if (!quote) return editor.error ? <p role="alert" className="p-5">{editor.error}</p> : <LoadingBar />
 
   // ── Uploaded quote view ──────────────────────────────────────────────────
   if (quote.quote_type === 'uploaded') {
@@ -323,23 +245,27 @@ export default function QuoteDetail() {
     <div className="p-4 md:p-6 max-w-4xl">
       <Link to="/quotes" className="text-sm text-brand-600 hover:underline">← Quotes</Link>
 
+      {!dirty && editor.recoveries.map(entry => (
+        <div key={entry.key} className="card mt-3 p-3 flex flex-wrap gap-3 items-center text-sm">
+          <span>Local draft · {formatOcDateTime(new Date(entry.time))} HKT</span>
+          <button type="button" className="btn-secondary text-xs" onClick={() => editor.recover(entry)}>Restore draft</button>
+          <button type="button" className="text-brand-700" onClick={() => {
+            if (window.confirm('Remove this local draft?')) editor.forget(entry)
+          }}>Remove draft</button>
+        </div>
+      ))}
+      <fieldset disabled={busy || duplicating} className="min-w-0" inert={busy || duplicating ? '' : undefined}>
       {/* Header */}
       <div className="mt-2 mb-6">
         <input
           className="text-xl md:text-2xl font-bold text-ink bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none w-full"
-          defaultValue={quote.client_name || ''}
-          key={`client_name-${quote.client_name}`}
           placeholder="Client name"
-          onBlur={e => {
-            if (e.target.value !== (quote.client_name || '')) {
-              updateDoc(doc(db, 'client_quotes', id), { client_name: e.target.value })
-              setQuote(q => ({ ...q, client_name: e.target.value }))
-            }
-          }}
+          value={quote.client_name || ''}
+          onChange={e => patchQuote({ client_name: e.target.value })}
         />
 
         {/* Editable client detail fields */}
-        <p className="text-xs text-ink-60 mt-2 mb-1">Click any field to edit — changes save automatically</p>
+        <p className="text-xs text-ink-60 mt-2 mb-1">Use Save Changes to apply edits before exporting or converting to PI.</p>
         <div className="grid grid-cols-2 gap-x-4 gap-y-1 max-w-lg">
           {[
             { label: 'Contact',  field: 'contact_name' },
@@ -350,15 +276,9 @@ export default function QuoteDetail() {
               <span className="text-xs text-ink-60 w-14 shrink-0">{label}</span>
               <input
                 className="min-w-0 text-xs text-ink-70 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none flex-1 py-0.5"
-                defaultValue={quote[field] || ''}
-                key={`${field}-${quote[field]}`}
                 placeholder="—"
-                onBlur={e => {
-                  if (e.target.value !== (quote[field] || '')) {
-                    updateDoc(doc(db, 'client_quotes', id), { [field]: e.target.value })
-                    setQuote(q => ({ ...q, [field]: e.target.value }))
-                  }
-                }}
+                value={quote[field] || ''}
+                onChange={e => patchQuote({ [field]: e.target.value })}
               />
             </div>
           ))}
@@ -369,15 +289,8 @@ export default function QuoteDetail() {
           <textarea
             className="text-xs text-ink-70 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none flex-1 py-0.5 resize-none leading-relaxed"
             rows={2}
-            defaultValue={quote.contact_address || ''}
-            key={`contact_address-${quote.contact_address}`}
-            placeholder="—"
-            onBlur={e => {
-              if (e.target.value !== (quote.contact_address || '')) {
-                updateDoc(doc(db, 'client_quotes', id), { contact_address: e.target.value })
-                setQuote(q => ({ ...q, contact_address: e.target.value }))
-              }
-            }}
+            value={quote.contact_address || ''}
+            onChange={e => patchQuote({ contact_address: e.target.value })}
           />
         </div>
 
@@ -388,13 +301,8 @@ export default function QuoteDetail() {
           <input
             type="date"
             className="text-xs font-medium text-ink-70 bg-transparent border-b border-warm-grey hover:border-brand-300 focus:border-brand-400 focus:outline-none"
-            defaultValue={quote.quote_date || ''}
-            onBlur={e => {
-              if (e.target.value !== (quote.quote_date || '')) {
-                updateDoc(doc(db, 'client_quotes', id), { quote_date: e.target.value })
-                setQuote(q => ({ ...q, quote_date: e.target.value }))
-              }
-            }}
+            value={quote.quote_date || ''}
+            onChange={e => patchQuote({ quote_date: e.target.value })}
           />
         </p>
 
@@ -408,15 +316,9 @@ export default function QuoteDetail() {
               <span className="text-xs text-ink-60 shrink-0">{label}</span>
               <input
                 className="text-xs font-medium text-ink-70 bg-transparent border-b border-warm-grey hover:border-brand-300 focus:border-brand-400 focus:outline-none w-32"
-                defaultValue={quote[field] || ''}
-                key={`${field}-${quote[field]}`}
                 placeholder={ph}
-                onBlur={e => {
-                  if (e.target.value !== (quote[field] || '')) {
-                    updateDoc(doc(db, 'client_quotes', id), { [field]: e.target.value })
-                    setQuote(q => ({ ...q, [field]: e.target.value }))
-                  }
-                }}
+                value={quote[field] || ''}
+                onChange={e => patchQuote({ [field]: e.target.value })}
               />
             </div>
           ))}
@@ -425,20 +327,20 @@ export default function QuoteDetail() {
           <select
             className="input w-auto text-sm py-1.5"
             value={quote.status || 'draft'}
-            onChange={e => handleStatusChange(e.target.value)}
+            onChange={e => patchQuote({ status: e.target.value })}
           >
             {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
           </select>
-          <button className="btn-secondary text-sm" onClick={() => setShowExport(true)} disabled={incompleteRangeCount > 0}>Export</button>
-          <button className="btn-secondary text-sm inline-flex items-center gap-1.5" onClick={handleDuplicate} disabled={duplicating}>
+          <button className="btn-secondary text-sm" onClick={() => setShowExport(true)} disabled={dirty || incompleteRangeCount > 0}>Export</button>
+          <button className="btn-secondary text-sm inline-flex items-center gap-1.5" onClick={handleDuplicate} disabled={dirty || duplicating}>
             {duplicating ? 'Copying…' : <><Copy size={14} />Duplicate</>}
           </button>
-          {!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<button className="btn-danger text-sm" onClick={() => setConfirmDelete(true)}>Delete</button>}
+          {!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<button className="btn-danger text-sm" disabled={dirty} onClick={() => setConfirmDelete(true)}>Delete</button>}
         </div>
         {actionError&&<p role="alert" className="text-sm text-brand-700 mt-3">{actionError}</p>}
         {Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<p className="text-sm text-ink-60 mt-3">Saved conversion history is retained. This quote cannot be deleted.</p>}
         {incompleteRangeCount > 0 && <p className="text-xs text-amber-700 mt-2">{incompleteRangeCount} Crystocraft Range line{incompleteRangeCount === 1 ? '' : 's'} need a quantity and a positive price before export or conversion to PI.</p>}
-        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory quoteId={id} disabled={incompleteRangeCount>0} /></div>}
+        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory key={editor.version} quoteId={id} disabled={incompleteRangeCount>0} unsaved={dirty} /></div>}
       </div>
 
       {/* Items */}
@@ -446,7 +348,10 @@ export default function QuoteDetail() {
         <div className="flex flex-wrap gap-y-2 items-center justify-between mb-4">
           <h2 className="text-sm text-ink-80">Products ({items.length})</h2>
           <div className="flex items-center gap-2">
-            <button className="btn-secondary text-xs py-1.5 px-3" onClick={handleAddCustomItem}>+ Custom Item</button>
+            <button className="btn-secondary text-xs py-1.5 px-3" onClick={() => {
+              const line = { ...customQuoteLine(quote), id: crypto.randomUUID() }
+              changeItems(rows => [...rows, line])
+            }}>+ Custom Item</button>
             <button className="btn-primary text-xs py-1.5 px-3" onClick={() => setShowProductPicker(true)}>+ Add Products</button>
           </div>
         </div>
@@ -460,18 +365,18 @@ export default function QuoteDetail() {
                 {items.map(item => (
                   <QuoteItem
                     key={item.id}
-                    item={{ ...item, _quoteId: id }}
+                    item={{ ...item, _quoteId: id, custom_image: galleryReference(item.custom_image, import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) || item.custom_image }}
                     quoteCurrency={quoteCurrency}
                     customerId={quote.customer_id || null}
                     heroImage={item.product_collection === 'range_products' ? item.hero_image : liveImages[item.product_id] ?? item.hero_image}
                     rates={quoteRates}
-                    onTiersChange={tiers => handleTiersChange(item.id, tiers)}
-                    onUnitChange={unit => handleUnitChange(item.id, unit)}
-                    onImageChange={url => handleImageChange(item.id, url)}
-                    onItemRemarksChange={r => handleItemRemarksChange(item.id, r)}
-                    onNameChange={name => handleProductNameChange(item.id, name)}
+                    onTiersChange={tiers => patchItem(item.id, { tiers: tiers })}
+                    onUnitChange={unit => patchItem(item.id, { product_unit: unit })}
+                    onImageChange={url => patchItem(item.id, { custom_image: url })}
+                    onItemRemarksChange={r => patchItem(item.id, { item_remarks: r })}
+                    onNameChange={name => patchItem(item.id, { product_name: name })}
                     onVariation={handleVariation}
-                    onRemove={() => handleRemoveItem(item.id)}
+                    onRemove={() => changeItems(rows => rows.filter(row => row.id !== item.id))}
                   />
                 ))}
               </SortableContext>
@@ -486,10 +391,7 @@ export default function QuoteDetail() {
               <input
                 type="checkbox"
                 checked={!!quote.show_total}
-                onChange={e => {
-                  updateDoc(doc(db, 'client_quotes', id), { show_total: e.target.checked })
-                  setQuote(q => ({ ...q, show_total: e.target.checked }))
-                }}
+                onChange={e => patchQuote({ show_total: e.target.checked })}
                 className="rounded-none border-warm-grey"
               />
               Show total <span className="text-ink-60">— same switch as "Include total on PDF" in Export, so this page and the PDF always agree</span>
@@ -518,7 +420,7 @@ export default function QuoteDetail() {
         quote={quote}
         accounts={bankAccounts}
         currency={quoteCurrency}
-        onChange={async (account) => {
+        onChange={account => {
           // Snapshot the rendered block onto the quote: if the account is later
           // edited, an already-issued quote must still show what the customer
           // was actually given.
@@ -526,8 +428,7 @@ export default function QuoteDetail() {
             bank_account_id: account?.id ?? null,
             bank_snapshot: account ? formatBankDetails(account) : '',
           }
-          await updateDoc(doc(db, 'client_quotes', id), patch)
-          setQuote(q => ({ ...q, ...patch }))
+          patchQuote(patch)
         }}
       />
 
@@ -540,18 +441,14 @@ export default function QuoteDetail() {
         <textarea
           rows={4}
           placeholder={'Payment terms : 50% deposit, balance before shipment.\nDelivery : Hong Kong (one time shipment)'}
-          defaultValue={quote.notes || ''}
-          key={`quote-notes-${quote.id}`}
-          onBlur={e => {
-            if (e.target.value !== (quote.notes || '')) {
-              updateDoc(doc(db, 'client_quotes', id), { notes: e.target.value })
-              setQuote(q => ({ ...q, notes: e.target.value }))
-            }
-          }}
+          value={quote.notes || ''}
+          onChange={e => patchQuote({ notes: e.target.value })}
           className="w-full text-sm text-ink-80 placeholder-ink-60 border border-warm-grey rounded-none px-3 py-2 resize-y focus:outline-none focus:border-brand-300 focus:ring-1 focus:ring-brand-200 bg-ivory hover:bg-white transition-colors leading-relaxed"
         />
       </div>
 
+      </fieldset>
+      <QuoteSaveBar editor={editor} />
       {/* Product Picker Modal */}
       {showProductPicker && (
         <QuoteProductPicker
@@ -565,9 +462,9 @@ export default function QuoteDetail() {
       {showExport && (
         <QuoteExport
           quote={quote}
-          items={items.map(i => ({ ...i, hero_image: i.product_collection === 'range_products' ? i.hero_image : liveImages[i.product_id] ?? i.hero_image }))}
+          items={items.map(i => ({ ...i, custom_image: galleryReference(i.custom_image, import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) || i.custom_image, hero_image: i.product_collection === 'range_products' ? i.hero_image : liveImages[i.product_id] ?? i.hero_image }))}
           onClose={() => setShowExport(false)}
-          onQuoteChange={patch => setQuote(q => ({ ...q, ...patch }))}
+          onQuoteChange={patch => { patchQuote(patch); setShowExport(false) }}
         />
       )}
 
@@ -599,8 +496,6 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
 
   const [showImgPicker, setShowImgPicker] = useState(false)
 
-  // Local price state for live margin display
-  const [localPrices, setLocalPrices] = useState(() => baseTiers.map(t => t.price))
   const tiers = baseTiers
 
   // Recurring unit cost in quote currency (excludes tooling)
@@ -608,7 +503,6 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
   const recurringCost = item.unit_cost_hkd ? item.unit_cost_hkd / (currency === 'HKD' ? 1 : rate) : null
   const toolingHKD = item.tooling_cost_hkd || 0
   const hasTooling = toolingHKD > 0
-  const costInQuoteCurrency = recurringCost  // kept for compatibility
 
   // All-in cost per unit at a given tier qty (recurring + amortised tooling)
   function allInCost(tierQty) {
@@ -623,38 +517,19 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
     return ((price - cost) / price) * 100
   }
 
-  function updateTier(index, field, value) {
-    const parsed = field === 'remarks' ? value : Number(value)
+  function updateTier(index, field, value, commit = false) {
+    const parsed = field === 'remarks' || (!commit && value === '') ? value : Number(value)
     const updated = tiers.map((t, i) => i === index ? { ...t, [field]: parsed } : t)
-    if (field === 'price') {
-      setLocalPrices(prev => prev.map((p, i) => i === index ? Number(value) : p))
-      onTiersChange(updated)
-      return
-    }
-    if (field === 'quantity') {
-      // Auto-sort by quantity on blur (owner request) — smallest order first,
-      // matching how a customer actually reads a tier table. Re-sorted only
-      // once the field is committed (onBlur), never mid-keystroke, so typing
-      // a new quantity doesn't yank the row out from under the cursor.
-      // localPrices is a parallel array indexed by POSITION, not tier id —
-      // it has to be carried through the same permutation or the live
-      // price/margin column would show the wrong tier's price after reorder.
-      const order = updated.map((t, i) => i).sort((a, b) => (updated[a].quantity || 0) - (updated[b].quantity || 0))
-      onTiersChange(order.map(i => updated[i]))
-      setLocalPrices(prev => order.map(i => prev[i]))
-      return
-    }
+    if (commit && field === 'quantity') updated.sort((a, b) => a.quantity - b.quantity)
     onTiersChange(updated)
   }
 
   function addTier() {
-    setLocalPrices(prev => [...prev, 0])
     onTiersChange([...tiers, { quantity: 0, price: 0, currency }])
   }
 
   function removeTier(index) {
     if (tiers.length === 1) return
-    setLocalPrices(prev => prev.filter((_, i) => i !== index))
     onTiersChange(tiers.filter((_, i) => i !== index))
   }
 
@@ -705,14 +580,10 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
           <div className="min-w-0 flex-1">
             {item.is_custom ? (
               <input
-                defaultValue={item.product_name}
-                key={`name-${item.id}-${item.product_name}`}
+                value={item.product_name || ''}
                 placeholder="Item name (not in the catalogue)"
-                autoFocus={!item.product_name}
-                onBlur={e => {
-                  if (e.target.value.trim() && e.target.value !== item.product_name) onNameChange(e.target.value.trim())
-                }}
                 className="font-medium text-sm text-ink w-full border-b border-dashed border-warm-grey hover:border-brand-300 focus:border-brand-400 focus:outline-none bg-transparent"
+                onChange={e => onNameChange(e.target.value)}
               />
             ) : (
               <p className="font-medium text-sm text-ink">{item.product_name}</p>
@@ -749,7 +620,7 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
           </thead>
           <tbody>
             {tiers.map((tier, i) => {
-              const livePrice = localPrices[i] ?? tier.price
+              const livePrice = tier.price
               const tierAllIn = allInCost(tier.quantity)
               const margin = calcMargin(livePrice, tier.quantity)
               const colSpan = 2 + (recurringCost != null ? 2 : 0) + 2
@@ -761,9 +632,13 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                       <input
                         type="number" min="1"
                         className="input py-1 w-16 sm:w-20 text-sm"
-                        defaultValue={tier.quantity}
-                        key={`qty-${i}-${tier.quantity}`}
-                        onBlur={e => updateTier(i, 'quantity', e.target.value)}
+                        value={tier.quantity ?? ''}
+                        onChange={e => updateTier(i, 'quantity', e.target.value)}
+                        onBlur={e => {
+                          if (e.target.value === '' || tiers.some((t, n) => n > 0 && Number(tiers[n - 1].quantity) > Number(t.quantity))) {
+                            updateTier(i, 'quantity', e.target.value, true)
+                          }
+                        }}
                       />
                       {i === 0 ? (
                         <select
@@ -782,10 +657,9 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                     <input
                       type="number" step="0.01" min="0"
                       className="input py-1 w-20 sm:w-28 text-sm"
-                      defaultValue={tier.price}
-                      key={`price-${i}-${tier.price}`}
-                      onChange={e => setLocalPrices(prev => prev.map((p, j) => j === i ? Number(e.target.value) : p))}
-                      onBlur={e => updateTier(i, 'price', e.target.value)}
+                      value={tier.price ?? ''}
+                      onChange={e => updateTier(i, 'price', e.target.value)}
+                      onBlur={e => { if (e.target.value === '') updateTier(i, 'price', e.target.value, true) }}
                     />
                   </td>
                   {recurringCost != null && (
@@ -814,9 +688,8 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
                     <input
                       type="text"
                       placeholder="Add remark…"
-                      defaultValue={tier.remarks || ''}
-                      key={`remarks-${i}-${tier.remarks}`}
-                      onBlur={e => updateTier(i, 'remarks', e.target.value)}
+                      value={tier.remarks ?? ''}
+                      onChange={e => updateTier(i, 'remarks', e.target.value)}
                       className="w-full text-xs text-ink-60 placeholder-ink-60 bg-transparent border-b border-transparent hover:border-warm-grey focus:border-brand-300 focus:outline-none py-0.5 transition-colors"
                     />
                   </td>
@@ -833,10 +706,9 @@ function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersC
           <textarea
             rows={1}
             placeholder="Product remarks (e.g. customisation details, special requirements…)"
-            defaultValue={item.item_remarks || ''}
-            key={`item-remarks-${item.id}`}
-            onBlur={e => onItemRemarksChange(e.target.value)}
+            value={item.item_remarks || ''}
             onChange={e => {
+              onItemRemarksChange(e.target.value)
               e.target.style.height = 'auto'
               e.target.style.height = e.target.scrollHeight + 'px'
             }}
@@ -1074,7 +946,7 @@ function ProductImagePicker({ productId, productCollection, itemId, customerId, 
             )}
           </div>
           <p className="text-xs text-ink-60">
-            {tab === 'brand' ? 'Curated on the Customer page' : productId && productCollection !== 'range_products' ? 'New uploads saved to product' : 'New uploads saved to this line only'}
+            {tab === 'brand' ? 'Curated on the Customer page' : productId && productCollection !== 'range_products' ? 'Uploads save to the product immediately. Save Changes applies the selection.' : 'Uploads store the file immediately. Save Changes applies it to this line.'}
           </p>
         </div>
       </div>
@@ -1148,7 +1020,7 @@ function UploadedQuoteDetail({ quote, id, onDelete, canDelete=true }) {
             <h1 className="text-xl md:text-2xl text-ink">{q.client_name}</h1>
             <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-none bg-amber-50 text-amber-600 font-medium"><Paperclip size={11} />Uploaded</span>
           </div>
-          <p className="text-xs text-ink-60 mt-0.5">Click any field to edit — changes save automatically</p>
+          <p className="text-xs text-ink-60 mt-0.5">Use Save Changes to apply edits before exporting or converting to PI.</p>
         </div>
       </div>
 
