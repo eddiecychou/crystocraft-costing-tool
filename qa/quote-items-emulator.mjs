@@ -377,3 +377,44 @@ test('uploaded quote deletion rejects stale versions and respects conversion loc
   await writerA.deleteUploadedQuote(current)
   assert.equal((await getDocFromServer(doc(dbB, quotePath))).exists(), false)
 })
+
+const newUpload = { client_name: ' Fictional Buyer ', quote_date: '2026-12-15',
+  amount: '0', notes: ' Original terms ', status: 'sent', quote_currency: 'HKD' }
+
+test('initial upload commits files together and recovers a lost acknowledgement without duplicating', async () => {
+  const id = 'fictional-new'
+  const ref = doc(dbB, 'client_quotes', id)
+  const files = ['one', 'two'].map(key => ({ name: '同名.pdf', path: 'client_quotes/' + id + '/' + key, url: 'https://example.invalid/' + key }))
+  const create = () => writerA.createUploadedQuote(id, newUpload, 'customer-a', files)
+  globalThis.quoteItemsTestStaged = () => { throw Error('Interrupted') }
+  await assert.rejects(create(), /Interrupted/)
+  assert.equal((await getDocFromServer(ref)).exists(), false)
+  delete globalThis.quoteItemsTestStaged
+  globalThis.quoteItemsTestCommitted = () => { throw Error('Lost acknowledgement') }
+  await assert.rejects(create(), /Lost acknowledgement/)
+  delete globalThis.quoteItemsTestCommitted
+  const saved = (await getDocFromServer(ref)).data()
+  assert.deepEqual(saved.attachments, files)
+  assert.equal(saved.customer_id, 'customer-a')
+  assert.equal(saved.amount, 0)
+  assert.equal(saved.notes, 'Original terms')
+  assert.equal(saved.client_name, 'Fictional Buyer')
+  await create()
+  assert.deepEqual((await getDocFromServer(ref)).data(), saved)
+  await updateDoc(ref, { notes: 'New terms' })
+  await assert.rejects(create(), { code: 'quote-conflict' })
+  assert.equal((await getDocFromServer(ref)).data().notes, 'New terms')
+})
+
+test('initial upload serializes competing submissions and permits deliberate separate quotes with no files', async () => {
+  const submit = (writer, name, id) => writer.createUploadedQuote(id, { ...newUpload, client_name: name, amount: '' }, '', [])
+  const results = await Promise.allSettled([submit(writerA, 'A', 'same'), submit(writerB, 'B', 'same')])
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
+  assert.equal(results.find(result => result.status === 'rejected').reason.code, 'quote-conflict')
+  const first = (await getDocFromServer(doc(dbB, 'client_quotes', 'same'))).data()
+  assert.equal(first.amount, null)
+  assert.equal(first.customer_id, null)
+  assert.deepEqual(first.attachments, [])
+  await submit(writerB, first.client_name, 'another')
+  assert.ok((await getDocFromServer(doc(dbA, 'client_quotes', 'another'))).exists())
+})

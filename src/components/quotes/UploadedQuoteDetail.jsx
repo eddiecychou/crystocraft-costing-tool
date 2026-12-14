@@ -1,8 +1,7 @@
 import { useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import QuoteSaveBar from '../QuoteSaveBar'
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
-import { storage } from '../../firebase'
+import { stageFile } from '../../quoteAttachment'
 import ConfirmDialog from '../ConfirmDialog'
 import { X, Paperclip, FileText } from 'lucide-react'
 import { QUOTE_STATUS_OPTIONS } from '../../quotes.js'
@@ -12,27 +11,6 @@ const UPLOADED_STATUS_STYLES = {
   sent:      'bg-blue-100 text-blue-700',
   confirmed: 'bg-green-100 text-green-700',
   lost:      'bg-red-100 text-red-600',
-}
-
-// One path per selection, including same-name files. Retry reuses completed
-// uploads and only retries the URL lookup if that was the failing step.
-function stageFile(id, file) {
-  const path = `client_quotes/${id}/${crypto.randomUUID()}_${file.name}`
-  let uploaded = false
-  let url
-  return {
-    path, name: file.name,
-    ready: () => !!url,
-    async upload() {
-      const ref = storageRef(storage, path)
-      if (!uploaded) {
-        await uploadBytes(ref, file)
-        uploaded = true
-      }
-      if (!url) url = await getDownloadURL(ref)
-      return { path, name: file.name, url }
-    },
-  }
 }
 
 export default function UploadedQuoteDetail({ editor, onDelete, canDelete = true }) {

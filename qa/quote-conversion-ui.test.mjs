@@ -34,7 +34,7 @@ const { MemoryRouter, Routes, Route, useNavigate, useLocation } = await import(
 )
 const { createRoot } = await import('react-dom/client'),
   { Simulate } = await import('react-dom/test-utils')
-let scratch, Page, QuotePage, f, active, originalFetch, originalError, errors
+let scratch, Page, QuotePage, UploadModal, f, active, originalFetch, originalError, errors
 const contexts = []
 const deferred = () => {
   let resolve, reject
@@ -70,7 +70,8 @@ export const addDoc=async(raw,value)=>{const ref=doc(raw);if(ref.path.split('/')
 const fail=()=>{throw Error('Unexpected independent mutation')};export{fail as writeBatch,fail as deleteDoc,fail as setDoc,fail as increment};`
 stubs.storage =
   `export const ref=(_,path)=>path,uploadBytes=(path,file)=>globalThis.__shipmentReferences.upload(path,file),
-    getDownloadURL=path=>'https://example.invalid/'+path,deleteObject=()=>{throw Error("Unexpected delete")}`
+    uploadBytesResumable=(path,file)=>globalThis.__shipmentReferences.transfer(path,file),
+    getDownloadURL=path=>globalThis.__shipmentReferences.url?.(path) ?? 'https://example.invalid/'+path,deleteObject=()=>{throw Error("Unexpected delete")}`
 stubs.bankAccounts =
   'export const listBankAccounts=async()=>[];export const accountForCurrency=()=>null;export const formatBankDetails=()=>""'
 stubs.brandGallerySession = 'export const gallerySession=async()=>{}'
@@ -190,6 +191,7 @@ before(async () => {
   }
   for (const [name, path] of [
     ['form', 'src/pages/ShipmentForm.jsx'],
+    ['upload', 'src/components/UploadQuoteModal.jsx'],
     ['quote', 'src/pages/QuoteDetail.jsx']
   ])
     await build({
@@ -202,6 +204,7 @@ before(async () => {
       plugins: [plugin]
     })
   Page = (await import(pathToFileURL(join(scratch, 'form.mjs')))).default
+  UploadModal = (await import(pathToFileURL(join(scratch, 'upload.mjs')))).default
   QuotePage = (await import(pathToFileURL(join(scratch, 'quote.mjs')))).default
   originalFetch = globalThis.fetch
   globalThis.fetch = async (url, opts) => {
@@ -655,6 +658,15 @@ test('quote gallery ignores late results after closing and reopening the picker'
   assert.equal(requests.length, 2)
 })
 
+// The editor fingerprints the reloaded snapshot via asynchronous Web Crypto.
+async function finishUploadedEdit(label) {
+  await click(button(label))
+  for (let i = 0; i < 100 && active.host.querySelector('fieldset:disabled'); i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+  }
+  assert.equal(active.host.querySelector('fieldset:disabled'), null)
+}
+
 async function openUploaded() {
   Object.assign(f.quote, { quote_type: 'uploaded', amount: 0, attachments: [
     { name: 'Original.pdf', url: 'https://example.invalid/original', path: 'client_quotes/qa-quote/original' }
@@ -688,13 +700,13 @@ test('uploaded quote waits for Save Changes, retains files on failure and restor
   assert.equal(f.uploads.length, 0)
   assert.equal(f.updates.length, 0)
   assert.equal(button('Delete this quote').disabled, true)
-  await click(button('Save Changes'))
+  await finishUploadedEdit('Save Changes')
   assert.match(alerts().join(' '), /still here/)
   assert.equal(f.quote.attachments[0].name, 'Original.pdf')
   assert.equal(f.updates.length, 0)
   assert.equal(f.uploads.length, 2)
   assert.equal(active.host.querySelector('textarea').value, 'Keep my changes')
-  await click(button('Save Changes'))
+  await finishUploadedEdit('Save Changes')
   assert.equal(f.uploads.length, 3)
   assert.equal(f.uploads[1].path, f.uploads[2].path)
   assert.notEqual(f.uploads[0].path, f.uploads[1].path)
@@ -705,7 +717,7 @@ test('uploaded quote waits for Save Changes, retains files on failure and restor
   assert.equal(f.quote.removed_attachments[0].name, 'Original.pdf')
   assert.match(active.host.textContent, /All changes saved/)
   await click(button('Restore'))
-  await click(button('Save Changes'))
+  await finishUploadedEdit('Save Changes')
   assert.equal(f.quote.attachments[2].url, 'https://example.invalid/original')
   assert.deepEqual(f.quote.removed_attachments, [])
 })
@@ -714,7 +726,7 @@ test('uploaded quote conflict keeps the losing draft until explicit discard relo
   await openUploaded()
   await fill(active.host.querySelector('textarea'), 'Losing notes')
   f.quote.notes = 'Other tab'
-  await click(button('Save Changes'))
+  await finishUploadedEdit('Save Changes')
   assert.match(alerts().join(' '), /quotation changed/)
   assert.equal(active.host.querySelector('textarea').value, 'Losing notes')
   assert.equal(button('Save Changes').disabled, true)
@@ -722,8 +734,93 @@ test('uploaded quote conflict keeps the losing draft until explicit discard relo
   const confirm = window.confirm
   try {
     window.confirm = () => true
-    await click(button('Discard changes'))
+    await finishUploadedEdit('Discard changes')
     assert.equal(active.host.querySelector('textarea').value, 'Other tab')
     assert.ok(!button('Save Changes'))
   } finally { window.confirm = confirm }
+})
+
+async function openUploadModal() {
+  const host = document.createElement('div')
+  document.body.append(host)
+  active = { host, root: createRoot(host) }
+  contexts.push(active)
+  f.closed = 0
+  f.created = []
+  f.transaction = async (work, get) => work({ get, set(ref, value) {
+    assert.equal(ref.parts[0], 'client_quotes')
+    f.quotes.set(ref.id, value)
+  } })
+  await act(async () => active.root.render(React.createElement(UploadModal, {
+    onClose: () => f.closed++, onCreated: id => f.created.push(id)
+  })))
+  await fill(host.querySelector('input[required]'), 'Fixture')
+  const files = ['one','two'].map(text => new window.File(['%PDF-1.4 ' + text], 'Twin.pdf', {type:'application/pdf'}))
+  await act(async () => Simulate.change(host.querySelector('input[type=file]'), {target:{files}}))
+}
+
+function transferTask(promise) {
+  return Object.assign(promise, { on(event, progress) {
+    assert.equal(event, 'state_changed')
+    progress({ bytesTransferred: 5, totalBytes: 10 })
+    return () => {}
+  } })
+}
+
+test('new upload prevents double submit and closure, retries only failed file with same path', async () => {
+  await openUploadModal()
+  const wait = deferred()
+  const paths = []
+  f.transfer = path => {
+    paths.push(path)
+    return transferTask(paths.length === 1 ? wait.promise : paths.length === 2 ? Promise.reject(Error('offline')) : Promise.resolve())
+  }
+  await click(submit())
+  await act(async () => Simulate.submit(active.host.querySelector('form')))
+  assert.match(active.host.textContent, /50%/)
+  assert.equal(paths.length, 1)
+  assert.ok(button('Cancel').disabled)
+  assert.ok(button('×').disabled)
+  await click(active.host.querySelector('.absolute'))
+  assert.equal(f.closed, 0)
+  assert.equal(window.dispatchEvent(new Event('beforeunload', { cancelable: true })), false)
+  await act(async () => wait.resolve())
+  assert.equal(f.quotes.size, 1) // Only the fixture from beforeEach.
+  assert.match(alerts().join(' '), /Twin.pdf/)
+  assert.notEqual(paths[0], paths[1])
+  await click(button('Retry'))
+  assert.equal(paths.length, 3)
+  assert.equal(paths[1], paths[2])
+  assert.equal(f.created.length, 1)
+  assert.equal(f.closed, 1)
+  const saved = f.quotes.get(f.created[0])
+  assert.deepEqual(saved.attachments.map(a => a.path), paths.slice(0,2))
+  assert.ok(paths.every(path => path.startsWith('client_quotes/' + f.created[0] + '/')))
+})
+
+test('new upload retries URL lookup and lost save response without resending completed files', async () => {
+  await openUploadModal()
+  let transfers = 0, urls = 0, responses = 0
+  f.transfer = () => { transfers++; return transferTask(Promise.resolve()) }
+  f.url = path => {
+    if (++urls === 1) throw Error('URL unavailable')
+    return 'https://example.invalid/' + path
+  }
+  const write = f.transaction
+  f.transaction = async (...args) => {
+    await write(...args)
+    if (++responses === 1) throw Error('Lost response')
+  }
+  await click(submit())
+  assert.equal(f.quotes.size, 1)
+  await click(button('Retry'))
+  assert.equal(f.quotes.size, 2)
+  assert.match(alerts().join(' '), /confirm the save/)
+  assert.equal(f.closed, 0)
+  await click(button('Retry'))
+  assert.equal(f.quotes.size, 2)
+  assert.equal(f.created.length, 1)
+  assert.equal(transfers, 2)
+  assert.equal(urls, 3)
+  assert.equal(f.closed, 1)
 })

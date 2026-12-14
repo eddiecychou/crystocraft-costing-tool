@@ -97,6 +97,26 @@ export async function commitQuoteDocument(base, draft) {
 const uploadedFields = ['client_name', 'quote_date', 'quote_currency', 'amount', 'status', 'notes',
   'attachments', 'removed_attachments']
 
+// One preallocated ID per modal. A retry can acknowledge a previous commit
+// but can never replace an existing quote, even after another staff edit.
+export async function createUploadedQuote(id, form, customerId, attachments) {
+  const header = doc(db, 'client_quotes', id)
+  const payload = {
+    quote_type: 'uploaded', customer_id: customerId || null, client_name: form.client_name.trim(),
+    quote_date: form.quote_date, quote_currency: form.quote_currency,
+    amount: form.amount === '' ? null : Number(form.amount), status: form.status,
+    notes: form.notes.trim(), item_count: 0, attachments,
+  }
+  await runTransaction(db, async tx => {
+    const snapshot = await tx.get(header)
+    if (snapshot.exists()) {
+      if (conversionCanonical(stripMeta(snapshot.data())) === conversionCanonical(payload)) return
+      throw Object.assign(new Error('Quotation has changed'), { code: 'quote-conflict' })
+    }
+    tx.set(header, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  })
+}
+
 export async function commitUploadedQuote(base, draft, files = []) {
   if (base.quote_type !== 'uploaded' || draft.quote_type !== 'uploaded' || base.id !== draft.id) {
     throw new Error('Invalid uploaded quotation')
