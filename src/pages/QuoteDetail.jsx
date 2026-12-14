@@ -25,6 +25,7 @@ import { quoteItemKey, hasIncompleteRangeLine } from '../rangeQuote'
 import QuoteProductPicker from '../components/QuoteProductPicker'
 import { customQuoteLine, prepareQuoteDraftProducts, editGiftLines } from '../quoteItems'
 import useQuoteDraft from '../hooks/useQuoteDraft'
+import { deleteUploadedQuote } from '../quoteDocument'
 import QuoteSaveBar from '../components/QuoteSaveBar'
 import useQuoteCopy from '../hooks/useQuoteCopy'
 import {QuoteOrderHistory} from '../components/shipping/QuoteOrderRecovery'
@@ -86,8 +87,16 @@ function QuoteEditor({ id, uid }) {
   }
 
   async function handleDelete() {
-    try{await deleteDoc(doc(db, 'client_quotes', id));navigate('/quotes')}
-    catch{setConfirmDelete(false);setActionError('This quote could not be deleted. Quotes with saved conversion requests retain their history; reload to check the current state.')}
+    try {
+      if (quote.quote_type === 'uploaded') await deleteUploadedQuote(quote)
+      else await deleteDoc(doc(db, 'client_quotes', id))
+      navigate('/quotes')
+    } catch (error) {
+      setConfirmDelete(false)
+      setActionError(error.code === 'quote-conflict'
+        ? 'The saved quotation changed. Reload and review it before deleting.'
+        : 'This quote could not be deleted. Quotes with saved conversion requests retain their history; reload to check the current state.')
+    }
   }
 
   function handleVariation(source, values) {
@@ -106,7 +115,7 @@ function QuoteEditor({ id, uid }) {
   // ── Uploaded quote view ──────────────────────────────────────────────────
   if (quote.quote_type === 'uploaded') {
     return <>
-      <UploadedQuoteDetail quote={quote} id={id} onDelete={handleDelete} canDelete={!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')} />
+      <UploadedQuoteDetail editor={editor} onDelete={handleDelete} canDelete={!Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')} />
       {actionError&&<p role="alert" className="text-sm text-brand-700 p-5">{actionError}</p>}
       {can('shipping')&&can('quotes')&&(quote.converted_order_id||Object.prototype.hasOwnProperty.call(quote,'order_conversion_version'))&&<div className="max-w-4xl p-4 md:p-6"><QuoteOrderHistory quoteId={id} disabled /></div>}
     </>

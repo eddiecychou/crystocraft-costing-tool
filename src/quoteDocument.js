@@ -91,3 +91,45 @@ export async function commitQuoteDocument(base, draft) {
     tx.update(header, { ...patch, updatedAt: serverTimestamp() })
   })
 }
+
+// Uploaded quotations have no editable lines. Keep the files and commercial
+// fields in one version-checked update without touching conversion metadata.
+const uploadedFields = ['client_name', 'quote_date', 'quote_currency', 'amount', 'status', 'notes',
+  'attachments', 'removed_attachments']
+
+export async function commitUploadedQuote(base, draft, files = []) {
+  if (base.quote_type !== 'uploaded' || draft.quote_type !== 'uploaded' || base.id !== draft.id) {
+    throw new Error('Invalid uploaded quotation')
+  }
+  const header = doc(db, 'client_quotes', base.id)
+  const patch = changed(base, draft, uploadedFields)
+  if (files.length) {
+    // Avoid sending files for an already stale draft. Storage writes cannot
+    // run inside the transaction because Firestore can rerun its callback.
+    if (files.some(file => !file.ready())) checkUploadedVersion(await getDocFromServer(header), base)
+    const attachments = [...(draft.attachments || [])]
+    for (const file of files) attachments.push(await file.upload())
+    patch.attachments = attachments
+  }
+  if (!Object.keys(patch).length) return
+  await runTransaction(db, async tx => {
+    if (checkUploadedVersion(await tx.get(header), base, patch)) tx.update(header, { ...patch, updatedAt: serverTimestamp() })
+  })
+}
+
+function checkUploadedVersion(snapshot, base, patch) {
+  const current = snapshot.exists() && data(snapshot)
+  if (current && conversionCanonical(current) === conversionCanonical(base)) return true
+  // A lost acknowledgement may have committed the exact same files already.
+  if (patch && current && conversionCanonical({ ...base, ...patch, updatedAt: current.updatedAt }) === conversionCanonical(current)) return false
+  throw Object.assign(new Error('Quotation has changed'), { code: 'quote-conflict' })
+}
+
+export async function deleteUploadedQuote(base) {
+  if (base.quote_type !== 'uploaded') throw new Error('Invalid uploaded quotation')
+  const header = doc(db, 'client_quotes', base.id)
+  await runTransaction(db, async tx => {
+    checkUploadedVersion(await tx.get(header), base)
+    tx.delete(header)
+  })
+}

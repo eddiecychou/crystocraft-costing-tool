@@ -298,3 +298,82 @@ test('legacy line-only edits and conversion history changes both stop a stale dr
     assert.equal((await loadQuote()).lines.original.tiers[0].price,74)
   }
 })
+
+const uploadedOriginal = { name: 'Fictional.pdf', url: 'https://example.invalid/a', path: 'client_quotes/fixture-quote/a' }
+async function uploadedBase() {
+  await asAdmin(db => updateDoc(doc(db, quotePath), {
+    quote_type: 'uploaded', attachments: [uploadedOriginal], amount: 0, order_conversion_version: 2
+  }))
+  return (await writerA.loadQuoteDocument('fixture-quote')).quote
+}
+
+test('uploaded quote saves files and fields together, recovers removal and tolerates lost acknowledgement', async () => {
+  const base = await uploadedBase()
+  const next = { ...base, amount: 12.345, quote_currency: 'USD', notes: 'Edited', attachments: [],
+    removed_attachments: [uploadedOriginal], order_conversion_version: 999 }
+  const pdf = { ...uploadedOriginal, path: 'client_quotes/fixture-quote/b', url: 'https://example.invalid/b' }
+  let ready = false
+  const files = [{ ready: () => ready, upload: async () => { ready = true; return pdf } }]
+  const commit = () => writerA.commitUploadedQuote(base, next, files)
+  globalThis.quoteItemsTestStaged = () => { throw Error('Interrupted') }
+  await assert.rejects(commit(), /Interrupted/)
+  assert.deepEqual((await writerB.loadQuoteDocument(base.id)).quote, base)
+  delete globalThis.quoteItemsTestStaged
+  globalThis.quoteItemsTestCommitted = () => { throw Error('Lost acknowledgement') }
+  await assert.rejects(commit(), /Lost acknowledgement/)
+  delete globalThis.quoteItemsTestCommitted
+  const saved = (await writerB.loadQuoteDocument(base.id)).quote
+  await commit()
+  assert.deepEqual((await writerB.loadQuoteDocument(base.id)).quote, saved)
+  assert.deepEqual(saved.attachments, [pdf])
+  assert.deepEqual(saved.removed_attachments, [uploadedOriginal])
+  assert.equal(saved.amount, 12.345)
+  assert.equal(saved.notes, 'Edited')
+  assert.equal(saved.quote_currency, 'USD')
+  assert.equal(saved.order_conversion_version, 2)
+  await writerA.commitUploadedQuote(saved, { ...saved, removed_attachments: [], attachments: [pdf, uploadedOriginal] })
+  const { saved: restored, lines } = await loadQuote()
+  assert.deepEqual(restored.attachments, [pdf, uploadedOriginal])
+  assert.deepEqual(restored.removed_attachments, [])
+  assert.deepEqual(lines, { original })
+})
+
+test('uploaded quote competing writers cannot replace the winner or upload a known stale draft', async () => {
+  const base = await uploadedBase()
+  const results = await Promise.allSettled([writerA.commitUploadedQuote(base, { ...base, notes: 'Tab A' }),
+    writerB.commitUploadedQuote(base, { ...base, attachments: [], removed_attachments: [uploadedOriginal] })])
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
+  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'quote-conflict')
+  const before = await loadQuote()
+  await assert.rejects(writerA.commitUploadedQuote(base, base, [{
+    ready: () => false, upload: () => assert.fail('stale upload')
+  }]), { code: 'quote-conflict' })
+  assert.deepEqual(await loadQuote(), before)
+})
+
+test('uploaded quote rechecks the header after a slow upload', async () => {
+  const base = await uploadedBase()
+  await assert.rejects(writerA.commitUploadedQuote(base, { ...base, status: 'sent' }, [{
+    ready: () => false, upload: async () => {
+      await writerB.commitUploadedQuote(base, { ...base, notes: 'Other editor' })
+      return { name: 'Fictional 2.pdf', url: 'https://example.invalid/b' }
+    }
+  }]), { code: 'quote-conflict' })
+  const { saved } = await loadQuote()
+  assert.equal(saved.notes, 'Other editor')
+  assert.deepEqual(saved.attachments, [uploadedOriginal])
+  assert.equal(saved.status, undefined)
+})
+
+test('uploaded quote deletion rejects stale versions and respects conversion locks', async () => {
+  const locked = await uploadedBase()
+  await assert.rejects(writerA.deleteUploadedQuote(locked), { code: 'permission-denied' })
+  await asAdmin(db => setDoc(doc(db, quotePath), { ...header, quote_type: 'uploaded' }))
+  const base = (await writerA.loadQuoteDocument('fixture-quote')).quote
+  await writerB.commitUploadedQuote(base, { ...base, notes: 'Recent edit' })
+  await assert.rejects(writerA.deleteUploadedQuote(base), { code: 'quote-conflict' })
+  const current = (await writerA.loadQuoteDocument(base.id)).quote
+  assert.equal(current.notes, 'Recent edit')
+  await writerA.deleteUploadedQuote(current)
+  assert.equal((await getDocFromServer(doc(dbB, quotePath))).exists(), false)
+})

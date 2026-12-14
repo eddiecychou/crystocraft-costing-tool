@@ -65,11 +65,12 @@ const data=path=>path.startsWith('client_quotes/')?f().quotes.get(path.split('/'
 export {getDoc as getDocFromServer,getDocs as getDocsFromServer};export const getDoc=async ref=>{f().reads.push(ref.path);if(f().quoteReadFailure&&ref.path.startsWith('client_quotes/'))throw Error('Fictional quote read failure');const value=data(ref.path);return{id:ref.id,exists:()=>value!=null,data:()=>structuredClone(value)}};
 export const getDocs=async raw=>{const path=raw.flat().filter(x=>typeof x==='string').join('/');if(path==='range_products')return{docs:[]};if(path.includes('client_quotes/'))return{docs:(f().visibleItems||f().quoteItems).map((item,i)=>({id:'quote-item-'+i,data:()=>structuredClone(item)}))};return{docs:[...f().records].filter(([key])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1).map(([key,value])=>({id:key.split('/').at(-1),ref:{path:key},data:()=>structuredClone(value)}))}};
 export const onSnapshot=(raw,next)=>{const path=raw.path||raw.flat().filter(x=>typeof x==='string').join('/');if(path.startsWith('client_quotes/'))next({docs:(f().visibleItems||[]).map((item,i)=>({id:'line-'+i,data:()=>structuredClone(item)}))});return()=>{}};
-const forbidden=()=>{throw Error('Legacy client conversion write forbidden')};export{forbidden as runTransaction,forbidden as updateDoc};
+const forbidden=()=>{throw Error('Legacy client conversion write forbidden')};export const runTransaction=(_db,work)=>f().transaction ? f().transaction(work,getDoc) : forbidden();export{forbidden as updateDoc};
 export const addDoc=async(raw,value)=>{const ref=doc(raw);if(ref.path.split('/').length===2&&ref.path.startsWith('client_quotes/')){f().quotes.set(ref.id,structuredClone(value));f().addedQuotes.push({id:ref.id,data:structuredClone(value)});return ref};f().records.set(ref.path,structuredClone(value));return ref};
 const fail=()=>{throw Error('Unexpected independent mutation')};export{fail as writeBatch,fail as deleteDoc,fail as setDoc,fail as increment};`
 stubs.storage =
-  'const fail=()=>{throw Error("No Storage access")};export{fail as ref,fail as uploadBytes,fail as getDownloadURL,fail as deleteObject}'
+  `export const ref=(_,path)=>path,uploadBytes=(path,file)=>globalThis.__shipmentReferences.upload(path,file),
+    getDownloadURL=path=>'https://example.invalid/'+path,deleteObject=()=>{throw Error("Unexpected delete")}`
 stubs.bankAccounts =
   'export const listBankAccounts=async()=>[];export const accountForCurrency=()=>null;export const formatBankDetails=()=>""'
 stubs.brandGallerySession = 'export const gallerySession=async()=>{}'
@@ -652,4 +653,77 @@ test('quote gallery ignores late results after closing and reopening the picker'
   assert.match(active.host.textContent, /No product gallery for this customer/)
   assert.ok(!active.host.querySelector('img[src="/old.png"]'))
   assert.equal(requests.length, 2)
+})
+
+async function openUploaded() {
+  Object.assign(f.quote, { quote_type: 'uploaded', amount: 0, attachments: [
+    { name: 'Original.pdf', url: 'https://example.invalid/original', path: 'client_quotes/qa-quote/original' }
+  ] })
+  f.uploads = []
+  f.upload = async (path, file) => {
+    f.uploads.push({ path, file })
+    if (f.uploads.length === 2) throw Error('Interrupted second upload')
+  }
+  f.transaction = async (work, get) => {
+    await work({ get, update(ref, patch) {
+      assert.equal(ref.path, 'client_quotes/qa-quote')
+      f.updates.push(patch)
+      Object.assign(f.quote, patch)
+    } })
+  }
+  await mount('/quotes/qa-quote')
+}
+
+test('uploaded quote waits for Save Changes, retains files on failure and restores a removed PDF', async () => {
+  await openUploaded()
+  const amount = active.host.querySelector('input[type=number]')
+  assert.equal(amount.value, '0')
+  await fill(amount, '123.45')
+  await fill(active.host.querySelector('textarea'), 'Keep my changes')
+  await click(button('sent'))
+  await click(active.host.querySelector('[aria-label="Remove Original.pdf"]'))
+  const input = active.host.querySelector('input[type=file]')
+  const files = ['A', 'B'].map(letter => new window.File(['%PDF-1.4 ' + letter], '同名.pdf', {type:'application/pdf'}))
+  await act(async () => Simulate.change(input, { target: { files } }))
+  assert.equal(f.uploads.length, 0)
+  assert.equal(f.updates.length, 0)
+  assert.equal(button('Delete this quote').disabled, true)
+  await click(button('Save Changes'))
+  assert.match(alerts().join(' '), /still here/)
+  assert.equal(f.quote.attachments[0].name, 'Original.pdf')
+  assert.equal(f.updates.length, 0)
+  assert.equal(f.uploads.length, 2)
+  assert.equal(active.host.querySelector('textarea').value, 'Keep my changes')
+  await click(button('Save Changes'))
+  assert.equal(f.uploads.length, 3)
+  assert.equal(f.uploads[1].path, f.uploads[2].path)
+  assert.notEqual(f.uploads[0].path, f.uploads[1].path)
+  assert.equal(f.updates.length, 1)
+  assert.equal(f.quote.amount, 123.45)
+  assert.equal(f.quote.status, 'sent')
+  assert.equal(f.quote.attachments.length, 2)
+  assert.equal(f.quote.removed_attachments[0].name, 'Original.pdf')
+  assert.match(active.host.textContent, /All changes saved/)
+  await click(button('Restore'))
+  await click(button('Save Changes'))
+  assert.equal(f.quote.attachments[2].url, 'https://example.invalid/original')
+  assert.deepEqual(f.quote.removed_attachments, [])
+})
+
+test('uploaded quote conflict keeps the losing draft until explicit discard reloads the winner', async () => {
+  await openUploaded()
+  await fill(active.host.querySelector('textarea'), 'Losing notes')
+  f.quote.notes = 'Other tab'
+  await click(button('Save Changes'))
+  assert.match(alerts().join(' '), /quotation changed/)
+  assert.equal(active.host.querySelector('textarea').value, 'Losing notes')
+  assert.equal(button('Save Changes').disabled, true)
+  assert.equal(f.updates.length, 0)
+  const confirm = window.confirm
+  try {
+    window.confirm = () => true
+    await click(button('Discard changes'))
+    assert.equal(active.host.querySelector('textarea').value, 'Other tab')
+    assert.ok(!button('Save Changes'))
+  } finally { window.confirm = confirm }
 })

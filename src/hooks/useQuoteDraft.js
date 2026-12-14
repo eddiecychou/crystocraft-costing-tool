@@ -1,6 +1,6 @@
 import { formatOcTime } from '../ocTime.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { commitQuoteDocument, loadQuoteDocument, documentVersion, recoveryData, restoreDocument } from '../quoteDocument'
+import { commitUploadedQuote, commitQuoteDocument, loadQuoteDocument, documentVersion, recoveryData, restoreDocument } from '../quoteDocument'
 
 function useLeaveWarning(active) {
   useEffect(() => {
@@ -86,7 +86,8 @@ export default function useQuoteDraft(id, uid) {
   }, [id, scope])
 
   useLayoutEffect(() => {
-    if (!key || !draft) return
+    // Staged File objects and private attachment URLs stay in this tab.
+    if (!key || !draft || base.quote.quote_type === 'uploaded') return
     try {
       localStorage.setItem(key, JSON.stringify({ ...recoveryData(draft, base), version, time: Date.now() }))
       if (restored.current) {
@@ -119,7 +120,10 @@ export default function useQuoteDraft(id, uid) {
     setBusy(true)
     setError('')
     try {
-      if (save) await commitQuoteDocument(base, draft)
+      if (save) {
+        if (base.quote.quote_type === 'uploaded') await commitUploadedQuote(base.quote, draft.quote, draft.files)
+        else await commitQuoteDocument(base, draft)
+      }
       const loaded = await loadQuoteDocument(id)
       const token = await documentVersion(loaded)
       try {
@@ -141,6 +145,6 @@ export default function useQuoteDraft(id, uid) {
       setBusy(false)
     }
   }
-  return { version, quote: (draft || base)?.quote, items: (draft || base)?.items || [],
+  return { version, files: draft?.files || [], quote: (draft || base)?.quote, items: (draft || base)?.items || [],
     dirty, edit, busy, conflict, error, localError, savedAt, recoveries, recover, forget, finish }
 }
