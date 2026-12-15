@@ -1,5 +1,6 @@
 import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { db } from './firebase'
+import { eligibleFrontPagePhoto, rangeFrontPagePhotos } from './frontPageFeatured'
 import { normGallery } from './constants'
 
 const collections = { range: 'range_products', corp_gift: 'products' }
@@ -27,6 +28,7 @@ function product(type, snapshot) {
     cat: (range && p.design_type) || p.category || '',
     image: range ? normGallery(p.gallery)[0]?.url || '' : p.heroImage || '',
     active: isActive(type, p),
+    photoUrls: range ? new Set(rangeFrontPagePhotos(p).map(photo => photo.url)) : null,
   }
 }
 
@@ -34,6 +36,30 @@ function product(type, snapshot) {
 export function createFrontPageProducts() {
   const byKey = new Map()
   const lists = new Map()
+  const checks = new Map()
+
+  async function warningFor(item, meta) {
+    if (!meta) return 'Product not found. Choose another product.'
+    if (!meta.active) return 'Product unavailable. Review its catalogue status.'
+    const url = item.image_url
+    const outdated = 'Outdated image. Choose a current photo with Change image.'
+    if (meta.photoUrls) return meta.photoUrls.has(url) ? null : outdated
+
+    // Corporate photos are separate documents. Only query the selected URL,
+    // except for URLs longer than Firestore's indexed value limit.
+    const key = JSON.stringify([item.product_id, url])
+    if (!checks.has(key)) {
+      const images = collection(db, 'products', item.product_id, 'images')
+      const target = new TextEncoder().encode(url).length > 1500
+        ? images : query(images, where('file_url', '==', url))
+      checks.set(key, getDocs(target).then(snapshot => {
+        const matches = snapshot.docs.map(d => d.data()).filter(photo => photo.file_url === url)
+        if (!matches.length) return outdated
+        return matches.some(eligibleFrontPagePhoto) ? null : 'Image restricted. Choose an unbranded storefront photo.'
+      }).catch(() => 'Couldn’t verify this image. Recheck images to try again.'))
+    }
+    return checks.get(key)
+  }
 
   async function namesFor(items) {
     const requests = []
@@ -85,5 +111,5 @@ export function createFrontPageProducts() {
     return groups.flat()
   }
 
-  return { namesFor, picker }
+  return { namesFor, picker, warningFor }
 }

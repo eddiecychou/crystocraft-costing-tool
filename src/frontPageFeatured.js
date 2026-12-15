@@ -86,18 +86,24 @@ export async function replaceFrontPageFeatured(original, selection, manualHighli
   })
 }
 
-  export async function loadFrontPageProductImages(chosen) {
-    if (chosen.type === 'corp_gift') {
-      const snap = await getDocs(query(collection(db, 'products', chosen.id, 'images'), orderBy('sort_order')))
-      return snap.docs.map(d => d.data())
-        .filter(im => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility)) && !im.branded_for_customer_id)
-        .map(im => ({url: im.file_url, caption: im.caption}))
-    }
-    const p = (await getDoc(doc(db, 'range_products', chosen.id))).data()
-    if (!p || p.active === false || p.status === 'retired') return []
-    const variants = p.variants?.length ? p.variants : p.finishes || []
-    return [...normGallery(p.gallery), ...variants.flatMap(v => [
-      {url: v?.image, caption: v?.plating_name || v?.finish_name},
-      ...(v?.crystal_colors || []).map(c => ({url: v.colour_images?.[c], caption: c})),
-    ])].filter(im => im.url)
+export function eligibleFrontPagePhoto(im) {
+  return !!im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility)) && !im.branded_for_customer_id
+}
+
+export async function loadFrontPageProductImages(chosen) {
+  if (chosen.type === 'corp_gift') {
+    const snap = await getDocs(query(collection(db, 'products', chosen.id, 'images'), orderBy('sort_order')))
+    return snap.docs.map(d => d.data()).filter(eligibleFrontPagePhoto)
+      .map(im => ({url: im.file_url, caption: im.caption}))
   }
+  return rangeFrontPagePhotos((await getDoc(doc(db, 'range_products', chosen.id))).data())
+}
+
+export function rangeFrontPagePhotos(p) {
+  if (!p || p.active === false || p.status === 'retired') return []
+  const variants = p.variants?.length ? p.variants : p.finishes || []
+  return [...normGallery(p.gallery), ...variants.flatMap(v => [
+    {url: v?.image, caption: v?.plating_name || v?.finish_name},
+    ...(v?.crystal_colors || []).map(c => ({url: v.colour_images?.[c], caption: c})),
+  ])].filter(im => im.url)
+}

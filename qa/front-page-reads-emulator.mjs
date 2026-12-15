@@ -58,10 +58,22 @@ test('Front Page editor reads only displayed products and shares the picker acro
   }
   await batch.commit()
 
-  const reads = { headers: 0, gallery: 0 }
+  const reads = { headers: 0, gallery: 0, checks: 0 }
+  const checks = new WeakSet()
+  let offline = false
   let failNext = false
   globalThis.__featured = { ...fs, db,
+    query(ref, ...clauses) {
+      const q = fs.query(ref, ...clauses)
+      if (ref.id === 'images' && clauses[0]?.type === 'where') checks.add(q)
+      return q
+    },
     async getDocs(q) {
+      if (checks.has(q)) {
+        reads.checks++
+        if (offline) throw Error('unavailable')
+        return fs.getDocs(q)
+      }
       if (failNext && q.id === 'products') {
         failNext = false
         throw Error('fictional failure')
@@ -89,7 +101,7 @@ test('Front Page editor reads only displayed products and shares the picker acro
       b.onResolve({filter:/^firebase\/firestore$|^\.\.?\/(firebase|frontPageGifPoster|i18n)$/}, a=>({path:a.path,namespace:'fixture'}))
       b.onLoad({filter:/.*/,namespace:'fixture'}, ()=>({contents:`
         export const {db, collection, documentId, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, where} = globalThis.__featured
-        export const prepareFrontPageGifPoster=()=>{throw Error('unexpected upload')}
+        export const prepareFrontPageGifPoster=async url=>{if(url!=='latest.gif')throw Error('unexpected upload');return 'latest.webp'}
         export const useT=()=>text=>text
       `}))
     }}],
@@ -195,4 +207,45 @@ test('Front Page editor reads only displayed products and shares the picker acro
   await until(() => cards().length === 36)
   assert.deepEqual(cards(),[...order, order[0]])
   assert.equal(reads.headers - count,35)
+
+  const originalCount = reads.checks
+  // A renamed GIF must be checked against its actual product, not its poster.
+  await act(async () => root.unmount())
+  const layout = Array.from({length:24}, (_, i) => ({ ...items[i], image_url:'range.jpg' }))
+  layout[23] = { ...layout[23], image_url:'old.gif', highlighted:true, gif_preview:{source:'old.gif',url:'old.webp'} }
+  layout[1].image_url = 'chip.jpg'
+  layout[2] = { ...items[31], product_id:'159', image_url:'photo2.jpg' }
+  layout[3] = { ...items[32], product_id:'159', image_url:'photo0.jpg' }
+  await fs.updateDoc(fs.doc(db,'products/159'),{status:'active'})
+  await fs.updateDoc(fs.doc(db,'range_products/23'),{gallery:['latest.gif']})
+  await fs.updateDoc(fs.doc(db,'range_products/1'),{variants:[{crystal_colors:['red'],colour_images:{red:'chip.jpg'}}]})
+  await fs.setDoc(config,{items:layout,manual_highlights:true})
+  await mount()
+  const card = n => all('.card')[n-1]
+  await until(() => card(24)?.textContent.includes('Outdated image'))
+  assert.equal(reads.checks-originalCount,2)
+  assert.match(card(3).textContent,/Image restricted/)
+  assert.doesNotMatch(card(2).textContent+card(4).textContent,/Outdated|restricted/)
+  assert.match(document.body.textContent,/positions 3, 24/)
+  await click(card(24).querySelector('button[aria-label^="Change display"]'))
+  await until(() => document.querySelector('dialog button[aria-label="Photo 1"]'))
+  await click(document.querySelector('dialog button[aria-label="Photo 1"]'))
+  await click(button('Save image'))
+  await until(() => !document.querySelector('dialog') && !card(24).textContent.includes('Outdated image'))
+  layout[23].image_url='latest.gif'
+  layout[23].gif_preview={source:'latest.gif',url:'latest.webp'}
+  assert.deepEqual((await fs.getDoc(config)).data(),{items:layout,manual_highlights:true})
+  offline = true
+  await click(button('Recheck images'))
+  await until(() => card(4).textContent.includes('Couldn’t verify'))
+  assert.doesNotMatch(card(4).textContent,/Outdated/)
+  offline = false
+  await click(button('Recheck images'))
+  await until(() => card(3).textContent.includes('Image restricted'))
+  assert.doesNotMatch(card(4).textContent,/Couldn’t verify/)
+  await act(async () => root.unmount())
+  await mount()
+  await until(() => card(3)?.textContent.includes('Image restricted'))
+  assert.equal(card(24).querySelector('img').getAttribute('src'),'latest.webp')
+  assert.doesNotMatch(card(24).textContent,/Outdated/)
 })

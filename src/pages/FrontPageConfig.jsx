@@ -32,7 +32,8 @@ function SortableFrontPageCard({ id, name, disabled, children }) {
 // src/components/FrontPageProductPicker.jsx for the product+photo picker.
 export default function FrontPageConfig({ embedded = false }) {
   const cfg = useFrontPageFeatured()
-  const [catalogue] = useState(createFrontPageProducts)
+  const [catalogue, setCatalogue] = useState(createFrontPageProducts)
+  const [warnings, setWarnings] = useState({})
   const [products, setProducts] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -49,7 +50,16 @@ export default function FrontPageConfig({ embedded = false }) {
     let active = true
     setLoadFailed(false)
     catalogue.namesFor(cfg.items).then(map => {
-      if (active) setProducts(map)
+      if (!active) return
+      setProducts(map)
+      setWarnings({})
+      // Do not delay rendering the cards while the Corporate Gift checks run.
+      return Promise.all(cfg.items.map(async item => {
+        const meta = map[item.product_type + ':' + item.product_id]
+        return [item.id, await catalogue.warningFor(item, meta)]
+      })).then(entries => {
+        if (active) setWarnings(Object.fromEntries(entries.filter(([, message]) => message)))
+      })
     }).catch(() => { if (active) setLoadFailed(true) })
     return () => { active = false }
   }, [catalogue, cfg, attempt])
@@ -144,6 +154,8 @@ export default function FrontPageConfig({ embedded = false }) {
         <p className="text-sm text-ink-60">
           Drag to arrange products. Keep standard cards between featured products in pairs (2, 4, 6…).
         </p>
+        <button type="button" className="btn-secondary text-xs" disabled={status === 'saving'}
+          onClick={() => setCatalogue(createFrontPageProducts())}>Recheck images</button>
         <button type="button" disabled={status === 'saving'} onClick={() => setPickerFor('new')} className="btn-primary">
           <Plus size={16} aria-hidden="true" /> Add product
         </button>
@@ -152,6 +164,11 @@ export default function FrontPageConfig({ embedded = false }) {
       {status === 'saved' && <p role="status" className="text-xs text-emerald-600 mb-4">Saved.</p>}
       {status && typeof status === 'string' && status.startsWith('Error') && <p role="alert" className="text-xs text-red-600 mb-4">{status}</p>}
       {!status && <div className="mb-4" />}
+      {Object.keys(warnings).length > 0 && (
+        <p role="status" className="mb-3 text-sm text-amber-800">
+          Review display images at positions {items.flatMap((item, i) => warnings[item.id] ? [i + 1] : []).join(', ')}.
+        </p>
+      )}
       {standardCount % 2 === 1 && (
         <p className="mb-4 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           {standardCount} standard {standardCount === 1 ? 'card' : 'cards'}{cardsAfterFeature.size > 0 && ' before the first featured product'} · 1 unpaired
@@ -176,6 +193,11 @@ export default function FrontPageConfig({ embedded = false }) {
                   <div className="p-3">
                     <p className="text-sm text-ink truncate" title={meta?.name}>{meta?.name || '(product not found)'}</p>
                     <p className="text-2xs text-ink-60 uppercase tracking-wide mb-2">{it.product_type === 'range' ? 'Figurine' : 'Corporate'}</p>
+                    {warnings[it.id] && (
+                      <p className="mb-2 bg-amber-50 p-2 text-xs text-amber-900">
+                        Position {i + 1} · {warnings[it.id]}
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5 mb-2">
                       <button type="button" aria-pressed={highlighted} disabled={saving}
                         onClick={() => toggleHighlight(it, highlighted)}
