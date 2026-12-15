@@ -1,5 +1,5 @@
 import { formatOcDate } from '../ocTime.js'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
 import { computeOrderIssue, reserveForOrder, produceForOrder, releaseForOrder, reverseProduceForOrder, adjustReservedLine, addReservedLine, removeReservedLine, metalOrderConfig } from '../orderStock'
@@ -16,7 +16,11 @@ import { Lock, Factory, RotateCcw, AlertTriangle, CheckCircle2, ChevronDown, Che
 const cfg = metalOrderConfig
 const fmt = n => (Number.isFinite(Number(n)) ? Number(n).toLocaleString() : '0')
 
-export default function OrderStockIssue({ orderId, orderLabel }) {
+export default function OrderStockIssue(props) {
+  return <MetalStockPanel key={props.orderId} {...props} />
+}
+
+function MetalStockPanel({ orderId, orderLabel }) {
   const [state, setState] = useState({ stage: 'open', at: null, lines: [], gaps: { missing: [], unmatched: [], count: 0 } })
   const [preview, setPreview] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -25,11 +29,9 @@ export default function OrderStockIssue({ orderId, orderLabel }) {
   const [error, setError] = useState('')
   const [library, setLibrary] = useState([])
 
-  // The component library backs the "add a component" picker at both stages
-  // (XiangXia ask #3, 2026-09-12 — a BOM-derived list doesn't always match
-  // what a run actually needs). Loaded once the card is opened, not on mount,
-  // so a page full of orders doesn't each fetch the whole component list.
-  useEffect(() => { if (open && library.length === 0) loadComponents().then(setLibrary) }, [open, library.length])
+  const pending = useRef(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (!orderId) return
@@ -41,23 +43,50 @@ export default function OrderStockIssue({ orderId, orderLabel }) {
       const stage = committed ? 'committed' : reserved ? 'reserved' : 'open'
       const at = committed ? (d[o.committedAt] || d[`${o.legacyIssued}_at`] || null) : reserved ? d[o.reservedAt] : null
       const lines = (d[o.lines]?.length ? d[o.lines] : d[o.legacyLines]) || []
-      setState({ stage, at, lines, gaps: gapsOf(d, cfg) })
+      if (pending.current && pending.current.stage !== stage) pending.current = null
+      setState({ stage, at, lines, gaps: gapsOf(d, cfg), ready: true })
+      // Invalidate on the actual stage change. Clearing on reserve completion
+      // can start an open preview before the reserved snapshot arrives.
+      if (stage !== 'open') setPreview(null)
     })
   }, [orderId])
 
-  const loadPreview = useCallback(async () => {
-    setLoading(true); setError('')
-    try { setPreview(await computeOrderIssue(orderId)) }
-    catch (e) { setError(e.message || 'Could not compute requirements.') }
-    finally { setLoading(false) }
-  }, [orderId])
+  // One fresh library per preview, shared with the picker. Reserved orders
+  // need only the picker. Produced-in orders use saved lines until export.
+  useEffect(() => {
+    if (!open || !state.ready) return
+    setLoadFailed(false)
+    if (state.stage === 'committed') return
+    const needsPreview = state.stage === 'open'
+    if ((needsPreview && preview) || (!needsPreview && library.length)) return
 
-  useEffect(() => { if (open && state.stage === 'open' && !preview) loadPreview() }, [open, state.stage, preview, loadPreview])
+    let active = true
+    setLoading(true)
+    setError('')
+    // Share an unfinished request across collapse/reopen, never across stages.
+    if (pending.current?.stage !== state.stage) {
+      const components = loadComponents({ throwOnError: true })
+      const request = Promise.all([components, needsPreview ? computeOrderIssue(orderId, components) : null])
+      pending.current = { stage: state.stage, request }
+    }
+    const { request } = pending.current
+    request.then(([rows, issue]) => {
+      if (!active || pending.current?.request !== request) return
+      setLibrary(rows)
+      if (needsPreview) setPreview(issue)
+    }, () => {
+      if (active && pending.current?.request === request) setLoadFailed(true)
+    }).finally(() => {
+      if (pending.current?.request === request) pending.current = null
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [open, orderId, state.ready, state.stage, preview, library.length, retry])
 
-  async function run(fn, confirmMsg, after) {
+  async function run(fn, confirmMsg) {
     if (confirmMsg && !window.confirm(confirmMsg)) return
     setBusy(true); setError('')
-    try { await fn(); if (after) after() }
+    try { await fn() }
     catch (e) { setError(e.message || 'Action failed.') }
     finally { setBusy(false) }
   }
@@ -68,8 +97,7 @@ export default function OrderStockIssue({ orderId, orderLabel }) {
     const gapCount = gaps.missing.length + gaps.unmatched.length
     run(() => reserveForOrder(cfg, orderId, orderLabel, lines, gaps),
       `Reserve components for order ${orderLabel}? Stock is allocated to this order (still physically on hand).`
-        + (gapCount ? `\n\n${gapCount} line(s) CANNOT be reserved and will be recorded as a gap on this order.` : ''),
-      () => setPreview(null))
+        + (gapCount ? `\n\n${gapCount} line(s) CANNOT be reserved and will be recorded as a gap on this order.` : ''))
   }
   const doProduce = () => run(() => produceForOrder(cfg, orderId, orderLabel),
     `Production-in for order ${orderLabel}? This consumes the reserved components into finished goods.`)
@@ -240,6 +268,10 @@ export default function OrderStockIssue({ orderId, orderLabel }) {
               )}
             </>
           ) : null}
+          {loadFailed && <p role="alert" className="text-xs text-red-600 mt-2">
+            Could not load component stock.
+            <button type="button" className="ml-2 underline" onClick={() => setRetry(n => n + 1)}>Retry</button>
+          </p>}
           {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
         </div>
       )}

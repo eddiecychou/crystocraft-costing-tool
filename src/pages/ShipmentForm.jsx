@@ -1,3 +1,4 @@
+import { createPickerLoader } from '../hooks/usePickerRows'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { useCan } from '../access'
@@ -106,7 +107,9 @@ export default function ShipmentForm({ uid, onCreateOrder, initialDraft, origina
 }
 
 function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, createBlocked }) {
-  const canManageInvoices = useCan()('uc')
+  const can = useCan()
+  const canManageInvoices = can('uc')
+  const canReadRange = can('figurine') || can('quotes')
   const { id } = useParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
@@ -204,7 +207,21 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
   }, [header, lines, editConflict])
 
   const [customers, setCustomers] = useState([])
-  const [rangeProducts, setRangeProducts] = useState([])
+  const [getRange] = useState(() => createPickerLoader(loadRangeProductsLite))
+  const [matching, setMatching] = useState(false)
+  const [matchWarning, setMatchWarning] = useState('')
+  async function loadRangeProducts() {
+    if (!canReadRange) return []
+    try {
+      const rows = await getRange()
+      if (mounted.current) setMatchWarning('')
+      return rows
+    } catch {
+      // Catalogue matching is optional. Keep imported lines usable and allow retry.
+      if (mounted.current) setMatchWarning('Range unavailable. Check the lines or try Re-match again.')
+      return null
+    }
+  }
   const [sourceFile, setSourceFile] = useState(null)   // { url, name } existing
   const [extractError, setExtractError] = useState('')
   const [dragOver, setDragOver] = useState(false)
@@ -237,9 +254,9 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
   }, [])
   const { pendingFile, fileName, extracting, erpCheck, importFile, useErpLines,
     invalidatePiComparison, resetPiImport, isExtracting } = useShipmentPiImport({
-    rangeProducts,
+    loadRangeProducts,
     originalFile,
-    canImport: () => !createBlocked && !saving && !saveInFlight.current,
+    canImport: () => !matching && !createBlocked && !saving && !saveInFlight.current,
     onParsed: (data, matched) => {
       setHeader(h => applyExtractedPiHeader(h, data, customers))
       setLines(matched)
@@ -295,7 +312,6 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
           if (c) setHeader(h => ({ ...h, customer_name: c.company_name }))
         }
       }),
-      loadRangeProductsLite().then(list => { if (alive) setRangeProducts(list) }),
     ]
     if (isEdit) {
       loads.push((async () => {
@@ -618,8 +634,24 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
   // ── Line editing / reconciliation ────────────────────────────────────────────
   const setLine = (i, patch) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l))
 
+  async function matchCurrentLines(apply) {
+    if (matching || saving || isExtracting()) return
+    setMatching(true)
+    try {
+      const products = await loadRangeProducts()
+      if (products && mounted.current) setLines(current => current === lines ? apply(current, products) : current)
+    } finally {
+      if (mounted.current) setMatching(false)
+    }
+  }
+
   function classify(i, type) {
-    setLine(i, lineClassificationPatch(lines[i], type, rangeProducts))
+    if (type !== 'range' || !lines[i].item_code) {
+      setLine(i, lineClassificationPatch(lines[i], type, []))
+      return
+    }
+    return matchCurrentLines((current, products) => current.map((line, index) =>
+      i === index ? { ...line, ...lineClassificationPatch(line, type, products) } : line))
   }
 
   function addBlankLine() {
@@ -638,7 +670,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
   // ── Save ─────────────────────────────────────────────────────────────────────
   async function handleCreate(e) {
     e.preventDefault()
-    if (createBlocked || isExtracting() || createInFlight.current || recoveryInFlight.current || !quoteReady || !showQuoteDraft) return
+    if (matching || createBlocked || isExtracting() || createInFlight.current || recoveryInFlight.current || !quoteReady || !showQuoteDraft) return
     createInFlight.current=true
     setSaving(true)
     setExtractError('')
@@ -688,7 +720,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
 
   async function handleSave(e) {
     e.preventDefault()
-    if (closed || editConflict || deleteInFlight.current || saveInFlight.current || fetching || loadError || allocatingSo || allocatingUc || allocatingSi || extracting) return
+    if (matching || closed || editConflict || deleteInFlight.current || saveInFlight.current || fetching || loadError || allocatingSo || allocatingUc || allocatingSi || extracting) return
     saveInFlight.current = true
     setSaving(true)
     setSavePending(false)
@@ -813,7 +845,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
 
       {/* Packing list tab */}
       {isEdit && tab === 'packing' && (
-        closed ? <ClosedPackingList orderId={id} /> : <PackingListEditor orderId={id} orderLines={lines} />
+        closed ? <ClosedPackingList orderId={id} /> : <PackingListEditor canReadRange={canReadRange} orderId={id} orderLines={lines} />
       )}
 
       {/* Freight comparison tab */}
@@ -827,7 +859,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
       {isEdit && <OrderEditConflict conflict={editConflict} drafts={editDrafts} warning={draftWarning}
         busy={saving || checkingEdit} onCheck={checkLatestEdit} onLoadLatest={loadLatestEdit}
         onRestore={restoreEditDraft} onDiscard={discardEditDraft} />}
-      <fieldset disabled={closed || saving || Boolean(editConflict)} className="space-y-5 min-w-0">
+      <fieldset disabled={closed || matching || saving || Boolean(editConflict)} className="space-y-5 min-w-0">
         {hasQuoteSource && (
           quoteLoad.status === 'empty' ? (
             <p role="status" className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-none px-3 py-2">{quoteLoad.message}</p>
@@ -895,9 +927,11 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
             but never *originate* one. */}
         {(
           <div className="card p-4 md:p-6">
+            {matching && <p role="status">Matching Range products…</p>}
+            {matchWarning && <p role="status">{matchWarning}</p>}
             <ShipmentLineItemsHeader
               unclassified={unclassified}
-              onRematch={() => setLines(ls => rematchLines(ls, rangeProducts))}
+              onRematch={() => matchCurrentLines(rematchLines)}
               onAddLine={addBlankLine}
             />
 

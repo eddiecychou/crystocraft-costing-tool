@@ -215,25 +215,21 @@ export function useOrders({ enabled = true, serverOnly = false } = {}) {
 
 // All figurine products (for SKU matching during import / reconciliation).
 export async function loadRangeProductsLite() {
-  try {
-    const snap = await getDocs(collection(db, 'range_products'))
-    return snap.docs.map(d => {
-      const x = d.data()
-      return {
-        id: d.id,
-        // The product's real display name is entered in the Description field
-        // (RangeForm has no separate design-name input — design_name/name are
-        // legacy/unused on current products), so that must be the last fallback.
-        name: x.design_name || x.name || x.description || '',
-        brand_code: x.brand_code || '',
-        design_no: x.design_no || '',
-        design_code: x.design_code || '',
-        format_code: x.format_code || '',   // required to disambiguate same-design products by format
-      }
-    })
-  } catch {
-    return []
-  }
+  const snap = await getDocs(collection(db, 'range_products'))
+  return snap.docs.map(d => {
+    const x = d.data()
+    return {
+      id: d.id,
+      // The product's real display name is entered in the Description field
+      // (RangeForm has no separate design-name input — design_name/name are
+      // legacy/unused on current products), so that must be the last fallback.
+      name: x.design_name || x.name || x.description || '',
+      brand_code: x.brand_code || '',
+      design_no: x.design_no || '',
+      design_code: x.design_code || '',
+      format_code: x.format_code || '',   // required to disambiguate same-design products by format
+    }
+  })
 }
 
 // Fields filled after allocating a WooCommerce invoice in the UC Registry.

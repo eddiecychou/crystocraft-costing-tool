@@ -6,7 +6,7 @@ import { autoMatchLines } from '../shipping'
 
 const soKey = value => String(value || '').trim().toUpperCase()
 
-export function useShipmentPiImport({ rangeProducts, canImport, onParsed, onAdopt, onError, originalFile }) {
+export function useShipmentPiImport({ loadRangeProducts, canImport, onParsed, onAdopt, onError, originalFile }) {
   const [pendingFile, setPendingFile] = useState(null)
   const [importingFileName, setImportingFileName] = useState(null)
   const [extracting, setExtracting] = useState(false)
@@ -71,7 +71,9 @@ export function useShipmentPiImport({ rangeProducts, canImport, onParsed, onAdop
       const data = await res.json()
       if (!isCurrent(attempt)) return
 
-      const matched = autoMatchLines(data.lines || [], rangeProducts)
+      attempt.products = (await loadRangeProducts()) ?? []
+      if (!isCurrent(attempt)) return
+      const matched = autoMatchLines(data.lines || [], attempt.products)
       attempt.soNo = soKey(data.so_no)
       onParsed(data, matched)
       setPendingFile(file)
@@ -95,7 +97,7 @@ export function useShipmentPiImport({ rangeProducts, canImport, onParsed, onAdop
     if (!erpCheck || !isCurrent(erpCheck.attempt) || erpCheck.attempt.extracting
         || erpCheck.attempt.soNo !== erpCheck.soNo || soKey(soNo) !== erpCheck.soNo) return
     const adopted = adoptErpLineUnits(erpCheck.erp, draftLines)
-    onAdopt(autoMatchLines(adopted.lines, rangeProducts))
+    onAdopt(autoMatchLines(adopted.lines, erpCheck.attempt.products))
     setErpCheck({ ...erpCheck, adopted: true, defaultedLineNumbers: adopted.defaultedLineNumbers })
   }
 

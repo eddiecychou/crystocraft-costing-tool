@@ -1,5 +1,5 @@
 import { packingItemUnit, packingItemTierRemarks } from '../packingUnits'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { CheckCircle2, AlertTriangle, Plus, Trash2, RefreshCw, Package, Star, Pencil, Copy, FileText, ChevronUp, ChevronDown } from 'lucide-react'
 import {
   PL_STATUSES, CARTON_MODES,
@@ -344,7 +344,7 @@ function PalletsEditor({ pallets, onChange }) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function PackingListEditor({ orderId, orderLines }) {
+export default function PackingListEditor({ orderId, orderLines, canReadRange = true }) {
   const packableLines = useMemo(() => (orderLines || []).filter(l => l.packable), [orderLines])
   const unclassified  = useMemo(() => (orderLines || []).filter(l => !l.line_type).length, [orderLines])
 
@@ -358,8 +358,9 @@ export default function PackingListEditor({ orderId, orderLines }) {
   const [loadError, setLoadError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [savedId, setSavedId] = useState(null)
-  const [standardPacking, setStandardPacking] = useState({ status: 'loading' })
-  const [standardPackingAttempt, setStandardPackingAttempt] = useState(0)
+  const [standardPacking, setStandardPacking] = useState({ status: 'idle' })
+  const generation = useRef(null)
+  const packingRequest = useRef(null)
   const [error, setError] = useState('')
   const loadRequest = useRef(0)
   const mounted = useRef(false)
@@ -453,17 +454,33 @@ export default function PackingListEditor({ orderId, orderLines }) {
     }
   }, [orderId])
 
-  useEffect(() => {
-    if (!orderId) return
-    let active = true
+  useLayoutEffect(() => {
+    setStandardPacking({ status: canReadRange ? 'idle' : 'restricted' })
+    return () => { packingRequest.current = null }
+  }, [orderId, canReadRange])
+
+  // A late catalogue response may populate the cache, never replace a changed draft.
+  useLayoutEffect(() => () => { generation.current = null },
+    [activeId, draft, requestedId, saving, packableLines])
+
+  async function fetchStandardPacking() {
+    if (packingRequest.current || !canReadRange) return
+    const request = {}
+    packingRequest.current = request
     setStandardPacking({ status: 'loading' })
-    loadRangeProductsWithPacking().then(products => {
-      if (active) setStandardPacking({ status: 'ready', products })
-    }).catch(err => {
-      if (active) setStandardPacking({ status: err.code === 'permission-denied' ? 'restricted' : 'error' })
-    })
-    return () => { active = false }
-  }, [orderId, standardPackingAttempt])
+    try {
+      const products = await loadRangeProductsWithPacking()
+      if (packingRequest.current !== request) return
+      setStandardPacking({ status: 'ready', products })
+      return products
+    } catch (err) {
+      if (packingRequest.current === request) {
+        setStandardPacking({ status: err.code === 'permission-denied' ? 'restricted' : 'error' })
+      }
+    } finally {
+      if (packingRequest.current === request) packingRequest.current = null
+    }
+  }
 
   async function switchScenario(id, allowDuringMutation = false) {
     if (busy.current && !allowDuringMutation) return
@@ -609,9 +626,13 @@ export default function PackingListEditor({ orderId, orderLines }) {
     })
   }
 
-  function generateFromStandard() {
-    if (standardPacking.status !== 'ready') return
-    const plan = buildFullCartonPlan(packableLines, standardPacking.products).map(c => ({ ...c, pack_mode: 'single', pallet_no: 1 }))
+  async function generateFromStandard() {
+    if (!canGenerate || busy.current || requestedId) return
+    const intent = {}
+    generation.current = intent
+    const products = standardPacking.products ?? await fetchStandardPacking()
+    if (!products || generation.current !== intent || busy.current) return
+    const plan = buildFullCartonPlan(packableLines, products).map(c => ({ ...c, pack_mode: 'single', pallet_no: 1 }))
     if (!activeId) createScenario('Standard carton', plan)
     else setCartons(plan)
   }
@@ -675,7 +696,7 @@ export default function PackingListEditor({ orderId, orderLines }) {
     </div>
   )
 
-  const canGenerate = standardPacking.status === 'ready'
+  const canGenerate = standardPacking.status === 'idle' || standardPacking.status === 'ready'
   const standardPackingStatus = !canGenerate && (
     <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-ink-60">
       {standardPacking.status === 'loading' && 'Loading standard packing…'}
@@ -684,7 +705,7 @@ export default function PackingListEditor({ orderId, orderLines }) {
         <>
           <span>Standard packing could not load. You can enter cartons manually.</span>
           <button type="button" className="text-brand-600 hover:text-brand-800"
-            onClick={() => setStandardPackingAttempt(attempt => attempt + 1)}>
+            onClick={fetchStandardPacking}>
             Retry standard packing
           </button>
         </>

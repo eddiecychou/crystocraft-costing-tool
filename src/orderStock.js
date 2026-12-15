@@ -20,10 +20,10 @@ import { postMovement, stageStockMovement } from './stockLedger'
 // Load everything needed to explode ONE order: full range products (with BOM),
 // the component library (id + stock), and the order's persisted lines. Lines are
 // read fresh from Firestore so we always issue the saved truth, never unsaved edits.
-async function loadContext(orderId) {
+async function loadContext(orderId, library) {
   const [prodSnap, lib, lineSnap] = await Promise.all([
     getDocs(collection(db, 'range_products')),
-    loadComponents(),
+    library,
     getDocs(collection(db, 'orders', orderId, 'lines')),
   ])
   const products = prodSnap.docs.map(d => ({ id: d.id, ...d.data() }))
@@ -34,8 +34,8 @@ async function loadContext(orderId) {
 // Preview the issue for an order: the per-component quantities that WOULD be
 // deducted, plus anything that can't be issued (figurine codes not in the range,
 // or lines with no BOM). Non-mutating.
-export async function computeOrderIssue(orderId) {
-  const { products, lib, lines } = await loadContext(orderId)
+export async function computeOrderIssue(orderId, library = loadComponents()) {
+  const { products, lib, lines } = await loadContext(orderId, library)
   const { rows, warnings, unmatched } = computeRequirements({ lines, products, lib })
   const idByCode = {}
   for (const c of lib) if (c.code) idByCode[c.code.toUpperCase()] = c.id

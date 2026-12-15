@@ -34,7 +34,7 @@ const stubs={
  export const getDoc=async p=>{if(p.includes('client_quotes')&&f().quote)return{id:p.at(-1),exists:()=>true,data:()=>f().quote};if(!p.includes('orders'))throw Error('Unexpected document read');return{id:p.at(-1),exists:()=>true,data:()=>f().order}};
  export const getDocs=async path=>{
    const data=f();
-   if(path.includes('range_products'))return {docs:(data.rangeProducts||[]).map(({id,...product})=>({id,data:()=>product}))};
+   if(path.includes('range_products'))return {docs:(await data.readRangeProducts?.()||data.rangeProducts||[]).map(({id,...product})=>({id,data:()=>product}))};
    if(path.includes('client_quotes')&&data.quote)return {docs:(data.quoteItems||[]).map((item,i)=>({id:'quote-item-'+i,data:()=>item}))};
    if(JSON.stringify(path).includes('"orders"'))return {docs:data.lines.map(line=>({id:line.id,ref:line.id,data:()=>line}))};
    return {docs:[]};
@@ -1567,4 +1567,40 @@ test('own server invoice metadata can advance the base without erasing unsaved c
   assert.equal(f.orderWrites[0].data.edit_revision,3)
   assert.equal(f.orderWrites[0].data.customer_po,'Keep my unsaved PO')
   assert.equal(f.orderWrites[0].data.erp_si_no,'SI-FICTIONAL')
+})
+
+test('Range read budget for opening an order and matching twice', async () => {
+  const budget = await (await import('./shipping-range-budget.mjs')).rangeBudget()
+  f.readRangeProducts = budget.read
+  try {
+    await render()
+    await act(async () => budget.settle())
+    const opening = [...budget.counts]
+    await click(reconciliationButton('Re-match'))
+    await act(async () => budget.settle())
+    await click(reconciliationButton('Re-match'))
+    await act(async () => budget.settle())
+    console.log('Order opening / cumulative after matching twice', opening, budget.counts)
+    assert.deepEqual(opening, [])
+    assert.deepEqual(budget.counts, [300])
+  } finally { await budget.close() }
+})
+
+test('failed Re-match keeps the saved match and the next click retries', async () => {
+  let calls = 0
+  f.readRangeProducts = async () => {
+    if (++calls === 1) throw Error('Fictional outage')
+    return [{ id: 'new', design_code: 'D0001', format_code: '001', description: 'Updated match' }]
+  }
+  f.lines = [{ ...f.lines[0], item_code: 'D0001-001-C', line_type: 'range', match_status: 'matched',
+    matched_product_ref: { collection: 'range_products', id: 'old', name: 'Saved match' } }]
+  await render()
+  await click(reconciliationButton('Re-match'))
+  assert.match(host.textContent, /Range unavailable/)
+  assert.match(lineCard(0).textContent, /Saved match/)
+  await click(reconciliationButton('Re-match'))
+  assert.equal(calls, 2)
+  assert.doesNotMatch(host.textContent, /Range unavailable/)
+  assert.match(lineCard(0).textContent, /Updated match/)
+  assert.deepEqual(f.lineWrites, [])
 })

@@ -62,9 +62,9 @@ before(async()=>{
  dom.window.print=()=>{prints++}
 })
 after(async()=>{URL.createObjectURL=origCreate;URL.revokeObjectURL=origRevoke;dom.window.close();await rm(scratch,{recursive:true,force:true});delete globalThis.__packingFixture;delete globalThis.__packingWrites})
-async function withPage(kind,fn){
+async function withPage(kind,fn,props={}){
  downloaded=null;const host=document.createElement('div');document.body.append(host);const root=createRoot(host)
- try{await act(async()=>root.render(React.createElement(pages[kind],{orderId:'order',orderLines:lines})));await act(async()=>{await new Promise(r=>setTimeout(r,0))});await fn(host)}finally{await act(async()=>root.unmount());host.remove()}
+ try{await act(async()=>root.render(React.createElement(pages[kind],{orderId:'order',orderLines:lines,...props})));await act(async()=>{await new Promise(r=>setTimeout(r,0))});await fn(host)}finally{await act(async()=>root.unmount());host.remove()}
 }
 async function excel(host,label='Download Excel'){
  const button=[...host.querySelectorAll('button')].find(b=>b.textContent===label);assert.ok(button,label)
@@ -109,6 +109,8 @@ test('a pending or failed standard lookup leaves saved packing editing available
   try {
     await withPage('editor', async host => {
       const button = name => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === name)
+      assert.equal(calls, 0)
+      await act(async () => button('Re-generate from standard').click())
       assert.match(host.textContent, /Loading standard packing/)
       assert.equal(button('Save packing list').disabled, false)
       assert.equal(button('Export PDF').disabled, false)
@@ -270,4 +272,80 @@ for(const lang of ['en','zh'])test(`PO PDF and Excel exclude legacy catalogue me
   assert.equal(ws.getCell('B12').value,'Crystocraft Range sample');assert.equal(ws.getCell('C12').value,10);assert.equal(ws.getCell('D12').value,'pair');assert.equal(ws.getCell('F12').value,200);assert.equal(ws.getCell('G12').value,'Original tier remark')
   assert.doesNotMatch(JSON.stringify(ws.model),/Figurine Gifts|Gift Range/)
  })}finally{fixture.po.lines=original}
+})
+
+test('Range read budget for opening packing and generating twice', async () => {
+  const budget = await (await import('./shipping-range-budget.mjs')).rangeBudget()
+  fixture.readStandardPacking = budget.read
+  try {
+    await withPage('editor', async host => {
+      await act(async () => budget.settle())
+      const generate = () => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Re-generate from standard')
+      const opening = [...budget.counts]
+      await act(async () => generate().click())
+      await act(async () => budget.settle())
+      await act(async () => generate().click())
+      await act(async () => budget.settle())
+      console.log('Packing opening / cumulative after generating twice', opening, budget.counts)
+      assert.deepEqual(opening, [])
+      assert.deepEqual(budget.counts, [300])
+    })
+  } finally { delete fixture.readStandardPacking; await budget.close() }
+})
+
+test('delayed standard packing does not overwrite manually edited contents', async () => {
+  let release
+  fixture.readStandardPacking = () => new Promise(resolve => { release = resolve })
+  try {
+    await withPage('editor', async host => {
+      const generate = () => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Re-generate from standard')
+      await act(async () => generate().click())
+      const description = () => host.querySelector('[placeholder="Description"]')
+      await act(async () => {
+        const input = description()
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, 'Edited while loading')
+        input.dispatchEvent(new window.Event('input', { bubbles: true }))
+      })
+      await act(async () => release([]))
+      assert.equal(description().value, 'Edited while loading')
+      await act(async () => generate().click())
+      assert.equal(description().value, 'Sample pcs')
+    })
+  } finally { delete fixture.readStandardPacking }
+})
+
+test('Shipping-only staff retain manual packing and exports without a catalogue query', async () => {
+  let calls = 0
+  fixture.readStandardPacking = async () => { calls++; return [] }
+  try {
+    await withPage('editor', async host => {
+      const button = name => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === name)
+      assert.match(host.textContent, /requires catalogue access/)
+      assert.equal(button('Re-generate from standard').disabled, true)
+      assert.equal(button('Save packing list').disabled, false)
+      assert.equal(button('Export PDF').disabled, false)
+      assert.equal(calls, 0)
+    }, { canReadRange: false })
+  } finally { delete fixture.readStandardPacking }
+})
+
+test('late standard packing cannot replace a different scenario', async () => {
+  let release
+  fixture.readStandardPacking = () => new Promise(resolve => { release = resolve })
+  fixture.scenarios = [fixture.pl, { id: 'B', label: 'Plan B', order_id: 'order' }]
+  fixture.scenarioCartons = { B: [{ ...fixture.cartons[0], id: 'carton-B',
+    contents: [{ ...fixture.cartons[0].contents[0], description: 'Plan B contents' }] }] }
+  try {
+    await withPage('editor', async host => {
+      const click = name => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === name).click())
+      await click('Re-generate from standard')
+      await click('Plan B')
+      await act(async () => release([]))
+      assert.equal(host.querySelector('[placeholder="Description"]').value, 'Plan B contents')
+    })
+  } finally {
+    delete fixture.readStandardPacking
+    delete fixture.scenarios
+    delete fixture.scenarioCartons
+  }
 })
