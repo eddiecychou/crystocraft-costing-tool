@@ -481,7 +481,11 @@ export default function RangeForm() {
   const [lightbox, setLightbox] = useState(null)
   const [pickerFor, setPickerFor] = useState(null)
   const [pickerUrl, setPickerUrl] = useState('')
-  const [catOptions, setCatOptions] = useState({ design: [], product: [] })
+  const [catOptions, setCatOptions] = useState(() => ({
+    design: [...RANGE_DESIGN_TYPES].sort((a, b) => a.localeCompare(b)),
+    product: [...RANGE_PRODUCT_TYPES].sort((a, b) => a.localeCompare(b)),
+  }))
+  const categoriesRequested = useRef(false)
   const { colors: libColors, setColors: setLibColors } = useCrystalColors()
   const colorLookup = colorMap(libColors)
   const { components: libComponents } = useComponents()
@@ -614,10 +618,13 @@ export default function RangeForm() {
     return !b || ['D', 'U', 'M'].includes(b)   // unknown/empty defaults to allowed
   }
 
-  // Pull the distinct categories already used in the system so the
-  // datalists suggest existing names (avoids near-duplicate / plural drift).
-  useEffect(() => {
-    getDocs(collection(db, 'range_products')).then(snap => {
+  // Both free-text fields share one lookup per editor visit. Keep the query
+  // unordered so legacy products without a design code still contribute.
+  async function loadCategories() {
+    if (categoriesRequested.current) return
+    categoriesRequested.current = true
+    try {
+      const snap = await getDocs(collection(db, 'range_products'))
       const design = new Set(RANGE_DESIGN_TYPES)
       const product = new Set(RANGE_PRODUCT_TYPES)
       snap.forEach(s => {
@@ -629,8 +636,11 @@ export default function RangeForm() {
       })
       const sort = set => [...set].sort((a, b) => a.localeCompare(b))
       setCatOptions({ design: sort(design), product: sort(product) })
-    }).catch(() => {})
-  }, [])
+    } catch {
+      // Keep the built-in suggestions and typed values. Retry on next focus.
+      categoriesRequested.current = false
+    }
+  }
 
   useEffect(() => {
     if (isNew) return
@@ -1081,7 +1091,7 @@ export default function RangeForm() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="label">Design Cat</label>
-              <input className="input" list="design-types" value={form.design_type}
+              <input className="input" list="design-types" onFocus={loadCategories} value={form.design_type}
                      onChange={set('design_type')} placeholder="Butterfly, Bird…" />
               <datalist id="design-types">
                 {catOptions.design.map(t => <option key={t} value={t} />)}
@@ -1089,7 +1099,7 @@ export default function RangeForm() {
             </div>
             <div>
               <label className="label">Product Cat</label>
-              <input className="input" list="product-types" value={form.product_type}
+              <input className="input" list="product-types" onFocus={loadCategories} value={form.product_type}
                      onChange={set('product_type')} placeholder="Figurine, Music Box…" />
               <datalist id="product-types">
                 {catOptions.product.map(t => <option key={t} value={t} />)}
