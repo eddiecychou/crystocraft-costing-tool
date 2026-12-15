@@ -2,7 +2,7 @@ import { ocDateOnly } from './ocTime.js'
 import { useState, useEffect } from 'react'
 import {
   collection, doc, getDoc, getDocs, getDocsFromServer, setDoc, deleteDoc,
-  onSnapshot, query, orderBy, serverTimestamp, writeBatch, increment, runTransaction,
+  onSnapshot, query, orderBy, limit, serverTimestamp, writeBatch, increment, runTransaction,
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { sameFirestoreValue } from './firestoreValue'
@@ -551,7 +551,8 @@ export async function importStockList(rows, rangeProducts) {
 // One-time migration of the old settings/components doc-array into the
 // collection. Idempotent: does nothing if the collection already has rows.
 export async function migrateLegacyComponents() {
-  const existing = await getDocs(COL())
+  // Any document blocks the legacy import, even one without a code.
+  const existing = await getDocs(query(COL(), limit(1)))
   if (!existing.empty) return 0
   const snap = await getDoc(LEGACY_DOC())
   const arr = snap.exists() ? snap.data().components : []
@@ -564,15 +565,25 @@ export function useComponents() {
   const [components, setComponents] = useState([])
   const [loading, setLoading] = useState(true)
   useEffect(() => {
-    let unsub = () => {}
-    migrateLegacyComponents().finally(() => {
+    let active = true
+    let unsub
+    function subscribe() {
+      if (!active) return
       unsub = onSnapshot(
         query(COL(), orderBy('code')),
         snap => { setComponents(snap.docs.map(fromDoc)); setLoading(false) },
         () => setLoading(false),
       )
+    }
+    // Keep live inventory available even if the legacy check fails.
+    migrateLegacyComponents().then(subscribe, error => {
+      if (active) console.warn('Range component migration check failed', error.code || error.name)
+      subscribe()
     })
-    return () => unsub()
+    return () => {
+      active = false
+      unsub?.()
+    }
   }, [])
   return { components, loading }
 }
