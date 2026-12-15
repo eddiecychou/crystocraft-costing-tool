@@ -22,6 +22,7 @@ import LoadingBar from '../components/LoadingBar'
 import QuoteExport from '../components/QuoteExport'
 import { listBankAccounts, formatBankDetails } from '../bankAccounts'
 import { quoteItemKey, hasIncompleteRangeLine } from '../rangeQuote'
+import { createQuoteCatalogues, verifyQuoteChoices } from '../quotePickerCatalogues'
 import QuoteProductPicker from '../components/QuoteProductPicker'
 import { customQuoteLine, prepareQuoteDraftProducts, editGiftLines } from '../quoteItems'
 import useQuoteDraft from '../hooks/useQuoteDraft'
@@ -44,6 +45,7 @@ function QuoteEditor({ id, uid }) {
   const patchQuote = patch => edit(state => ({ ...state, quote: { ...state.quote, ...patch } }))
   const changeItems = fn => edit(state => ({ ...state, items: fn(state.items) }))
   const patchItem = (id, patch) => changeItems(rows => rows.map(row => row.id === id ? { ...row, ...patch } : row))
+  const [catalogues] = useState(createQuoteCatalogues)
   const [showProductPicker, setShowProductPicker] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showExport, setShowExport] = useState(false)
@@ -104,7 +106,8 @@ function QuoteEditor({ id, uid }) {
     changeItems(() => updated)
   }
 
-  async function handleAddProducts(products) {
+  async function handleAddProducts(products, reused) {
+    if (reused.length) await verifyQuoteChoices(reused)
     const additions = await prepareQuoteDraftProducts(quote, items, products)
     if (additions.length) changeItems(rows => [...rows, ...additions])
     setShowProductPicker(false)
@@ -343,6 +346,7 @@ function QuoteEditor({ id, uid }) {
       {showProductPicker && (
         <QuoteProductPicker
           key={id}
+          catalogues={catalogues}
           existingKeys={items.map(quoteItemKey).filter(Boolean)}
           onAdd={handleAddProducts}
           onClose={() => setShowProductPicker(false)}

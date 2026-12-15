@@ -1,39 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
-import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { Check, Package } from 'lucide-react'
-import { db } from '../firebase'
-import { rangeQuoteChoices } from '../rangeQuote'
+import { sameQuoteChoice } from '../quotePickerCatalogues'
 import { filterQuoteChoices } from '../quoteProductSearch'
 
-export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
-  const [products, setProducts] = useState([])
-  const [rangeProducts, setRangeProducts] = useState([])
+export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, onClose }) {
+  const [lists, setLists] = useState({})
   const [catalogue, setCatalogue] = useState('products')
   const [selected, setSelected] = useState([])
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState({ products: true, range_products: false })
-  const [errors, setErrors] = useState({})
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState('')
-  const requested = useRef(new Set())
   const pendingAdd = useRef(false)
 
+  const candidates = lists[catalogue]?.rows
+  const loading = lists[catalogue] === undefined
+
+  const requested = useRef(new Set())
   useEffect(() => {
     if (requested.current.has(catalogue)) return
     requested.current.add(catalogue)
-    setLoading(s => ({ ...s, [catalogue]: true }))
-    const request = catalogue === 'products'
-      ? getDocs(query(collection(db, 'products'), orderBy('name')))
-      : getDocs(collection(db, 'range_products'))
-    request.then(snap => {
-      if (catalogue === 'products') setProducts(snap.docs.map(d => ({ id: d.id, ...d.data(), source: 'products', key: `products:${d.id}` })))
-      else setRangeProducts(snap.docs.flatMap(d => rangeQuoteChoices({ id: d.id, ...d.data() })))
-    }).catch(() => setErrors(s => ({ ...s, [catalogue]: `${catalogue === 'products' ? 'Corporate gifts' : 'Crystocraft Range'} could not be loaded.` })))
-      .finally(() => setLoading(s => ({ ...s, [catalogue]: false })))
+    load(catalogue)
   }, [catalogue])
 
-  const candidates = catalogue === 'products' ? products : rangeProducts
-  const filtered = filterQuoteChoices(candidates, search, existingKeys)
+  async function load(key, refresh = false) {
+    setAddError('')
+    setLists(prev => ({ ...prev, [key]: undefined }))
+    const result = await catalogues[key](refresh).catch(() => null)
+    if (refresh && result) {
+      const byKey = new Map(result.rows.map(row => [row.key, row]))
+      const changed = selected.filter(p => p.source === key && !sameQuoteChoice(p, byKey.get(p.key)))
+      if (changed.length) {
+        setSelected(prev => prev.filter(p => !changed.includes(p)))
+        setAddError('Some selected products changed or were removed. Please review and reselect them.')
+      }
+    }
+    setLists(prev => ({ ...prev, [key]: result }))
+  }
+
+  const checkingSelection = selected.some(p => !lists[p.source])
+  const filtered = filterQuoteChoices(candidates || [], search, existingKeys)
 
   function toggle(p) {
     setAddError('')
@@ -45,12 +50,12 @@ export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
   }
 
   async function addSelection() {
-    if (pendingAdd.current || !selected.length) return
+    if (pendingAdd.current || checkingSelection || !selected.length) return
     pendingAdd.current = true
     setAdding(true)
     setAddError('')
     try {
-      await onAdd(selected)
+      await onAdd(selected, selected.filter(p => lists[p.source].reused))
     } catch (error) {
       setAddError(error?.code || !error?.message
         ? 'Could not confirm the save. Retry to check which products were saved.'
@@ -66,7 +71,11 @@ export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
       <div className="absolute inset-0 bg-black/40" />
       <div className="relative bg-white rounded-none shadow-xl w-full max-w-lg flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
         <div className="p-4 border-b border-warm-grey">
-          <h2 className="text-ink mb-3">Add Products to Quote</h2>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h2 className="text-ink">Add Products to Quote</h2>
+            {!loading && <button type="button" className="text-xs text-brand-600 hover:underline"
+              disabled={adding} onClick={() => load(catalogue, true)}>{candidates ? 'Refresh' : 'Retry'}</button>}
+          </div>
           <div className="grid grid-cols-2 gap-2 mb-3" role="tablist" aria-label="Product catalogue">
             {[["products", "Corporate Gifts"], ["range_products", "Crystocraft Range"]].map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={catalogue === key}
@@ -85,10 +94,10 @@ export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
         </div>
 
         <div className="overflow-y-auto flex-1 p-2">
-          {loading[catalogue] ? (
+          {loading ? (
             <p className="text-sm text-ink-60 text-center py-8">Loading…</p>
-          ) : errors[catalogue] ? (
-            <p className="text-sm text-red-600 text-center py-8">{errors[catalogue]} Close and try again.</p>
+          ) : lists[catalogue] === null ? (
+            <p className="text-sm text-red-600 text-center py-8">{catalogue === 'products' ? 'Corporate gifts' : 'Crystocraft Range'} could not be loaded.</p>
           ) : filtered.length === 0 ? (
             <p className="text-sm text-ink-60 text-center py-8">No products found.</p>
           ) : filtered.map(p => {
@@ -117,7 +126,7 @@ export default function QuoteProductPicker({ existingKeys, onAdd, onClose }) {
           <p className="text-sm text-ink-60">{selected.length} selected</p>
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" disabled={adding} onClick={close}>Cancel</button>
-            <button type="button" className="btn-primary" disabled={adding || selected.length === 0} onClick={addSelection}>
+            <button type="button" className="btn-primary" disabled={adding || checkingSelection || selected.length === 0} onClick={addSelection}>
               {adding ? 'Adding…' : `Add ${selected.length || ''} Product${selected.length !== 1 ? 's' : ''}`}
             </button>
           </div>

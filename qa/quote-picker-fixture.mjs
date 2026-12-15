@@ -9,6 +9,11 @@ const stubs = {
   firebase: 'export const db = {}',
   firestore: `
     export const collection = (_, name) => name
+    export const doc = (_, source, id) => ({parent:{id:source},id})
+    export const getDocFromServer = async ref => {
+      const row = (await getDocs(ref.parent.id)).docs.find(d => d.id === ref.id)
+      return { ...row, exists: () => !!row }
+    }
     export const orderBy = name => name
     export const query = name => name
     export const getDocs = async name => ({ docs: name === 'products'
