@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
-import { useComponents } from '../criticalComponents'
 import { Puzzle, Package, X } from 'lucide-react'
 import { useT } from '../i18n'
 
@@ -27,14 +26,36 @@ async function loadCorpComponents() {
   return out
 }
 
-export default function ComponentLinkPicker({ onPick, onClose }) {
+// Share the in-flight request when the user closes and reopens on another line.
+// An empty result is valid. A failed request must be retryable.
+export function createCorpComponentLoader() {
+  let pending
+  return function load(refresh = false) {
+    if (!pending || refresh) {
+      const request = loadCorpComponents()
+      pending = request
+      request.catch(() => { if (pending === request) pending = null })
+    }
+    return pending
+  }
+}
+
+export default function ComponentLinkPicker({ rangeComps, loadCorp, onPick, onClose }) {
   const t = useT()
-  const { components: rangeComps } = useComponents()
+  const [attempt, setAttempt] = useState(0)
   const [corp, setCorp] = useState(null)   // null = loading
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState('corp')   // corp | range
 
-  useEffect(() => { loadCorpComponents().then(setCorp).catch(() => setCorp([])) }, [])
+  useEffect(() => {
+    let active = true
+    setCorp(null)
+    loadCorp(attempt > 0).then(
+      rows => { if (active) setCorp(rows) },
+      () => { if (active) setCorp(false) },
+    )
+    return () => { active = false }
+  }, [loadCorp, attempt])
 
   const corpFiltered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -54,6 +75,10 @@ export default function ComponentLinkPicker({ onPick, onClose }) {
       <div className="bg-white rounded-none shadow-lg w-full max-w-lg flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-warm-grey">
           <h2 className="text-base">{t('Link to a component')}</h2>
+          {tab === 'corp' && Array.isArray(corp) && (
+            <button type="button" className="ml-auto mr-4 text-xs text-brand-600 hover:underline"
+                    onClick={() => setAttempt(n => n + 1)}>{t('Refresh')}</button>
+          )}
           <button onClick={onClose} className="text-ink-60 hover:text-ink-70"><X size={18} /></button>
         </div>
 
@@ -73,6 +98,12 @@ export default function ComponentLinkPicker({ onPick, onClose }) {
         <div className="overflow-y-auto px-2 py-2 flex-1">
           {tab === 'corp' ? (
             corp == null ? <p className="text-sm text-ink-60 text-center py-8">{t('Loading components…')}</p>
+            : corp === false ? (
+              <p role="alert" className="text-sm text-center py-8">
+                {t('Could not load Corporate Gift components.')} <button type="button" className="text-brand-600 underline"
+                  onClick={() => setAttempt(n => n + 1)}>{t('Retry')}</button>
+              </p>
+            )
             : corpFiltered.length === 0 ? <p className="text-sm text-ink-60 text-center py-8">{t('No matching components.')}</p>
             : corpFiltered.map(c => (
               <button key={`${c.product_id}:${c.component_id}`} onClick={() => onPick({ type: 'corp', product_id: c.product_id, component_id: c.component_id, label: c.component_name })}

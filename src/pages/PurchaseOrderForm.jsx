@@ -1,5 +1,5 @@
 import { ocDateOnly } from '../ocTime.js'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { collection, doc, addDoc, getDoc, getDocs, query, orderBy, serverTimestamp, runTransaction } from 'firebase/firestore'
 import { db, authHeader } from '../firebase'
@@ -8,7 +8,7 @@ import { CURRENCIES, PO_PAYMENT_TERMS, PO_UNITS } from '../constants'
 import { fmtMoney } from '../currency'
 import { emptyLine, lineAmount, poTotals, cleanLines, linkedComponentIds, emptyAdjustment, cleanAdjustments } from '../purchaseOrders'
 import { allocatePuNo } from '../puNumber'
-import ComponentLinkPicker from '../components/ComponentLinkPicker'
+import ComponentLinkPicker, { createCorpComponentLoader } from '../components/ComponentLinkPicker'
 import { Trash2, Plus, FileInput, FolderOpen, FileText, Link2, X } from 'lucide-react'
 import { useT } from '../i18n'
 import { poCodeChange, poStockIdentity } from '../poReceiptModel.js'
@@ -50,6 +50,8 @@ export default function PurchaseOrderForm() {
   const [params] = useSearchParams()
   const fromId = params.get('from')   // duplicate/reorder source
   const { components } = useComponents()
+  // One lazy catalogue per order visit, including new and duplicated POs.
+  const loadCorp = useMemo(() => createCorpComponentLoader(), [id, fromId])
 
   const [suppliers, setSuppliers] = useState([])
   const [form, setForm] = useState({
@@ -567,7 +569,7 @@ export default function PurchaseOrderForm() {
       </form>
 
       {linkingUid && (
-        <ComponentLinkPicker
+        <ComponentLinkPicker rangeComps={components} loadCorp={loadCorp}
           onClose={() => setLinkingUid(null)}
           onPick={picked => { updateLine(linkingUid, { linked: picked }); setLinkingUid(null) }}
         />
