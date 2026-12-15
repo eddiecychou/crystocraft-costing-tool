@@ -7,6 +7,7 @@ import LoadingBar from '../components/LoadingBar'
 import ImageGallery from '../components/ImageGallery'
 import { IMAGE_TYPES, productStatusOf } from '../constants'
 import { Star, X } from 'lucide-react'
+import { createCorpComponentLoader, useCorpComponents } from '../hooks/useCorpComponents'
 import useScrollMemory from '../hooks/useScrollMemory'
 import { useCan } from '../access'
 import { RETAIL_TAG } from '../domain/customer'
@@ -31,8 +32,6 @@ export default function ProductDetail() {
 
   // Copy-existing picker state
   const [showPicker, setShowPicker]       = useState(false)
-  const [allComponents, setAllComponents] = useState([])
-  const [pickerSearch, setPickerSearch]   = useState('')
   const [copying, setCopying]             = useState(false)
   const remember = useScrollMemory(`product-${id}`, !loading)
 
@@ -47,6 +46,7 @@ export default function ProductDetail() {
   // otherwise). Without it, don't subscribe (the read would permission-deny)
   // and the Components card + Duplicate are hidden below.
   const isSupplySide = can('supply')
+  const loadCorp = useMemo(() => isSupplySide ? createCorpComponentLoader(id) : null, [id, isSupplySide])
   useEffect(() => {
     if (!isSupplySide) return
     const q = query(collection(db, 'products', id, 'components'), orderBy('sort_order'))
@@ -141,22 +141,6 @@ export default function ProductDetail() {
     } finally {
       setDuplicating(false)
     }
-  }
-
-  async function openPicker() {
-    setPickerSearch('')
-    setShowPicker(true)
-    if (allComponents.length > 0) return
-    // Fetch all products, then their components — avoids collectionGroup index requirement
-    const productsSnap = await getDocs(query(collection(db, 'products'), orderBy('name')))
-    const items = []
-    await Promise.all(productsSnap.docs.map(async pDoc => {
-      const compSnap = await getDocs(collection(db, 'products', pDoc.id, 'components'))
-      compSnap.docs.forEach(d => {
-        items.push({ id: d.id, ...d.data(), _productId: pDoc.id, _productName: pDoc.data().name || pDoc.id })
-      })
-    }))
-    setAllComponents(items)
   }
 
   async function handleCopyComponent(comp) {
@@ -260,7 +244,7 @@ export default function ProductDetail() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm text-ink-80">Bill of Materials</h2>
               <div className="flex gap-2">
-                <button onClick={openPicker} className="btn-secondary text-xs py-1 px-3">+ Copy Existing</button>
+                <button onClick={() => setShowPicker(true)} className="btn-secondary text-xs py-1 px-3">+ Copy Existing</button>
                 <Link to={`/products/${id}/components/new`} onClick={remember} className="btn-primary text-xs py-1 px-3">+ New</Link>
               </div>
             </div>
@@ -348,12 +332,8 @@ export default function ProductDetail() {
       )}
 
       {/* Copy-existing component picker modal */}
-      {showPicker && (
-        <ComponentPicker
-          allComponents={allComponents}
-          currentProductId={id}
-          search={pickerSearch}
-          onSearchChange={setPickerSearch}
+      {showPicker && loadCorp && (
+        <ComponentPicker key={id} loadCorp={loadCorp}
           onSelect={handleCopyComponent}
           onClose={() => setShowPicker(false)}
           copying={copying}
@@ -363,22 +343,23 @@ export default function ProductDetail() {
   )
 }
 
-function ComponentPicker({ allComponents, currentProductId, search, onSearchChange, onSelect, onClose, copying }) {
+function ComponentPicker({ loadCorp, onSelect, onClose, copying }) {
+  const [search, setSearch] = useState('')
+  const { corp, refresh } = useCorpComponents(loadCorp)
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
-    return allComponents
-      .filter(c => c._productId !== currentProductId)
+    return (corp || [])
       .filter(c =>
         !q ||
         c.name?.toLowerCase().includes(q) ||
         c._productName?.toLowerCase().includes(q) ||
         c.spec?.toLowerCase().includes(q)
       )
-  }, [allComponents, currentProductId, search])
+  }, [corp, search])
 
   // Group by product
   const grouped = useMemo(() => {
-    const map = {}
+    const map = Object.create(null)
     for (const c of filtered) {
       if (!map[c._productName]) map[c._productName] = []
       map[c._productName].push(c)
@@ -391,6 +372,10 @@ function ComponentPicker({ allComponents, currentProductId, search, onSearchChan
       <div className="bg-white rounded-none shadow-xl w-full max-w-lg flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-warm-grey">
           <h2 className=" text-ink">Copy Existing Component</h2>
+          {Array.isArray(corp) && (
+            <button type="button" disabled={copying} onClick={refresh}
+              className="ml-auto mr-4 text-xs text-brand-600 hover:underline">Refresh</button>
+          )}
           <button onClick={onClose} className="text-ink-60 hover:text-ink-70 text-xl leading-none">×</button>
         </div>
 
@@ -401,13 +386,19 @@ function ComponentPicker({ allComponents, currentProductId, search, onSearchChan
             placeholder="Search by name, product, or spec…"
             className="input"
             value={search}
-            onChange={e => onSearchChange(e.target.value)}
+            onChange={e => setSearch(e.target.value)}
           />
         </div>
 
         <div className="overflow-y-auto flex-1">
-          {allComponents.length === 0 ? (
+          {corp === null ? (
             <p className="text-center text-sm text-ink-60 py-10">Loading components…</p>
+          ) : corp === false ? (
+            <p role="alert" className="text-center text-sm py-10">
+              Could not load components. <button type="button" className="text-brand-600 underline" onClick={refresh}>Retry</button>
+            </p>
+          ) : corp.length === 0 ? (
+            <p className="text-center text-sm text-ink-60 py-10">No components available from other products.</p>
           ) : grouped.length === 0 ? (
             <p className="text-center text-sm text-ink-60 py-10">No matching components found.</p>
           ) : (
@@ -418,7 +409,7 @@ function ComponentPicker({ allComponents, currentProductId, search, onSearchChan
                 </p>
                 {comps.map(c => (
                   <button
-                    key={c.id}
+                    key={c._productId + "/" + c.id}
                     disabled={copying}
                     onClick={() => onSelect(c)}
                     className="w-full text-left px-4 py-3 hover:bg-brand-50 transition-colors border-b border-warm-grey last:border-0"

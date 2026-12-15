@@ -5,6 +5,8 @@ import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage
 import { db, storage, authHeader } from '../firebase'
 import { CURRENCIES } from '../constants'
 import { FolderOpen, Paperclip, FileText, X, Copy, ChevronUp, ChevronDown } from 'lucide-react'
+import { createPickerLoader, usePickerRows } from '../hooks/usePickerRows'
+import { loadPreviousCorporateQuotes } from '../previousCorporateQuotes'
 import ConfirmDialog from '../components/ConfirmDialog'
 import SupplierUnitCostInput from '../components/SupplierUnitCostInput'
 import {
@@ -48,8 +50,7 @@ function SupplierQuoteEditor({ mode }) {
 
   const [suppliers, setSuppliers] = useState([])
   const [showCopyPicker, setShowCopyPicker] = useState(false)
-  const [allPreviousQuotes, setAllPreviousQuotes] = useState([])
-  const [pickerLoaded, setPickerLoaded] = useState(false)
+  const loadPrevious = useMemo(() => createPickerLoader(loadPreviousCorporateQuotes), [])
 
   const [form, setForm] = useState({
     supplier_id: '',
@@ -246,33 +247,6 @@ function SupplierQuoteEditor({ mode }) {
     await extractFromFile(files[0].file)
   }
 
-  async function openCopyPicker() {
-    setShowCopyPicker(true)
-    if (pickerLoaded) return
-    // Fetch all products → all components → all supplier quotes
-    const productsSnap = await getDocs(query(collection(db, 'products'), orderBy('name')))
-    const all = []
-    await Promise.all(productsSnap.docs.map(async pDoc => {
-      const compsSnap = await getDocs(collection(db, 'products', pDoc.id, 'components'))
-      await Promise.all(compsSnap.docs.map(async cDoc => {
-        const qSnap = await getDocs(query(
-          collection(db, 'products', pDoc.id, 'components', cDoc.id, 'supplier_quotes'),
-          orderBy('createdAt', 'desc')
-        ))
-        qSnap.docs.forEach(qDoc => {
-          all.push({
-            id: qDoc.id,
-            ...qDoc.data(),
-            _productName: pDoc.data().name || '',
-            _componentName: cDoc.data().name || '',
-          })
-        })
-      }))
-    }))
-    setAllPreviousQuotes(all)
-    setPickerLoaded(true)
-  }
-
   function applyQuote(q) {
     setForm(f => ({
       ...f,
@@ -408,7 +382,7 @@ function SupplierQuoteEditor({ mode }) {
       {/* Copy from previous quote */}
       {!isEdit && !isRange && (
         <div className="flex justify-end mb-3">
-          <button type="button" disabled={loading} onClick={openCopyPicker} className="btn-secondary text-sm inline-flex items-center gap-1.5">
+          <button type="button" disabled={loading} onClick={() => setShowCopyPicker(true)} className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <Copy size={14} />Copy from Previous Quote
           </button>
         </div>
@@ -639,8 +613,7 @@ function SupplierQuoteEditor({ mode }) {
       {/* Copy from previous quote modal */}
       {showCopyPicker && (
         <CopyQuotePicker
-          quotes={allPreviousQuotes}
-          loaded={pickerLoaded}
+          load={loadPrevious}
           onSelect={applyQuote}
           onClose={() => setShowCopyPicker(false)}
         />
@@ -772,7 +745,9 @@ function quoteSignature(q) {
   }
 }
 
-function CopyQuotePicker({ quotes, loaded, onSelect, onClose }) {
+function CopyQuotePicker({ load, onSelect, onClose }) {
+  const { rows, refresh } = usePickerRows(load)
+  const quotes = rows || []
   const [search, setSearch] = useState('')
 
   const filtered = useMemo(() => {
@@ -789,7 +764,7 @@ function CopyQuotePicker({ quotes, loaded, onSelect, onClose }) {
   // Many quotes are copied from one another, so without this the list shows
   // the same price repeated once per component it was applied to.
   const grouped = useMemo(() => {
-    const map = {}
+    const map = Object.create(null)
     for (const q of filtered) {
       const supplierKey = q.supplier_name || 'Unknown Supplier'
       if (!map[supplierKey]) map[supplierKey] = new Map()
@@ -817,7 +792,10 @@ function CopyQuotePicker({ quotes, loaded, onSelect, onClose }) {
       <div className="bg-white rounded-none shadow-xl w-full max-w-lg flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-warm-grey">
           <h2 className=" text-ink">Copy from Previous Quote</h2>
-          <button onClick={onClose} className="text-ink-60 hover:text-ink-70 text-xl leading-none">×</button>
+          {Array.isArray(rows) && (
+            <button type="button" onClick={refresh} className="ml-auto mr-4 text-xs text-brand-600 hover:underline">Refresh</button>
+          )}
+          <button type="button" onClick={onClose} className="text-ink-60 hover:text-ink-70 text-xl leading-none">×</button>
         </div>
 
         <div className="px-4 py-3 border-b border-warm-grey">
@@ -832,8 +810,12 @@ function CopyQuotePicker({ quotes, loaded, onSelect, onClose }) {
         </div>
 
         <div className="overflow-y-auto flex-1">
-          {!loaded ? (
+          {rows === null ? (
             <p className="text-center text-sm text-ink-60 py-10">Loading all quotes…</p>
+          ) : rows === false ? (
+            <p role="alert" className="text-center text-sm py-10">
+              Could not load previous quotes. <button type="button" className="text-brand-600 underline" onClick={refresh}>Retry</button>
+            </p>
           ) : grouped.length === 0 ? (
             <p className="text-center text-sm text-ink-60 py-10">No quotes found.</p>
           ) : grouped.map(([supplierName, qs]) => (

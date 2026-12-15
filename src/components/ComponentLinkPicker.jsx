@@ -1,61 +1,13 @@
-import { useState, useEffect, useMemo } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
-import { db } from '../firebase'
+import { useState, useMemo } from 'react'
+import { useCorpComponents } from '../hooks/useCorpComponents'
 import { Puzzle, Package, X } from 'lucide-react'
 import { useT } from '../i18n'
 
-// Load every corp-gift component (products/{p}/components/{c}). Follows the
-// codebase convention of fanning out over products instead of a collectionGroup
-// query (avoids the extra index + rule). Lazy — only runs when the picker opens.
-async function loadCorpComponents() {
-  const prodSnap = await getDocs(collection(db, 'products'))
-  const out = []
-  await Promise.all(prodSnap.docs.map(async p => {
-    const pName = p.data()?.name || '(unnamed product)'
-    const compSnap = await getDocs(collection(db, 'products', p.id, 'components'))
-    compSnap.docs.forEach(c => {
-      out.push({
-        type: 'corp',
-        product_id: p.id,
-        component_id: c.id,
-        component_name: c.data()?.name || '(unnamed component)',
-        product_name: pName,
-      })
-    })
-  }))
-  return out
-}
-
-// Share the in-flight request when the user closes and reopens on another line.
-// An empty result is valid. A failed request must be retryable.
-export function createCorpComponentLoader() {
-  let pending
-  return function load(refresh = false) {
-    if (!pending || refresh) {
-      const request = loadCorpComponents()
-      pending = request
-      request.catch(() => { if (pending === request) pending = null })
-    }
-    return pending
-  }
-}
-
 export default function ComponentLinkPicker({ rangeComps, loadCorp, onPick, onClose }) {
   const t = useT()
-  const [attempt, setAttempt] = useState(0)
-  const [corp, setCorp] = useState(null)   // null = loading
+  const { corp, refresh } = useCorpComponents(loadCorp)
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState('corp')   // corp | range
-
-  useEffect(() => {
-    let active = true
-    setCorp(null)
-    loadCorp(attempt > 0).then(
-      rows => { if (active) setCorp(rows) },
-      () => { if (active) setCorp(false) },
-    )
-    return () => { active = false }
-  }, [loadCorp, attempt])
 
   const corpFiltered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -77,7 +29,7 @@ export default function ComponentLinkPicker({ rangeComps, loadCorp, onPick, onCl
           <h2 className="text-base">{t('Link to a component')}</h2>
           {tab === 'corp' && Array.isArray(corp) && (
             <button type="button" className="ml-auto mr-4 text-xs text-brand-600 hover:underline"
-                    onClick={() => setAttempt(n => n + 1)}>{t('Refresh')}</button>
+                    onClick={refresh}>{t('Refresh')}</button>
           )}
           <button onClick={onClose} className="text-ink-60 hover:text-ink-70"><X size={18} /></button>
         </div>
@@ -101,7 +53,7 @@ export default function ComponentLinkPicker({ rangeComps, loadCorp, onPick, onCl
             : corp === false ? (
               <p role="alert" className="text-sm text-center py-8">
                 {t('Could not load Corporate Gift components.')} <button type="button" className="text-brand-600 underline"
-                  onClick={() => setAttempt(n => n + 1)}>{t('Retry')}</button>
+                  onClick={refresh}>{t('Retry')}</button>
               </p>
             )
             : corpFiltered.length === 0 ? <p className="text-sm text-ink-60 text-center py-8">{t('No matching components.')}</p>

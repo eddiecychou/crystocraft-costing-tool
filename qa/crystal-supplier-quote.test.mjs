@@ -27,6 +27,8 @@ let scratch, Form, host, root, f, navigate, currentRoute, errors, originalError,
 const stubs = {
   firebase: 'export const db={},storage={};export const authHeader=async()=>{globalThis.__crystalQuote.extractionCalls++;throw Error("Extraction is not authorized in this fixture")};',
   firestore: String.raw`const f=()=>globalThis.__crystalQuote;
+    const unexpectedLookup=()=>{throw Error('Unexpected corporate quote lookup')};
+    export const collectionGroup=unexpectedLookup,documentId=unexpectedLookup;
     const ref=(path)=>({path,id:path.split('/').at(-1)});
     export const collection=(base,...parts)=>ref([base?.path,...parts].filter(Boolean).join('/'));
     export const doc=(base,...parts)=>ref([base?.path,...(parts.length?parts:['new-quote-'+(++f().nextId)])].filter(Boolean).join('/'));

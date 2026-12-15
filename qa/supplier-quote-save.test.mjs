@@ -38,6 +38,8 @@ before(async () => {
           export const useNavigate=()=>to=>globalThis.__quoteSave.destination=to;
           export const Link=({to,children,...p})=>React.createElement('a',{href:to,...p},children);` :
         a.path==='firebase/firestore' ? `
+          const unexpectedLookup=()=>{throw Error('Unexpected corporate quote lookup')};
+          export const collectionGroup=unexpectedLookup,documentId=unexpectedLookup,where=unexpectedLookup;
           const state=()=>globalThis.__quoteSave;
           const path=(base, parts)=>[typeof base==='string'?base:'',...parts].filter(Boolean).join('/');
           export const collection=(base,...p)=>path(base,p),doc=(base,...p)=>path(base,p.length?p:['new-quote']);
