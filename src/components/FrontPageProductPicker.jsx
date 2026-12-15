@@ -16,13 +16,14 @@ import { Check, Search } from 'lucide-react'
 // for one specific client must never even be selectable here (the same leak
 // this codebase has hit twice before in other surfaces — see
 // sensitiveImages.js and CorporateShop.jsx's resolveSafeImage comment).
-export default function FrontPageProductPicker({ loadProducts, initialProduct = null, currentImage, positions, onSelect, onClose }) {
+export default function FrontPageProductPicker({ loadProducts, matchingCards, initialProduct = null, currentImage, positions, onSelect, onClose }) {
   const [products, setProducts] = useState(null) // null = loading
   const [refresh, setRefresh] = useState(0)
   const [search, setSearch] = useState('')
   const [chosen, setChosen] = useState(initialProduct)      // { id, type, name } whose gallery is open
   const [images, setImages] = useState([])
   const [imgLoading, setImgLoading] = useState(true)
+  const [replaceCards, setReplaceCards] = useState(null)
   const [selected, setSelected] = useState(currentImage || '')
   const [saving, setSaving] = useState(false)
   const [position, setPosition] = useState('end')
@@ -69,7 +70,7 @@ export default function FrontPageProductPicker({ loadProducts, initialProduct = 
   async function save(url) {
     if (saving) return
     setSaving(true); setError('')
-    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}, position) }
+    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}, position, replaceCards) }
     catch (e) { setError(e.message || 'Could not save the display image. Please try again.') }
     finally { setSaving(false) }
   }
@@ -166,9 +167,16 @@ export default function FrontPageProductPicker({ loadProducts, initialProduct = 
           )}
         </div>
 
+        {initialProduct && current && (matchingCards.length > 1 || replaceCards) && (
+          <label className="flex items-center gap-2 px-4 py-2 text-sm">
+            <input type="checkbox" checked={!!replaceCards} disabled={saving}
+              onChange={event => setReplaceCards(event.target.checked ? matchingCards : null)} />
+            Replace all matching cards ({(replaceCards || matchingCards).length})
+          </label>
+        )}
         {chosen && (
           <div className="px-4 py-3 border-t border-warm-grey flex flex-wrap justify-between gap-2">
-            <button type="button" disabled={saving} onClick={() => { setChosen(null); setImages([]); setSelected(''); setError('') }}
+            <button type="button" disabled={saving} onClick={() => { setReplaceCards(null); setChosen(null); setImages([]); setSelected(''); setError('') }}
               className="btn-secondary text-xs py-1.5 px-3">{initialProduct ? 'Change product' : '← Back to products'}</button>
             {initialProduct && <button type="button" className="btn-primary text-xs" disabled={saving || selected === current || !images.some(im => im.url === selected)}
               onClick={() => save(selected)}>{saving ? 'Saving…' : 'Save image'}</button>}

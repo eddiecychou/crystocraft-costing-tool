@@ -226,8 +226,9 @@ test('Front Page editor reads only displayed products and shares the picker acro
   assert.equal(reads.checks-originalCount,2)
   assert.match(card(3).textContent,/Image restricted/)
   assert.doesNotMatch(card(2).textContent+card(4).textContent,/Outdated|restricted/)
-  assert.match(document.body.textContent,/positions 3, 24/)
-  await click(card(24).querySelector('button[aria-label^="Change display"]'))
+  assert.deepEqual(all('section[aria-label="Review display images"] button').map(el => el.getAttribute('aria-label')),
+    ['Change image at position 3 for Gift 159', 'Change image at position 24 for Range 23'])
+  await click(document.querySelector('button[aria-label^="Change image at position 24 "]'))
   await until(() => document.querySelector('dialog button[aria-label="Photo 1"]'))
   await click(document.querySelector('dialog button[aria-label="Photo 1"]'))
   await click(button('Save image'))
@@ -248,4 +249,40 @@ test('Front Page editor reads only displayed products and shares the picker acro
   await until(() => card(3)?.textContent.includes('Image restricted'))
   assert.equal(card(24).querySelector('img').getAttribute('src'),'latest.webp')
   assert.doesNotMatch(card(24).textContent,/Outdated/)
+
+  // Duplicate placements can opt into replacement. The same URL on a
+  // different product, and other photos for this product, stay untouched.
+  const pair = [layout[23],{...layout[23],id:'duplicate',highlighted:false},
+    {...layout[0],image_url:'latest.gif'}, {...layout[23],id:'other-photo',image_url:'still.jpg'}]
+  await act(async () => root.unmount())
+  await fs.updateDoc(fs.doc(db,'range_products/23'),{gallery:['still.jpg']})
+  async function openDuplicate() {
+    await fs.setDoc(config,{items:pair,manual_highlights:true})
+    await mount()
+    await until(() => document.querySelector('button[aria-label^="Change image at position 1 "]'))
+    await click(document.querySelector('button[aria-label^="Change image at position 1 "]'))
+    await until(() => document.querySelector('dialog button[aria-label="Photo 1"]'))
+    await click(document.querySelector('dialog button[aria-label="Photo 1"]'))
+    assert.match(document.querySelector('dialog').textContent,/Replace all matching cards \(2\)/)
+    const box = document.querySelector('dialog input[type=checkbox]')
+    assert.equal(box.checked,false)
+    return box
+  }
+  const savedUrls = async () => (await fs.getDoc(config)).data().items.map(it=>it.image_url)
+  await openDuplicate()
+  await click(button('Save image'))
+  await until(() => !document.querySelector('dialog'))
+  assert.deepEqual(await savedUrls(),['still.jpg','latest.gif','latest.gif','still.jpg'])
+  await act(async () => root.unmount())
+  await click(await openDuplicate())
+  await act(async()=>fs.updateDoc(config,{items:[...pair,{...pair[1],id:'another'}]}))
+  await click(button('Save image'))
+  await until(() => document.querySelector('dialog [role="alert"]'))
+  assert.match(document.querySelector('dialog').textContent,/Matching cards changed/)
+  assert.deepEqual(await savedUrls(),['latest.gif','latest.gif','latest.gif','still.jpg','latest.gif'])
+  await act(async () => root.unmount())
+  await click(await openDuplicate())
+  await click(button('Save image'))
+  await until(() => !document.querySelector('dialog'))
+  assert.deepEqual((await fs.getDoc(config)).data().items, pair.map((it,i)=>i<2 ? {...it,image_url:'still.jpg',gif_preview:null} : it))
 })

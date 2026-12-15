@@ -68,6 +68,32 @@ export async function getFrontPageFeaturedOnce() {
   return normConfig(snap.exists() ? snap.data() : {})
 }
 
+export function matchingPhotoCards(items, original) {
+  return items.filter(it => it.product_id === original.product_id &&
+    (it.product_type === 'corp_gift' ? 'corp_gift' : 'range') === original.product_type &&
+    it.image_url === original.image_url)
+}
+
+// Only change the selected photo fields, preserving the latest positions,
+// highlights and other edits. Legacy cards may not yet have a stored ID.
+export async function replaceMatchingPhotos(original, selection, expected) {
+  if (original.product_type !== selection.product_type || original.product_id !== selection.product_id)
+    throw Error('Replace matching photos only for the same product.')
+  const ids = cards => cards.map(card => card.hasStoredId === false ? '' : card.id || '').sort()
+  await runTransaction(db, async tx => {
+    const ref = cfgDoc()
+    const items = (await tx.get(ref)).data()?.items || []
+    const matches = matchingPhotoCards(items, original)
+    if (expected.length < 2 || JSON.stringify(ids(matches)) !== JSON.stringify(ids(expected)))
+      throw Error('Matching cards changed. Review the updated list before replacing photos.')
+    const targets = new Set(matches)
+    tx.update(ref, {
+      items: items.map(it => targets.has(it)
+        ? { ...it, image_url: selection.image_url, gif_preview: selection.gif_preview } : it),
+    })
+  })
+}
+
 // Update the chosen card against the latest list, preserving moves, additions
 // and edits to other cards by a second editor.
 export async function replaceFrontPageFeatured(original, selection, manualHighlights = false) {

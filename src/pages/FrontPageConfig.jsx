@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { createFrontPageProducts } from '../frontPageProducts'
-import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, loadFrontPageProductImages } from '../frontPageFeatured'
+import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, matchingPhotoCards, replaceMatchingPhotos, loadFrontPageProductImages } from '../frontPageFeatured'
 import { isGifImageUrl } from '../imageDownloadUrl'
 import { prepareFrontPageGifPoster } from '../frontPageGifPoster'
 import FrontPageProductPicker from '../components/FrontPageProductPicker'
@@ -99,7 +99,7 @@ export default function FrontPageConfig({ embedded = false }) {
     })
   }
 
-  async function handlePicked({ product_type, product_id, image_url }, position = 'end') {
+  async function handlePicked({ product_type, product_id, image_url }, position = 'end', replaceCards) {
     const after = items.findIndex(item => position === `after:${item.id}`)
     if (pickerFor === 'new' && position?.startsWith('after:') && after < 0)
       throw Error('That product is no longer on the front page. Choose another position.')
@@ -109,6 +109,8 @@ export default function FrontPageConfig({ embedded = false }) {
       const next = [...items]
       next.splice(position === 'end' ? items.length : after + 1, 0, selection)
       await saveFrontPageFeatured(next, cfg)
+    } else if (replaceCards) {
+      await replaceMatchingPhotos(pickerFor, selection, replaceCards)
     } else {
       await replaceFrontPageFeatured(pickerFor, selection)
     }
@@ -164,10 +166,21 @@ export default function FrontPageConfig({ embedded = false }) {
       {status === 'saved' && <p role="status" className="text-xs text-emerald-600 mb-4">Saved.</p>}
       {status && typeof status === 'string' && status.startsWith('Error') && <p role="alert" className="text-xs text-red-600 mb-4">{status}</p>}
       {!status && <div className="mb-4" />}
-      {Object.keys(warnings).length > 0 && (
-        <p role="status" className="mb-3 text-sm text-amber-800">
-          Review display images at positions {items.flatMap((item, i) => warnings[item.id] ? [i + 1] : []).join(', ')}.
-        </p>
+      {items.some(item => warnings[item.id]) && (
+        <section aria-label="Review display images" className="mb-4 bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+          <h2 className="font-medium">Review display images</h2>
+          {items.map((item, i) => warnings[item.id] && (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-x-3 border-t border-amber-200 mt-2 pt-2">
+              <div className="min-w-0 flex-1 basis-56 break-words">
+                <p className="font-medium">Position {i + 1} · {productName(item)}</p>
+                <p>{warnings[item.id]}</p>
+              </div>
+              <button type="button" className="min-h-11 underline text-brand-700" disabled={status === 'saving'}
+                aria-label={`Change image at position ${i + 1} for ${productName(item)}`}
+                onClick={() => setPickerFor(item)}>Change image</button>
+            </div>
+          ))}
+        </section>
       )}
       {standardCount % 2 === 1 && (
         <p className="mb-4 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -252,6 +265,7 @@ export default function FrontPageConfig({ embedded = false }) {
           id: pickerFor.product_id, type: pickerFor.product_type,
           name: products[`${pickerFor.product_type}:${pickerFor.product_id}`]?.name || pickerFor.product_id,
         }} currentImage={pickerFor.image_url}
+          matchingCards={pickerFor === 'new' ? [] : matchingPhotoCards(items, pickerFor)}
           positions={pickerFor === 'new' ? items.map((item, index) => ({
             value: `after:${item.id}`,
             label: `${index + 1}. ${productName(item)}`,
