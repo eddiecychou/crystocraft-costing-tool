@@ -3,9 +3,10 @@
 let data = {}, ready = true
 const listeners = new Map()
 export const reads = []
+export const crystalQueries = []
 export function reset(next, options = {}) {
   if (listeners.size) throw Error('Previous catalogue subscription was not cleaned up')
-  data = next; ready = options.ready !== false; reads.length = 0
+  data = next; ready = options.ready !== false; reads.length = 0; crystalQueries.length = 0
 }
 const snapshot = path => ({ docs: (data[path] || []).map(({ id, ...value }) => ({ id, data: () => value })) })
 export function publish(next = data) {
@@ -14,16 +15,25 @@ export function publish(next = data) {
 }
 export const collection = (_, ...parts) => parts.join('/')
 export const doc = collection
-export const query = path => path
+export const query = (path, filter) => path === 'crystals' ? { path, codes: filter?.codes } : path
 export const orderBy = () => null
-export const where = () => null
+export const where = (field, op, codes) => field === 'code' && op === 'in' ? { codes } : null
 export const limit = () => null
 export function onSnapshot(path, cb) {
   reads.push(path); listeners.set(cb, path)
   if (ready) cb(snapshot(path))
   return () => listeners.delete(cb)
 }
-export async function getDocs(path) { reads.push(path); return snapshot(path) }
+export async function getDocs(request) {
+  const path = request.path || request
+  reads.push(path)
+  const result = snapshot(path)
+  if (path === 'crystals') {
+    crystalQueries.push(request.codes || 'full')
+    if (request.codes) result.docs = result.docs.filter(doc => request.codes.includes(doc.data().code))
+  }
+  return result
+}
 export async function getDoc(path) { reads.push(path); return { exists: () => false, data: () => ({}) } }
 const forbidden = () => { throw Error('Catalogue regression tests must never write data') }
 export const addDoc = forbidden, deleteDoc = forbidden, setDoc = forbidden, updateDoc = forbidden

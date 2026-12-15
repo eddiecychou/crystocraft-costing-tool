@@ -200,7 +200,11 @@ test('admin Range card shows complete and partial recipes, legacy mixes and miss
   assert.equal(m4.title, 'M4 (mix) · No recipe saved')
   assert.equal(ax.style.background, 'conic-gradient(#eeeeee 0% 50%, #f3e5ea 50% 100%)')
   assert.equal(clear.style.background, 'rgb(238, 238, 238)')
-  assert.equal(fixtures.reads.filter(path => path === 'crystals').length,1)
+  // One targeted lookup, then one compatibility read for the missing code.
+  assert.deepEqual(fixtures.crystalQueries, [['QA-NOT-FOUND','QA-PINK','QA-RUBY'], 'full'])
+  await search('')
+  await search('D0327-001')
+  assert.equal(fixtures.crystalQueries.length, 2)
 })
 
 test('Range-only staff retain the selected mix swatch without reading Crystal Stock', async () => {
@@ -220,4 +224,38 @@ test('customer corporate: search cannot restore a photo blocked for a sensitive 
   fixtures.reset(data); const s = surfaces[3]; await mount(s, '/', { sensitive:true, customer_id:'our-client' }); await search('bottle')
   assert.deepEqual(ids(s), ['bottle-2'])
   assert.ok(!host.innerHTML.includes('private.jpg'))
+})
+
+test('Range swatches only read shown recipes, reuse colours and refresh new codes', async () => {
+  const data = fixtures.catalogueData()
+  const line = (code, qty = 1) => ({ code, qty })
+  const setRecipe = (index, lines) => {
+    const product = data.range_products[index]
+    product.variants[0].crystal_colors = ['MX']
+    product.crystal_components = { mixes: { MX: lines } }
+  }
+  setRecipe(0, [line(' qa-red '), line('QA-RED'), line('IGNORED', 0)])
+  setRecipe(1, [line('QA-RED')])
+  setRecipe(2, [line('HIDDEN')])
+  data.range_products[2].variants[0].crystal_colors.unshift(...Array.from({length:12}, (_, i) => 'C' + i))
+  setRecipe(24, [line('QA-RED'), line('QA-PINK')])
+  data.crystals = [
+    {id:'a', code:'QA-RED', colour:'re'}, {id:'b', code:'QA-PINK', colour:'PI'},
+    {id:'c', code:'QA-CLEAR', colour:'C1'},
+  ]
+  fixtures.reset(data)
+  await mount(surfaces[0])
+  assert.deepEqual(fixtures.crystalQueries, [['QA-RED']])
+  await click('Load more')
+  assert.ok(host.querySelector('#range-card-r-24 [title="MX (mix) · Ruby, Rosaline"]'))
+  await search('Desk figurine 24')
+  await search('')
+  assert.deepEqual(fixtures.crystalQueries, [['QA-RED'], ['QA-PINK']])
+  setRecipe(0, [line('QA-CLEAR')])
+  await act(async () => fixtures.publish(data))
+  assert.ok(host.querySelector('#range-card-r-0 [title="MX (mix) · Clear"]'))
+  assert.deepEqual(fixtures.crystalQueries.at(-1), ['QA-CLEAR'])
+  await mount(surfaces[0], '/', {}, { role:'staff', modules:['figurine'] })
+  assert.equal(host.querySelectorAll('[title*="(mix) · Clear"]').length,0)
+  assert.equal(fixtures.crystalQueries.length,3)
 })

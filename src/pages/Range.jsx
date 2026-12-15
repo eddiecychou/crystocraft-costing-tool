@@ -12,7 +12,7 @@ import LoadingBar from '../components/LoadingBar'
 import { Gem } from 'lucide-react'
 import { useCrystalColors, colorMap } from '../crystalColors'
 import { isMixCode } from '../crystalBom'
-import { loadCrystals } from '../crystals'
+import { useRangeSwatchColours, swatchStockCodes, CARD_SWATCH_LIMIT } from '../hooks/useRangeSwatchColours'
 import { useCan } from '../access'
 import { useComponents, buildableFromComponents } from '../criticalComponents'
 import ErpProductImport from '../components/ErpProductImport'
@@ -59,7 +59,6 @@ export default function Range() {
   const { components: compLib } = useComponents()
   const colorLookup = useMemo(() => colorMap(libColors), [libColors])
   const canReadCrystalStock = useCan()('supply')
-  const [stockColours, setStockColours] = useState(null)
   const [seedLog, setSeedLog] = useState('')
 
   useEffect(() => {
@@ -215,16 +214,6 @@ export default function Range() {
     }
   }), [products, compLib])
 
-  const hasOfferedRecipes = items.some(item => item.colorCodes.some(code => item.recipes?.[code]?.length))
-  useEffect(() => {
-    if (!canReadCrystalStock || !hasOfferedRecipes) return
-    let active = true
-    loadCrystals().then(crystals => {
-      if (active) setStockColours(new Map(crystals.map(crystal => [crystal.code, crystal.colour.toUpperCase()])))
-    })
-    return () => { active = false }
-  }, [canReadCrystalStock, hasOfferedRecipes])
-
   const categories = useMemo(() => [...new Set(items.map(s => s.design_type).filter(Boolean))].sort(), [items])
   const productTypes = useMemo(() => [...new Set(items.map(s => s.product_type).filter(Boolean))].sort(), [items])
 
@@ -248,6 +237,7 @@ export default function Range() {
   [items, search, cat, ptype, status, stockOnly])
 
   const { visible, count: visibleCount, loadMore } = useCataloguePagination(filtered, 'rf-page', JSON.stringify([search, cat, ptype, status, stockOnly]), 'range-last-id')
+  const stockColours = useRangeSwatchColours(visible, canReadCrystalStock)
   useEffect(() => {
     if (loading) return
     const lastId = sessionStorage.getItem('range-last-id')
@@ -385,9 +375,10 @@ function Swatch({ code, mixes, recipes, stockColours, lookup }) {
   let swatches = []
   const recipe = recipes?.[code]
   if (Array.isArray(recipe) && recipe.length) {
-    if (stockColours) {
-      const colourCodes = [...new Set(recipe.filter(line => Number(line?.qty) > 0)
-        .map(line => stockColours.get(String(line.code ?? '').trim().toUpperCase())))]
+    const codes = swatchStockCodes(recipe)
+    // Keep previously resolved cards painted while Load more fetches new codes.
+    if (stockColours && (!stockColours.loading || codes.every(c => stockColours.colours.has(c)))) {
+      const colourCodes = [...new Set(codes.map(c => stockColours.colours.get(c)))]
       const parts = colourCodes.map(c => c && lookup[c])
       const confirmed = parts.filter(part => part?.swatch)
       const incomplete = confirmed.length !== parts.length
@@ -469,11 +460,11 @@ function ProductCard({ s, colorLookup = {}, stockColours }) {
         <p className="text-2xs text-ink-60">{s.size}</p>
         {crystalCodes.length > 0 && (
           <div className="flex items-center gap-1 flex-wrap" title="Crystal colours">
-            {crystalCodes.slice(0, 12).map(code => (
+            {crystalCodes.slice(0, CARD_SWATCH_LIMIT).map(code => (
               <Swatch key={code} code={code} mixes={s.mixes} recipes={s.recipes}
                       stockColours={stockColours} lookup={colorLookup} />
             ))}
-            {crystalCodes.length > 12 && <span className="text-2xs text-ink-60">+{crystalCodes.length - 12}</span>}
+            {crystalCodes.length > CARD_SWATCH_LIMIT && <span className="text-2xs text-ink-60">+{crystalCodes.length - CARD_SWATCH_LIMIT}</span>}
           </div>
         )}
         <div className="mt-auto pt-1.5 flex items-center justify-between gap-2 flex-wrap">

@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore'
-import { db } from './firebase'
-import { crystalInventory } from './crystals'
+import { onSnapshot } from 'firebase/firestore'
+import { crystalInventory, crystalStockQueries } from './crystals'
 
-const IN_LIMIT = 30
 const empty = { items: [], loading: false }
 
 // Only the recipe editor may use this partial inventory. Production, MRP and
@@ -26,13 +24,7 @@ export function useRecipeCrystals(mixes) {
 
   useEffect(() => {
     if (!scope) return
-    const stock = collection(db, 'crystals')
-    const groups = []
-    if (scope === 'all') groups.push(null)
-    else {
-      const codes = JSON.parse(scope)
-      for (let i = 0; i < codes.length; i += IN_LIMIT) groups.push(codes.slice(i, i + IN_LIMIT))
-    }
+    const groups = crystalStockQueries(scope === 'all' ? null : JSON.parse(scope))
     const pages = new Map()
     let active = true
     const stops = []
@@ -40,9 +32,8 @@ export function useRecipeCrystals(mixes) {
       active = false
       for (const stop of stops.splice(0)) stop()
     }
-    groups.forEach((codes, i) => {
-      const q = codes ? query(stock, where('code', 'in', codes)) : query(stock, orderBy('code'))
-      const stop = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+    groups.forEach(({ codes, stockQuery }, i) => {
+      const stop = onSnapshot(stockQuery, { includeMetadataChanges: true }, snap => {
         if (!active) return
         // A local cache warmed by the small queries can contain only a
         // handful of matches. Never offer that as the complete picker.
