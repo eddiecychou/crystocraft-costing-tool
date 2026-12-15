@@ -145,20 +145,16 @@ export async function loadCustomerVisibleAssets(customerId) {
 // customers/{id}/assets docs above — tagging a photo on a product does not
 // create an asset doc — so the Product Gallery views (admin + portal) read
 // both and show them together, rather than requiring the same photo to be
-// uploaded twice. Iterates each product's own images subcollection rather
-// than a collectionGroup query, same reasoning as domain/customer.js's
-// brandedImageDocs(): a collectionGroup equality filter needs a manually-
-// created composite index; a collection-scoped where() doesn't.
+// uploaded twice. Only staff can retrieve internal photos via this endpoint.
 export async function loadBrandedProductImages(customerId) {
   if (!customerId) return []
-  try {
-    const productsSnap = await getDocs(collection(db, 'products'))
-    const perProduct = await Promise.all(productsSnap.docs.map(async p => {
-      const imgSnap = await getDocs(query(collection(db, 'products', p.id, 'images'), where('branded_for_customer_id', '==', customerId)))
-      return imgSnap.docs.map(d => ({ id: d.id, product_id: p.id, product_name: p.data().name || '', ...d.data() }))
-    }))
-    return perProduct.flat()
-  } catch { return [] }
+  const response = await fetch('/api/staff-brand-photos?customer=' + encodeURIComponent(customerId), {
+    headers: await authHeader(), cache: 'no-store',
+  })
+  if (!response.ok) throw Error('Catalogue photos are unavailable.')
+  const { photos } = await response.json()
+  if (!Array.isArray(photos)) throw Error('Invalid catalogue photo response.')
+  return photos
 }
 
 export function useCustomerAssets(customerId) {

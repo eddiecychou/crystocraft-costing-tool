@@ -76,6 +76,10 @@ external_node_modules = ["firebase-admin"]
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]
 
+[functions."staff-brand-photos"]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]
+
 [functions."customer-files"]
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]

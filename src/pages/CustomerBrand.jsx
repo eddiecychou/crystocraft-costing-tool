@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
+import { useCustomerAssets, loadBrandedProductImages } from '../customerAssets'
 import { ChevronLeft } from 'lucide-react'
 import CustomerBrandGallery from '../components/CustomerBrandGallery'
 import ProposalEditor from '../components/ProposalEditor'
@@ -9,12 +10,32 @@ import ProposalEditor from '../components/ProposalEditor'
 // Per-customer "Brand & Proposal" page. Split off Customer Detail (2026-09-04):
 // the Brand Gallery + Proposal editors are ~1,200 lines of curation UI for a
 // job done far less often than the CRM / quote / order work that fills that
-// page. Customer Detail now shows a summary card (BrandProposalCard) that
-// links here. Both child components take only `customerId` and manage their
-// own Firestore reads.
+// page. Key all shared data and editor state to one customer visit.
 export default function CustomerBrand() {
   const { id } = useParams()
+  return <CustomerBrandVisit key={id} id={id} />
+}
+
+function CustomerBrandVisit({ id }) {
+  const { assets, loading } = useCustomerAssets(id)
+  const [brandedImages, setBrandedImages] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const [customer, setCustomer] = useState(null)
+
+  // One lookup per visit for both the gallery and the hero picker.
+  useEffect(() => {
+    if (!id) return
+    let active = true
+    loadBrandedProductImages(id).then(images => {
+      if (active) setBrandedImages(images)
+    }).catch(() => { if (active) setBrandedImages(false) })
+    return () => { active = false }
+  }, [id, attempt])
+
+  function retryPhotos() {
+    setBrandedImages(null)
+    setAttempt(n => n + 1)
+  }
 
   useEffect(() => {
     if (!id) return
@@ -36,8 +57,13 @@ export default function CustomerBrand() {
       </p>
 
       <div className="space-y-6">
-        <CustomerBrandGallery customerId={id} />
-        <ProposalEditor customerId={id} customerName={customer?.company_name} />
+        {brandedImages === false && <p role="alert" className="text-sm text-red-600">
+          Catalogue photos unavailable. <button type="button" className="underline" onClick={retryPhotos}>Retry</button>
+        </p>}
+        <CustomerBrandGallery customerId={id} assets={assets} loading={loading}
+                              brandedImages={brandedImages ?? []} brandedLoading={brandedImages === null} />
+        <ProposalEditor customerId={id} customerName={customer?.company_name}
+                        ownAssets={assets} brandedImages={brandedImages || []} />
       </div>
     </div>
   )

@@ -1,8 +1,8 @@
-import { useState, useRef, useMemo, useEffect } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  useCustomerAssets, uploadCustomerAsset, updateCustomerAsset, deleteCustomerAsset,
-  loadBrandedProductImages, cannotRenderAsImage, ASSET_UPLOAD_ACCEPT,
+  uploadCustomerAsset, updateCustomerAsset, deleteCustomerAsset,
+  cannotRenderAsImage, ASSET_UPLOAD_ACCEPT,
   CATEGORIES, CATEGORY_LABEL, TYPES_BY_CATEGORY, VISIBILITIES, VISIBILITY_LABEL, TYPE_LABEL,
   usableInMarketing,
 } from '../customerAssets'
@@ -52,8 +52,7 @@ const VIS_BADGE = {
   public_reference: { cls: 'bg-emerald-100 text-emerald-700', Icon: Globe },
 }
 
-export default function CustomerBrandGallery({ customerId }) {
-  const { assets, loading } = useCustomerAssets(customerId)
+export default function CustomerBrandGallery({ customerId, assets, loading, brandedImages, brandedLoading }) {
   const [category, setCategory] = useState('brand_asset')
   const [typeFilter, setTypeFilter] = useState('')
   const [visFilter, setVisFilter] = useState('')
@@ -74,20 +73,6 @@ export default function CustomerBrandGallery({ customerId }) {
       return next
     })
   }
-
-  // Catalogue photos tagged "branded for" this customer (ProductDetail.jsx) —
-  // a SEPARATE source from the assets above. Shown inline in Product Gallery
-  // so tagging a photo is the one action, not tag-there-then-upload-again-here.
-  const [brandedImages, setBrandedImages] = useState([])
-  const [brandedLoading, setBrandedLoading] = useState(true)
-  useEffect(() => {
-    let alive = true
-    setBrandedLoading(true)
-    loadBrandedProductImages(customerId)
-      .then(imgs => { if (alive) setBrandedImages(imgs) })
-      .finally(() => { if (alive) setBrandedLoading(false) })
-    return () => { alive = false }
-  }, [customerId])
 
   const inCategory = useMemo(() => assets.filter(a => a.category === category), [assets, category])
   const filtered = useMemo(() => {
@@ -157,7 +142,7 @@ export default function CustomerBrandGallery({ customerId }) {
           <button key={c} onClick={() => switchCategory(c)}
                   className={`px-3 py-1.5 text-xs font-medium -mb-px border-b-2 transition-colors ${
  category === c ? 'border-brand-500 text-brand-700' : 'border-transparent text-ink-60 hover:text-ink-70'}`}>
-            {CATEGORY_LABEL[c]} ({assets.filter(a => a.category === c).length + (c === 'product_gallery' ? brandedImages.length : 0)})
+            {CATEGORY_LABEL[c]} ({assets.filter(a => a.category === c).length + (c === 'product_gallery' && brandedImages ? brandedImages.length : 0)})
           </button>
         ))}
       </div>
@@ -173,7 +158,7 @@ export default function CustomerBrandGallery({ customerId }) {
           <h3 className="text-xs text-ink-60 uppercase tracking-wide mb-2">From Product Catalogue</h3>
           {brandedLoading ? (
             <p className="text-xs text-ink-60 py-2">Loading…</p>
-          ) : brandedImages.length === 0 ? (
+          ) : brandedImages === false ? null : brandedImages.length === 0 ? (
             <p className="text-xs text-ink-60 py-2">
               No catalogue photos tagged for this customer yet. Tag one on a product's Images tab (look for "Branded for").
             </p>

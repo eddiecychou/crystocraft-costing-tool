@@ -2,9 +2,10 @@ import { formatOcTime } from '../ocTime.js'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { collection, getDocs, doc, getDoc, query, orderBy } from 'firebase/firestore'
 import { db } from '../firebase'
-import { useCustomerAssets, loadBrandedProductImages, uploadCustomerAsset, updateCustomerAsset, deleteCustomerAsset, cannotRenderAsImage, ASSET_UPLOAD_ACCEPT } from '../customerAssets'
+import useProposalProducts from '../hooks/useProposalProducts'
+import { loadBrandedProductImages, uploadCustomerAsset, updateCustomerAsset, deleteCustomerAsset, cannotRenderAsImage, ASSET_UPLOAD_ACCEPT } from '../customerAssets'
 import { loadProposal, saveProposal, publishProposal, unpublishProposal, loadProductImageChoices, CAPTION_MAX_LEN } from '../customerProposal'
-import { normGallery, productStatusOf } from '../constants'
+import { productStatusOf } from '../constants'
 import {
   DndContext, closestCenter, PointerSensor, useSensor, useSensors,
 } from '@dnd-kit/core'
@@ -31,7 +32,7 @@ function AssetThumb({ asset, className }) {
   return <img src={asset.file_url} alt={asset.title || asset.filename} className={`${className} object-contain bg-ivory`} />
 }
 
-function ProductPickerModal({ products, selected, onToggle, onClose }) {
+function ProductPickerModal({ products, picker, selected, onToggle, onClose }) {
   const [search, setSearch] = useState('')
   const filtered = products.filter(p => !search || p.name.toLowerCase().includes(search.toLowerCase()))
   const isSelected = p => selected.some(r => r.collection === p.collection && r.id === p.id)
@@ -50,7 +51,11 @@ function ProductPickerModal({ products, selected, onToggle, onClose }) {
           </div>
         </div>
         <div className="overflow-y-auto flex-1 p-2">
-          {filtered.length === 0 ? (
+          {picker.loading && <p role="status" className="text-xs text-ink-60 p-2">Loading products…</p>}
+          {picker.error && <p role="alert" className="text-xs text-red-600 p-2">
+            {picker.error} <button type="button" className="underline" onClick={picker.retry}>Retry</button>
+          </p>}
+          {filtered.length === 0 && !picker.loading && !picker.error ? (
             <p className="text-sm text-ink-60 text-center py-6">No matching products.</p>
           ) : filtered.map(p => (
             <label key={`${p.collection}-${p.id}`} className="flex items-center gap-3 p-2 rounded-none hover:bg-ivory cursor-pointer">
@@ -87,7 +92,9 @@ function ProductPhotoPicker({ productId, customerId, imageId, onPick }) {
   const [choices, setChoices] = useState(null)   // null = loading
   useEffect(() => {
     let alive = true
-    loadProductImageChoices(productId, { customer_id: customerId }).then(imgs => { if (alive) setChoices(imgs) })
+    loadProductImageChoices(productId, { customer_id: customerId })
+      .then(imgs => { if (alive) setChoices(imgs) })
+      .catch(() => { if (alive) setChoices([]) })
     return () => { alive = false }
   }, [productId, customerId])
 
@@ -109,7 +116,7 @@ function ProductPhotoPicker({ productId, customerId, imageId, onPick }) {
   )
 }
 
-function SortableSection({ section, index, assets, products, customerId, onChange, onRemove }) {
+function SortableSection({ section, index, assets, products, picker, customerId, onChange, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: section._key })
   const [pickingProducts, setPickingProducts] = useState(false)
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }
@@ -183,7 +190,7 @@ function SortableSection({ section, index, assets, products, customerId, onChang
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <p className="label text-xs">Related products ({section.product_refs.length})</p>
-          <button type="button" onClick={() => setPickingProducts(true)} className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1">
+          <button type="button" onClick={() => { picker.open(); setPickingProducts(true) }} className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1">
             <Plus size={12} /> Add
           </button>
         </div>
@@ -213,7 +220,7 @@ function SortableSection({ section, index, assets, products, customerId, onChang
       </div>
 
       {pickingProducts && (
-        <ProductPickerModal products={products} selected={section.product_refs} onToggle={toggleProduct} onClose={() => setPickingProducts(false)} />
+        <ProductPickerModal products={products} picker={picker} selected={section.product_refs} onToggle={toggleProduct} onClose={() => setPickingProducts(false)} />
       )}
     </div>
   )
@@ -372,25 +379,11 @@ function ImportProposalModal({ customerId, currentStatus, onClose, onApplied }) 
 let keySeq = 0
 const withKey = s => ({ ...s, _key: s._key || `s${++keySeq}` })
 
-export default function ProposalEditor({ customerId, customerName }) {
-  const { assets: ownAssets } = useCustomerAssets(customerId)   // admin sees all, incl. internal — fine, hero/section pick doesn't imply publish
-  const [brandedAssets, setBrandedAssets] = useState([])
-  // Catalogue photos tagged "branded for" this customer (see customerAssets.js)
-  // are a SEPARATE source from the uploaded assets above, but pickable the
-  // same way — given a synthetic `branded:{imageId}` id so ProposalPage's
-  // resolver (customerProposal.js) can tell the two apart at render time.
-  useEffect(() => {
-    let alive = true
-    loadBrandedProductImages(customerId).then(imgs => {
-      if (alive) setBrandedAssets(imgs.map(img => ({
-        id: `branded:${img.id}`, file_url: img.file_url, filename: img.caption || img.product_name || 'photo.jpg',
-        title: img.caption || img.product_name || 'Product photo',
-      })))
-    })
-    return () => { alive = false }
-  }, [customerId])
-  const assets = useMemo(() => [...ownAssets, ...brandedAssets], [ownAssets, brandedAssets])
-  const [products, setProducts] = useState([])
+export default function ProposalEditor({ customerId, customerName, ownAssets, brandedImages }) {
+  const assets = useMemo(() => [...ownAssets, ...(brandedImages || []).map(img => ({
+    id: `branded:${img.id}`, file_url: img.file_url, filename: img.caption || img.product_name || 'photo.jpg',
+    title: img.caption || img.product_name || 'Product photo',
+  }))], [ownAssets, brandedImages])
   const [proposal, setProposal] = useState(null)   // null = loading
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState(null)
@@ -438,19 +431,7 @@ export default function ProposalEditor({ customerId, customerName }) {
   }
   useEffect(() => { reloadProposal() }, [customerId])
 
-  useEffect(() => {
-    Promise.all([getDocs(collection(db, 'range_products')), getDocs(collection(db, 'products'))]).then(([rangeSnap, corpSnap]) => {
-      const range = rangeSnap.docs.map(d => {
-        const p = d.data()
-        return { collection: 'range_products', id: d.id, name: p.design_name || p.description || p.design_code || d.id, image: normGallery(p.gallery)[0]?.url || '' }
-      })
-      const corp = corpSnap.docs.map(d => {
-        const p = d.data()
-        return { collection: 'products', id: d.id, name: p.name || d.id, image: p.heroImage || '' }
-      })
-      setProducts([...range, ...corp])
-    })
-  }, [])
+  const picker = useProposalProducts(collapsed ? null : proposal)
 
   const heroAsset = useMemo(() => assets.find(a => a.id === proposal?.hero_asset_id) || null, [assets, proposal])
 
@@ -573,6 +554,8 @@ export default function ProposalEditor({ customerId, customerName }) {
       a.click()
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(`Export failed: ${err.message || err}`)
     } finally {
       setExporting(false)
     }
@@ -760,7 +743,7 @@ export default function ProposalEditor({ customerId, customerName }) {
           <SortableContext items={proposal.sections.map(s => s._key)} strategy={verticalListSortingStrategy}>
             <div className="space-y-3">
               {proposal.sections.map((s, i) => (
-                <SortableSection key={s._key} section={s} index={i} assets={assets} products={products} customerId={customerId}
+                <SortableSection key={s._key} section={s} index={i} assets={assets} products={picker.products} picker={picker} customerId={customerId}
                                   onChange={next => updateSection(s._key, next)} onRemove={() => removeSection(s._key)} />
               ))}
             </div>
