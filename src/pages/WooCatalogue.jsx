@@ -144,6 +144,36 @@ const STATUS_BADGE = {
   private: 'bg-purple-50 text-purple-700',
 }
 
+// Index by EVERY stem candidate of each code field, so a Woo SKU can hit
+// whichever form the internal catalogue stored (UA062 / U062 / A062).
+const indexByStem = (arr, codesOf, nameOf) => {
+  const m = new Map()
+  for (const x of arr) {
+    const name = nameOf(x)
+    for (const raw of [].concat(codesOf(x)).filter(Boolean)) {
+      for (const s of stems(raw)) if (s && !m.has(s)) m.set(s, { name: name || s, code: raw })
+    }
+  }
+  return m
+}
+
+const matchSources = [
+  {
+    key: 'figurine', label: 'Crystocraft Range',
+    load: async () => indexByStem((await getDocs(collection(db, 'range_products'))).docs.map(d => d.data()),
+      x => [x.design_code, x.design_no, x.sku], x => x.design_name || x.description),
+  },
+  {
+    key: 'corp', label: 'Corporate Gifts',
+    load: async () => indexByStem((await getDocs(collection(db, 'products'))).docs.map(d => d.data()),
+      x => [x.product_code, x.sku, x.code], x => x.name),
+  },
+  {
+    key: 'b2c', label: 'Finished Goods',
+    load: async () => indexByStem(await loadB2cStock({ throwOnError: true }), x => x.code, x => x.name),
+  },
+]
+
 export default function WooCatalogue() {
   const [rows, setRows] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -171,40 +201,26 @@ export default function WooCatalogue() {
     return () => { live = false }
   }, [])
 
-  // Lazy: pull the internal catalogues only when the Match tab is first opened.
-  const loadInternal = useCallback(async () => {
+  // A failed read must not be interpreted as an empty catalogue. Keep the
+  // successful indexes for this visit and wait for an explicit retry.
+  const [matchFailure, setMatchFailure] = useState(null)
+  async function loadInternal() {
+    if (loadingInternal || internal) return
     setLoadingInternal(true)
-    try {
-      const [rangeSnap, corpSnap, b2c] = await Promise.all([
-        getDocs(collection(db, 'range_products')),
-        getDocs(collection(db, 'products')),
-        loadB2cStock(),
-      ])
-      // Index by EVERY stem candidate of each code field, so a Woo SKU can hit
-      // whichever form the internal catalogue stored (UA062 / U062 / A062).
-      const idx = (arr, codesOf, nameOf) => {
-        const m = new Map()
-        for (const x of arr) {
-          const name = nameOf(x)
-          for (const raw of [].concat(codesOf(x)).filter(Boolean)) {
-            for (const s of stems(raw)) if (s && !m.has(s)) m.set(s, { name: name || s, code: raw })
-          }
-        }
-        return m
-      }
-      setInternal({
-        figurine: idx(rangeSnap.docs.map(d => d.data()), x => [x.design_code, x.design_no, x.sku], x => x.design_name || x.description),
-        corp: idx(corpSnap.docs.map(d => d.data()), x => [x.product_code, x.sku, x.code], x => x.name),
-        b2c: idx(b2c || [], x => x.code, x => x.name),
-      })
-    } catch (e) {
-      setError(e.message || 'Could not load the internal catalogues.')
-    } finally {
-      setLoadingInternal(false)
-    }
-  }, [])
-
-  useEffect(() => { if (tab === 'match' && !internal && !loadingInternal) loadInternal() }, [tab, internal, loadingInternal, loadInternal])
+    setMatchFailure(null)
+    const indexes = { ...matchFailure?.indexes }
+    const pending = matchSources.filter(source => !indexes[source.key])
+    const results = await Promise.allSettled(pending.map(async source => source.load()))
+    const failed = []
+    results.forEach((result, i) => {
+      const { key, label } = pending[i]
+      if (result.status === 'fulfilled') indexes[key] = result.value
+      else failed.push(label)
+    })
+    if (failed.length) setMatchFailure({ indexes, failed })
+    else setInternal(indexes)
+    setLoadingInternal(false)
+  }
 
   const load = useCallback(async () => {
     setLoading(true); setError(''); setProgress('Reading languages…')
@@ -450,7 +466,10 @@ export default function WooCatalogue() {
   }
 
   const Tab = ({ id, label }) => (
-    <button onClick={() => setTab(id)}
+    <button onClick={() => {
+      setTab(id)
+      if (id === 'match' && !matchFailure) loadInternal()
+    }}
       className={`text-sm px-3 py-1.5 rounded-none border-b-2 ${tab === id ? 'border-brand-600 text-ink' : 'border-transparent text-ink-60 hover:text-ink-80'}`}>
       {label}
     </button>
@@ -531,8 +550,9 @@ export default function WooCatalogue() {
                       className="w-3.5 h-3.5 rounded-sm border-warm-grey text-brand-600" />
                     {tab === 'seo' ? 'Issues only' : tab === 'translations' ? 'Missing only' : 'Not in catalogue only'}
                   </label>
-                  <button onClick={tab === 'seo' ? exportSeo : tab === 'translations' ? exportTranslations : exportMatch}
-                    className="text-xs text-brand-600 hover:text-brand-800 inline-flex items-center gap-1">
+                  <button disabled={tab === 'match' && !matchModel}
+                    onClick={tab === 'seo' ? exportSeo : tab === 'translations' ? exportTranslations : exportMatch}
+                    className="text-xs text-brand-600 hover:text-brand-800 inline-flex items-center gap-1 disabled:opacity-50">
                     <Download size={13} /> CSV
                   </button>
                 </>
@@ -613,7 +633,12 @@ export default function WooCatalogue() {
           )}
 
           {tab === 'match' && (
-            loadingInternal || !matchModel ? (
+            matchFailure ? (
+              <div role="alert" className="card p-4 text-sm text-amber-700 bg-amber-50 flex items-center gap-3 flex-wrap">
+                <span>Could not load {matchFailure.failed.join(', ')}. Matching and CSV export need all three catalogues.</span>
+                <button type="button" className="btn-secondary text-xs" onClick={loadInternal}>Retry</button>
+              </div>
+            ) : loadingInternal || !matchModel ? (
               <div className="card p-6 text-sm text-ink-60">{loadingInternal ? 'Loading the internal catalogues…' : 'Preparing…'}</div>
             ) : (
               <>
