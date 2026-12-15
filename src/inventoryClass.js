@@ -73,9 +73,12 @@ export function createInventoryClass({ collectionName, attrField, extraFields = 
   })
   const fromDoc = d => ({ id: d.id, ...d.data(), ...normItem(d.data()) })
 
-  async function load() {
+  async function load({ throwOnError = false } = {}) {
     try { return (await getDocs(query(COL(), orderBy('code')))).docs.map(fromDoc) }
-    catch { return [] }
+    catch (error) {
+      if (throwOnError) throw error
+      return []
+    }
   }
 
   function useItems() {

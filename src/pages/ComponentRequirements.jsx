@@ -1,11 +1,12 @@
 import { ocDateOnly } from '../ocTime.js'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useLayoutEffect, useRef } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useOrders, getOrderLines, orderStatusOf, orderUc } from '../shipping'
 import { loadComponents } from '../criticalComponents'
 import { loadCrystals } from '../crystals'
 import { computeRequirements } from '../mrp'
+import { createPickerLoader } from '../hooks/usePickerRows'
 import LoadingBar from '../components/LoadingBar'
 import { AlertTriangle, Download, Boxes, Calculator, Info, Gem } from 'lucide-react'
 
@@ -31,11 +32,9 @@ function toCsv(rows, crystalRows = []) {
 }
 
 export default function ComponentRequirements() {
-  const { orders, loading } = useOrders()
-  const [productsById, setProductsById] = useState({})
-  const [lib, setLib] = useState([])
-  const [crystals, setCrystals] = useState([])
-  const [ready, setReady] = useState(false)
+  const { orders, loading, error: orderError, retry } = useOrders()
+  const pending = useRef(null)
+  const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const [seeded, setSeeded] = useState(false)
   const [result, setResult] = useState(null)
@@ -43,15 +42,24 @@ export default function ComponentRequirements() {
   const [onlyShort, setOnlyShort] = useState(true)
   const [showAll, setShowAll] = useState(false)   // false = live-demand orders only
 
-  // Load products (with BOMs) + component library once.
-  useEffect(() => {
-    Promise.all([getDocs(collection(db, 'range_products')), loadComponents(), loadCrystals()])
-      .then(([psnap, comps, stones]) => {
-        const byId = {}
-        psnap.forEach(d => { byId[d.id] = { id: d.id, ...d.data() } })
-        setProductsById(byId); setLib(comps); setCrystals(stones); setReady(true)
-      })
-  }, [])
+  // Reuse successful reads for this order snapshot. Failed sources can retry
+  // independently. Reservation changes invalidate the stock snapshot.
+  const sources = useMemo(() => ({
+    products: createPickerLoader(async () => {
+      const snap = await getDocs(collection(db, 'range_products'))
+      return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    }),
+    components: createPickerLoader(() => loadComponents({ throwOnError: true })),
+    crystals: createPickerLoader(() => loadCrystals({ throwOnError: true })),
+  }), [orders])
+
+  // Invalidate both the pending calculation and any export from a previous selection.
+  useLayoutEffect(() => {
+    setComputing(false)
+    setResult(null)
+    setFailed(false)
+    return () => { pending.current = null }
+  }, [selected, orders, orderError])
 
   // Pre-select live-demand orders once, the first time orders arrive.
   useEffect(() => {
@@ -77,10 +85,13 @@ export default function ComponentRequirements() {
 
   function toggle(id) {
     setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
-    setResult(null)
   }
 
   async function compute() {
+    if (pending.current || loading || orderError || !selectedCount) return
+    const request = {}
+    pending.current = request
+    setFailed(false)
     setComputing(true); setResult(null)
     try {
       const chosen = activeOrders.filter(o => selected.has(o.id))
@@ -93,13 +104,23 @@ export default function ComponentRequirements() {
         const raw = o._raw || o
         if (raw.components_reserved || raw.components_committed) { reservedSkipped++; continue }
         const ls = await getOrderLines(o.id)
+        if (pending.current !== request) return
         const label = orderLabel(o)
         ls.forEach(l => lines.push({ ...l, order_label: label }))
       }
-      const res = computeRequirements({ lines, products: Object.values(productsById), lib, crystals })
+      const [products, lib, crystals] = lines.length
+        ? await Promise.all([sources.products(), sources.components(), sources.crystals()])
+        : [[], [], []]
+      if (pending.current !== request) return
+      const res = computeRequirements({ lines, products, lib, crystals })
       setResult({ ...res, reservedSkipped })
+    } catch {
+      if (pending.current === request) setFailed(true)
     } finally {
-      setComputing(false)
+      if (pending.current === request) {
+        pending.current = null
+        setComputing(false)
+      }
     }
   }
 
@@ -119,7 +140,10 @@ export default function ComponentRequirements() {
 
   return (
     <div className="p-4 md:p-6 max-w-4xl">
-      {(loading || !ready) && <LoadingBar />}
+      {loading && <LoadingBar />}
+      {orderError && <p role="alert" className="mb-3 text-sm text-red-700">
+        Could not load orders. <button onClick={retry} className="underline">Retry</button>
+      </p>}
 
       <p className="text-sm text-ink-60 mb-4">
         Select confirmed PIs to explode their figurine components, deduct current stock, and see what to order.
@@ -137,7 +161,7 @@ export default function ComponentRequirements() {
               {showAll ? 'Confirmed + only' : `Show all (${sortedOrders.length})`}
             </button>
             <button onClick={() => setSelected(new Set(orders.filter(isDemand).map(o => o.id)))} className="text-brand-600 hover:underline">Select demand</button>
-            <button onClick={() => { setSelected(new Set()); setResult(null) }} className="text-ink-60 hover:underline">Clear</button>
+            <button onClick={() => setSelected(new Set())} className="text-ink-60 hover:underline">Clear</button>
           </div>
         </div>
         {visibleOrders.length === 0 ? (
@@ -164,9 +188,12 @@ export default function ComponentRequirements() {
           </div>
         )}
         <div className="px-4 py-3 border-t border-warm-grey">
-          <button onClick={compute} disabled={!ready || computing || selectedCount === 0}
+          {failed && <p role="alert" className="mb-2 text-sm text-red-700">
+            Could not calculate requirements. Check your connection and access, then try again.
+          </p>}
+          <button onClick={compute} disabled={loading || Boolean(orderError) || computing || selectedCount === 0}
             className="btn-primary text-sm inline-flex items-center gap-1.5 disabled:opacity-40">
-            <Calculator size={15} /> {computing ? 'Computing…' : 'Compute requirements'}
+            <Calculator size={15} /> {computing ? 'Computing…' : failed ? 'Retry calculation' : 'Compute requirements'}
           </button>
         </div>
       </div>
