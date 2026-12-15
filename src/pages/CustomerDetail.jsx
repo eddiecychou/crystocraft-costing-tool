@@ -1934,6 +1934,7 @@ function CustomerDetailPage({ id }) {
       {/* Enquiry form drawer */}
       {enquiryFormOpen && (
         <EnquiryForm
+          catalogue={catalogue}
           customerId={id}
           customerQuotes={quotes}
           enquiry={editingEnquiry}

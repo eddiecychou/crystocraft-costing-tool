@@ -75,12 +75,13 @@ const fromDoc = d => ({ id: d.id, ...normComponent(d.data()) })
 
 // ── CRUD ─────────────────────────────────────────────────────────────────────
 
-export async function loadComponents({ throwOnError = false } = {}) {
+export async function loadComponents({ throwOnError = false, requireServer = false } = {}) {
   try {
-    const snap = await getDocs(query(COL(), orderBy('code')))
+    const read = requireServer ? getDocsFromServer : getDocs
+    const snap = await read(query(COL(), orderBy('code')))
     return snap.docs.map(fromDoc)
   } catch (error) {
-    if (throwOnError) throw error
+    if (requireServer || throwOnError) throw error
     return []
   }
 }

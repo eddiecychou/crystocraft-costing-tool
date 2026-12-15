@@ -45,7 +45,7 @@ const stubs = {
     const ref = (_db, ...path) => path.join('/'); export {ref as collection, ref as doc};
     export const serverTimestamp = () => 'fictional timestamp', query = path => path, where = () => {};
     const unexpected = () => { throw Error('Unexpected Firestore operation in customer form fixture') };
-    export {unexpected as updateDoc, unexpected as deleteDoc, unexpected as writeBatch};`,
+    export {unexpected as runTransaction, unexpected as updateDoc, unexpected as deleteDoc, unexpected as writeBatch};`,
 }
 const { outputFiles } = await build({
   stdin: { contents: `export { loadCustomers } from './src/domain/customer.js';

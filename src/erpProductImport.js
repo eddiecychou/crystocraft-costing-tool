@@ -29,8 +29,8 @@ import { ocDateOnly } from './ocTime.js'
 // The same reasoning is already written down in erpBomCoverage.js, which
 // checks an existing costing the same way round.
 import { erpBom, erpLookup } from './erpApi'
-import { loadComponents, saveComponent } from './criticalComponents'
-import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore'
+import { loadComponents, saveComponent, buildProductIndex, matchProductCode } from './criticalComponents'
+import { collection, getDocsFromServer, doc, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase'
 import { persistRangeFamily } from './rangePersistence'
 
@@ -60,7 +60,7 @@ const CRYSTAL_TYPE = 'ST'
 
 /**
  * Read-only. Everything the import would create, for review before anything
- * is written. Never touches Firestore.
+ * is written. Reads the component library without changing it.
  *
  * Returns {
  *   base, name, image, variants[],
@@ -122,7 +122,8 @@ export async function previewErpProduct(codeOrBase) {
   // Names for the parts, from the item master. One lookup per part would be
   // dozens of round trips, so this is a single search per code only for those
   // the app does not already know — see below.
-  const existing = await loadComponents().catch(() => [])
+  const existing = all.some(c => c.type === COMPONENT_TYPE)
+    ? await loadComponents({ requireServer: true }) : []
   const existingByCode = new Map(existing.map((c) => [norm(c.code), c]))
 
   const components = all
@@ -166,11 +167,24 @@ export async function applyErpProduct(preview, { selectedCodes } = {}) {
     ? preview.components.filter((c) => selectedCodes.includes(c.code))
     : preview.components
 
+  // The preview may predate another import. Check legacy designs too, before
+  // writing any components. Range family and component claims still arbitrate races.
+  const designs = await getDocsFromServer(collection(db, 'range_products'))
+  const index = buildProductIndex(designs.docs.map(d => ({ ...d.data(), id: d.id })))
+  if (matchProductCode(designBaseOf(preview.base), index)) {
+    throw Error('This design is already in OC. Open the existing product.')
+  }
+  const current = take.length ? await loadComponents({ requireServer: true }) : []
+  const byCode = new Map(current.map(c => [norm(c.code), c.id]))
+  if (take.some(c => c.existing && byCode.get(norm(c.code)) !== c.existing.id)) {
+    throw Error('A linked component changed. Reopen the preview before importing.')
+  }
+
   // Components first: the product's refs carry their ids, so they must exist.
   let created = 0
   const refs = []
   for (const c of take) {
-    let id = c.existing?.id
+    let id = byCode.get(norm(c.code))
     if (!id) {
       // Only identity is written. Cost, stock and lead time are left null —
       // the ERP has none of them, and a zero would read as "free" rather than

@@ -8,8 +8,9 @@ import { loadBlogProducts } from '../productSource'
 async function loadCorporate() {
   const snapshot = await getDocs(collection(db, 'products'))
   return snapshot.docs.map(doc => {
-    const { name, category, description } = doc.data()
-    return { id: doc.id, source: 'corporate', name: name || '', category: category || '', description: description || '' }
+    const { name, product_name, category, description } = doc.data()
+    if (!name) return { id: doc.id, source: 'corporate', name: product_name || '', enquiryOnly: true }
+    return { id: doc.id, source: 'corporate', name, category: category || '', description: description || '' }
   }).filter(product => product.name)
 }
 
@@ -25,6 +26,7 @@ async function loadRange() {
 export default function useComposeProducts(needed) {
   const sources = useRef({})
   const [status, setStatus] = useState('idle')
+  const [interests, setInterests] = useState([])
   const [products, setProducts] = useState([])
 
   useEffect(() => {
@@ -39,11 +41,18 @@ export default function useComposeProducts(needed) {
     cache.range ??= loadRange().catch(error => { delete cache.range; throw error })
     Promise.all([cache.corporate, cache.range]).then(([corporate, range]) => {
       if (!active) return
-      setProducts([...corporate, ...range].sort((a, b) => a.name.localeCompare(b.name)))
+      // Only Enquiries historically accepts product_name in place of name.
+      const sorted = [...corporate, ...range].sort((a, b) => a.name.localeCompare(b.name))
+      setInterests(sorted)
+      setProducts(sorted.filter(p => !p.enquiryOnly))
       setStatus('ready')
     }).catch(() => { if (active) setStatus('error') })
     return () => { active = false }
   }, [status])
 
-  return { products, status, retry: () => setStatus('loading') }
+  return {
+    products, interests, status,
+    request: () => setStatus(current => current === 'idle' ? 'loading' : current),
+    retry: () => setStatus('loading'),
+  }
 }

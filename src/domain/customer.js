@@ -1,3 +1,4 @@
+import { createErpRecord, erpCodeKey } from '../erpImportIdentity'
 import { customerMergeFields } from '../customerMergeFields'
 import { useState, useEffect } from 'react'
 import {
@@ -433,6 +434,10 @@ function toCustomerDoc(input) {
 // returned so the caller can surface it. Returns { ok, id, result } — `result`
 // carries warnings even on success.
 export async function saveCustomer(id, input) {
+  return persistCustomer(id, input, false)
+}
+
+async function persistCustomer(id, input, fromErp) {
   const v = validateCustomer(input)
   if (!v.ok) return { ok: false, id: id || null, result: v }
   const payload = { ...toCustomerDoc(input), updatedAt: serverTimestamp() }
@@ -456,6 +461,10 @@ export async function saveCustomer(id, input) {
   let erp_code_shared = false
   if (erp_code) {
     const shareSnap = await getDocs(query(collection(db, 'customers'), where('erp_code', '==', erp_code)))
+    if (fromErp) {
+      if (shareSnap.metadata.fromCache) throw Error('Could not verify the ERP customer code.')
+      if (shareSnap.size) return { skipped: true }
+    }
     erp_code_shared = shareSnap.size > (id ? 1 : 0)
   }
 
@@ -463,7 +472,9 @@ export async function saveCustomer(id, input) {
     await updateDoc(doc(db, 'customers', id), { ...payload, erp_code_shared })
     savedId = id
   } else {
-    const ref = await addDoc(COL(), { ...payload, erp_code_shared, createdAt: serverTimestamp() })
+    const data = { ...payload, erp_code_shared, createdAt: serverTimestamp() }
+    const ref = fromErp ? await createErpRecord(db, 'customers', data) : await addDoc(COL(), data)
+    if (!ref) return { skipped: true }
     savedId = ref.id
   }
   // Mirrored on both paths, not just update — a create can already have
@@ -638,7 +649,8 @@ export const customerName = c => str(c?.company_name || c?.name) || '—'
 // code that's already linked is skipped, not re-created, so re-importing (or
 // selecting a row already brought in) is safe to repeat.
 export async function importErpCustomers(erpRows) {
-  const existing = await loadCustomers()
+  if (erpRows.some(r => !erpCodeKey(r.code))) throw Error('ERP customer code missing.')
+  const existing = await loadCustomers({ requireServer: true })
   const seen = new Set(existing.map(c => str(c.erp_code).toUpperCase()).filter(Boolean))
   const created = [], skipped = []
   for (const r of erpRows) {
@@ -646,7 +658,7 @@ export async function importErpCustomers(erpRows) {
     const codeKey = code.toUpperCase()
     if (codeKey && seen.has(codeKey)) { skipped.push(code); continue }
     const companyName = str(r.name) || str(r.short_name) || code
-    const res = await saveCustomer(null, {
+    const res = await persistCustomer(null, {
       company_name: companyName,
       contact_name: str(r.contact),
       contact_emails: [r.email, r.email2].map(str).filter(Boolean),
@@ -660,7 +672,8 @@ export async function importErpCustomers(erpRows) {
       crm_status: r.active === false ? 'Dormant' : 'Active',
       tags: ['erp-import'],
       notes: ['Imported from JES ERP (code ' + code + ').', str(r.remarks)].filter(Boolean).join(' '),
-    })
+    }, true)
+    if (res.skipped) { skipped.push(code); continue }
     if (!res.ok) throw new Error(`Could not create a customer for ${code}: ${res.result.errors?.[0]?.message || 'validation failed'}`)
     created.push({ erpCode: code, customerId: res.id, companyName })
     if (codeKey) seen.add(codeKey)

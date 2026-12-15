@@ -1,10 +1,9 @@
 import { asOcDate, ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState, useEffect, useRef } from 'react'
-import { collection, getDocs, addDoc, updateDoc, doc, serverTimestamp, Timestamp } from 'firebase/firestore'
+import { collection, addDoc, updateDoc, doc, serverTimestamp, Timestamp } from 'firebase/firestore'
 import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage'
 import { db, storage } from '../firebase'
 import { Check, FileText, Image as ImageIcon, X, Paperclip } from 'lucide-react'
-import { loadBlogProducts } from '../productSource'
 import ContactPicker from '../components/ContactPicker'
 import { CHANNELS, NO_API_CHANNELS } from '../domain/customer'
 import { quoteIsConfirmed } from '../quotes'
@@ -21,7 +20,7 @@ function tsToDateStr(ts) {
   return ocDateOnly(d)
 }
 
-export default function EnquiryForm({ customerId, customerQuotes = [], enquiry = null, onSave, onClose }) {
+export default function EnquiryForm({ catalogue, customerId, customerQuotes = [], enquiry = null, onSave, onClose }) {
   const isEdit = Boolean(enquiry)
 
   const [date, setDate]               = useState(todayStr())
@@ -34,7 +33,6 @@ export default function EnquiryForm({ customerId, customerQuotes = [], enquiry =
   const [linkedQuoteIds, setLinkedQuoteIds] = useState([])
   const [productSearch, setProductSearch] = useState('')
   const [selectedProducts, setSelectedProducts] = useState([])
-  const [allProducts, setAllProducts] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   // Quote file attachments (multiple)
@@ -43,20 +41,6 @@ export default function EnquiryForm({ customerId, customerQuotes = [], enquiry =
   const [uploadProgress, setUploadProgress]       = useState({})    // { filename: 0-100 }
   const [removingIdx, setRemovingIdx]             = useState(null)
   const fileInputRef = useRef(null)
-
-  // Fetch products for interest picker — corporate gifts + Crystocraft range
-  useEffect(() => {
-    Promise.all([
-      getDocs(collection(db, 'products')),
-      loadBlogProducts('range'),
-    ]).then(([snap, rangeProducts]) => {
-      const corporate = snap.docs.map(d => ({ id: d.id, name: d.data().name || d.data().product_name || '' }))
-      const range = rangeProducts.map(p => ({ id: p.id, name: p.name || '' }))
-      setAllProducts(
-        [...corporate, ...range].filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name))
-      )
-    })
-  }, [])
 
   // Populate form when editing
   useEffect(() => {
@@ -88,9 +72,8 @@ export default function EnquiryForm({ customerId, customerQuotes = [], enquiry =
     setLinkedQuoteIds(ids => ids.includes(qid) ? ids.filter(x => x !== qid) : [...ids, qid])
   }
 
-  const filteredProducts = allProducts.filter(p =>
-    p.name.toLowerCase().includes(productSearch.toLowerCase())
-  )
+  const term = productSearch.trim().toLowerCase()
+  const filteredProducts = term ? catalogue.interests.filter(p => p.name.toLowerCase().includes(term)) : []
 
   function uploadOneFile(file, enquiryId) {
     return new Promise((resolve, reject) => {
@@ -269,39 +252,36 @@ export default function EnquiryForm({ customerId, customerQuotes = [], enquiry =
               className="input text-sm"
               placeholder="Search products…"
               value={productSearch}
-              onChange={e => setProductSearch(e.target.value)}
+              onChange={e => {
+                setProductSearch(e.target.value)
+                if (e.target.value.trim()) catalogue.request()
+              }}
             />
-            {productSearch && (
+            {term && (
               <div className="border border-warm-grey rounded-none mt-1 max-h-36 overflow-y-auto divide-y divide-warm-grey">
-                {filteredProducts.length === 0 ? (
+                {catalogue.status === 'error' ? (
+                  <div role="alert" className="text-sm px-3 py-2 text-red-700">
+                    Could not load products. <button type="button" className="underline" onClick={catalogue.retry}>Retry</button>
+                  </div>
+                ) : catalogue.status !== 'ready' ? (
+                  <p role="status" className="text-sm px-3 py-2 text-ink-60">Loading products…</p>
+                ) : filteredProducts.map(p => (
                   <button
+                    key={p.source + ':' + p.id}
                     type="button"
-                    onClick={() => { toggleProduct(productSearch); setProductSearch('') }}
-                    className="w-full text-left text-sm px-3 py-2 text-brand-600 hover:bg-brand-50 transition-colors"
+                    onClick={() => { toggleProduct(p.name); setProductSearch('') }}
+                    className={`w-full text-left text-sm px-3 py-2 hover:bg-ivory transition-colors ${selectedProducts.includes(p.name) ? 'text-brand-600 font-medium' : 'text-ink-80'}`}
                   >
-                    + Add "{productSearch}" as custom item
+                    {selectedProducts.includes(p.name) && <Check size={13} className="inline align-[-2px] mr-1" />}{p.name}
                   </button>
-                ) : (
-                  <>
-                    {filteredProducts.map(p => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => { toggleProduct(p.name); setProductSearch('') }}
-                        className={`w-full text-left text-sm px-3 py-2 hover:bg-ivory transition-colors ${selectedProducts.includes(p.name) ? 'text-brand-600 font-medium' : 'text-ink-80'}`}
-                      >
-                        {selectedProducts.includes(p.name) && <Check size={13} className="inline align-[-2px] mr-1" />}{p.name}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => { toggleProduct(productSearch); setProductSearch('') }}
-                      className="w-full text-left text-sm px-3 py-2 text-brand-400 hover:bg-brand-50 hover:text-brand-600 transition-colors italic"
-                    >
-                      + Add "{productSearch}" as custom item
-                    </button>
-                  </>
-                )}
+                ))}
+                <button
+                  type="button"
+                  onClick={() => { toggleProduct(productSearch); setProductSearch('') }}
+                  className="w-full text-left text-sm px-3 py-2 text-brand-600 hover:bg-brand-50 transition-colors"
+                >
+                  + Add "{productSearch}" as custom item
+                </button>
               </div>
             )}
           </div>

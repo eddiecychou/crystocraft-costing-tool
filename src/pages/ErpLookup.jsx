@@ -6,9 +6,11 @@ import { erpLookup, erpBom, erpLines, erpSyncStatus, erpItemImages } from '../er
 import ErpProductImport from '../components/ErpProductImport'
 import { buildProductIndex, matchProductCode } from '../criticalComponents'
 import { designBaseOf } from '../erpProductImport'
-import { collection, getDocs, addDoc, serverTimestamp } from 'firebase/firestore'
+import { serverTimestamp } from 'firebase/firestore'
 import { db } from '../firebase'
-import { loadCustomers, importErpCustomers } from '../domain/customer'
+import useErpLinks, { supplierCodes } from '../hooks/useErpLinks'
+import { erpCodeKey, createErpRecord } from '../erpImportIdentity'
+import { importErpCustomers } from '../domain/customer'
 import { CURRENCIES } from '../constants'
 import { useCan } from '../access'
 
@@ -17,12 +19,12 @@ import { useCan } from '../access'
 // shape inline — so this matches that shape directly rather than inventing a
 // new one. Dedupes on erp_code so a re-import (or a code already linked)
 // never creates a duplicate.
-async function importErpSuppliers(erpRows) {
-  const snap = await getDocs(collection(db, 'suppliers'))
-  const seen = new Set(snap.docs.map(d => String(d.data().erp_code || '').toUpperCase()).filter(Boolean))
+export async function importErpSuppliers(erpRows) {
+  if (erpRows.some(r => !erpCodeKey(r.code))) throw Error('ERP supplier code missing.')
+  const seen = await supplierCodes()
   const created = [], skipped = []
   for (const r of erpRows) {
-    const code = String(r.code || '')
+    const code = String(r.code).trim()
     const codeKey = code.toUpperCase()
     if (codeKey && seen.has(codeKey)) { skipped.push(code); continue }
     const companyName = r.name || r.short_name || code
@@ -37,7 +39,7 @@ async function importErpSuppliers(erpRows) {
           email: '', is_primary: true, active: true,
         }]
       : []
-    const ref = await addDoc(collection(db, 'suppliers'), {
+    const ref = await createErpRecord(db, 'suppliers', {
       name: companyName, name_cn: '', erp_code: code, category: '',
       country: r.country || '', city: r.city || '', address: r.address || '',
       wechat_id: '', whatsapp: '', contact_person: r.contact || '', contacts,
@@ -47,6 +49,7 @@ async function importErpSuppliers(erpRows) {
       phones, emails, phone: phones[0] || '', email: emails[0] || '',
       createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
     })
+    if (!ref) { skipped.push(code); continue }
     created.push({ erpCode: code, supplierId: ref.id, companyName })
     if (codeKey) seen.add(codeKey)
   }
@@ -658,13 +661,20 @@ export default function ErpLookup() {
   const [images, setImages] = useState({})   // picture1 filename -> signed URL
   const [photo, setPhoto] = useState(null)   // { url, row } — enlarged view
   const [importCode, setImportCode] = useState('')   // ERP code being imported
-  const [rangeProducts, setRangeProducts] = useState([])
-  const [existingErpCodes, setExistingErpCodes] = useState(() => new Set())  // customers.erp_code already in the app
   const [selectedCustomers, setSelectedCustomers] = useState(() => new Set())
   const [importingCustomers, setImportingCustomers] = useState(false)
-  const [existingSupplierErpCodes, setExistingSupplierErpCodes] = useState(() => new Set())  // suppliers.erp_code already in the app
   const [selectedSuppliers, setSelectedSuppliers] = useState(() => new Set())
   const [importingSuppliers, setImportingSuppliers] = useState(false)
+
+  const needsLinks = rows.length > 0 && (entity === 'customer' || entity === 'supplier'
+    || (entity === 'item' && rows.some(r => r.has_bom && String(r.type).toUpperCase() === 'FG')))
+  const permitted = entity === 'customer' ? canCustomers : entity === 'supplier' ? can('supply')
+    : can('figurine') || can('quotes')
+  const links = useErpLinks(entity, needsLinks, permitted)
+  const { customers: existingErpCodes, suppliers: existingSupplierErpCodes, products: rangeProducts } = links
+  const canSelect = links.ready && !loading && !importingCustomers && !importingSuppliers
+  const linked = entity === 'customer' ? existingErpCodes : existingSupplierErpCodes
+  const selectable = row => canSelect && !!erpCodeKey(row.code) && !linked.has(erpCodeKey(row.code))
 
   // Is this ERP code's design already a product here? Uses the app's own
   // matcher, which reconciles a full variant code (D0002-001-CGR) against
@@ -737,38 +747,6 @@ export default function ErpLookup() {
     return () => { alive = false }
   }, [entity, rows])
 
-  // The app's own figurines, loaded once. Only used to mark which ERP items
-  // are already in the app, and to stop an import creating a second product for
-  // a design that already has one.
-  useEffect(() => {
-    let alive = true
-    getDocs(collection(db, 'range_products'))
-      .then(s => { if (alive) setRangeProducts(s.docs.map(d => ({ id: d.id, ...d.data() }))) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
-
-  // Same idea for customers: which JES customer codes are already linked to an
-  // app Customer, so an ERP row can be marked "in app" and excluded from import.
-  // Skipped without the `customers` module — the read would permission-deny.
-  useEffect(() => {
-    if (!canCustomers) return
-    let alive = true
-    loadCustomers()
-      .then(list => { if (alive) setExistingErpCodes(new Set(list.map(c => String(c.erp_code || '').toUpperCase()).filter(Boolean))) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
-
-  // And for suppliers.
-  useEffect(() => {
-    let alive = true
-    getDocs(collection(db, 'suppliers'))
-      .then(s => { if (alive) setExistingSupplierErpCodes(new Set(s.docs.map(d => String(d.data().erp_code || '').toUpperCase()).filter(Boolean))) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
-
   // Sync freshness. Loaded once; a failure leaves the line hidden rather than
   // showing a wrong or alarming value.
   useEffect(() => {
@@ -816,7 +794,7 @@ export default function ErpLookup() {
 
   // Only rows not already linked to an app customer can be selected/imported.
   const importableCustomerRows = entity === 'customer'
-    ? rows.filter(r => !existingErpCodes.has(String(r.code).toUpperCase()))
+    ? rows.filter(selectable)
     : []
   const allCustomersShownSelected = importableCustomerRows.length > 0
     && importableCustomerRows.every(r => selectedCustomers.has(r.code))
@@ -835,23 +813,20 @@ export default function ErpLookup() {
 
   async function handleImportCustomers() {
     const codes = selectedCustomers
-    const toImport = rows.filter(r => codes.has(r.code))
+    const toImport = importableCustomerRows.filter(r => codes.has(r.code))
     if (!toImport.length) return
     if (!window.confirm(`Import ${toImport.length} customer${toImport.length === 1 ? '' : 's'} from JES into the app?`)) return
     setImportingCustomers(true)
     try {
       const { created, skipped } = await importErpCustomers(toImport)
-      setExistingErpCodes(prev => {
-        const n = new Set(prev)
-        created.forEach(c => n.add(String(c.erpCode).toUpperCase()))
-        return n
-      })
+      links.markLinked(toImport)
       setSelectedCustomers(new Set())
       window.alert(
         `Imported ${created.length} customer${created.length === 1 ? '' : 's'}.` +
         (skipped.length ? ` ${skipped.length} already linked, skipped.` : '')
       )
     } catch (e) {
+      links.invalidate()
       window.alert(e.message || 'Import failed.')
     } finally {
       setImportingCustomers(false)
@@ -860,7 +835,7 @@ export default function ErpLookup() {
 
   // Only rows not already linked to an app supplier can be selected/imported.
   const importableSupplierRows = entity === 'supplier'
-    ? rows.filter(r => !existingSupplierErpCodes.has(String(r.code).toUpperCase()))
+    ? rows.filter(selectable)
     : []
   const allSuppliersShownSelected = importableSupplierRows.length > 0
     && importableSupplierRows.every(r => selectedSuppliers.has(r.code))
@@ -879,23 +854,20 @@ export default function ErpLookup() {
 
   async function handleImportSuppliers() {
     const codes = selectedSuppliers
-    const toImport = rows.filter(r => codes.has(r.code))
+    const toImport = importableSupplierRows.filter(r => codes.has(r.code))
     if (!toImport.length) return
     if (!window.confirm(`Import ${toImport.length} supplier${toImport.length === 1 ? '' : 's'} from JES into the app?`)) return
     setImportingSuppliers(true)
     try {
       const { created, skipped } = await importErpSuppliers(toImport)
-      setExistingSupplierErpCodes(prev => {
-        const n = new Set(prev)
-        created.forEach(c => n.add(String(c.erpCode).toUpperCase()))
-        return n
-      })
+      links.markLinked(toImport)
       setSelectedSuppliers(new Set())
       window.alert(
         `Imported ${created.length} supplier${created.length === 1 ? '' : 's'}.` +
         (skipped.length ? ` ${skipped.length} already linked, skipped.` : '')
       )
     } catch (e) {
+      links.invalidate()
       window.alert(e.message || 'Import failed.')
     } finally {
       setImportingSuppliers(false)
@@ -951,7 +923,7 @@ export default function ErpLookup() {
           return (
             <button
               key={key}
-              onClick={() => { setEntity(key); setRows([]); setSelectedCustomers(new Set()); setSelectedSuppliers(new Set()) }}
+              onClick={() => { if (on) return; setEntity(key); setRows([]); setSelectedCustomers(new Set()); setSelectedSuppliers(new Set()) }}
               className={`flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-sm rounded-none transition ${
  on ? 'bg-teal-600 text-white' : 'text-ink-70 hover:bg-ivory'
               }`}
@@ -1063,11 +1035,20 @@ export default function ErpLookup() {
         </div>
       )}
 
+      {needsLinks && !links.ready && (
+        <p role="status" className="mb-3 text-sm text-ink-60">
+          {!permitted ? 'Import requires access to the corresponding OC records.'
+            : links.failed ? <>Could not verify existing OC records. Import paused.{' '}
+              <button type="button" className="text-brand-600 underline" onClick={links.retry}>Retry</button></>
+            : 'Checking existing OC records…'}
+        </p>
+      )}
+
       {/* Import old JES customers into the app. Tick rows (already-linked ones
           are disabled, per existingErpCodes) and import — a real Customer
           record is created per code, tagged erp-import, never duplicated on a
           re-import since it dedupes on erp_code. */}
-      {entity === 'customer' && (
+      {entity === 'customer' && links.ready && (
         <div className="flex items-center justify-between mb-2 gap-3 flex-wrap min-h-[24px]">
           <p className="text-xs text-ink-60">
             Tick rows to import as app Customers — already-linked ones are disabled.
@@ -1076,7 +1057,7 @@ export default function ErpLookup() {
             <div className="flex items-center gap-2">
               <span className="text-xs text-ink-60">{selectedCustomers.size} selected</span>
               <button onClick={() => setSelectedCustomers(new Set())} className="text-xs text-ink-60 hover:text-ink-80">Clear</button>
-              <button onClick={handleImportCustomers} disabled={importingCustomers}
+              <button onClick={handleImportCustomers} disabled={!importableCustomerRows.some(r => selectedCustomers.has(r.code))}
                 className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 border border-brand-200 rounded-none px-2 py-1 disabled:opacity-50">
                 <Download size={13} /> {importingCustomers ? 'Importing…' : 'Import as Customers'}
               </button>
@@ -1084,7 +1065,7 @@ export default function ErpLookup() {
           )}
         </div>
       )}
-      {entity === 'supplier' && (
+      {entity === 'supplier' && links.ready && (
         <div className="flex items-center justify-between mb-2 gap-3 flex-wrap min-h-[24px]">
           <p className="text-xs text-ink-60">
             Tick rows to import as app Suppliers — already-linked ones are disabled.
@@ -1093,7 +1074,7 @@ export default function ErpLookup() {
             <div className="flex items-center gap-2">
               <span className="text-xs text-ink-60">{selectedSuppliers.size} selected</span>
               <button onClick={() => setSelectedSuppliers(new Set())} className="text-xs text-ink-60 hover:text-ink-80">Clear</button>
-              <button onClick={handleImportSuppliers} disabled={importingSuppliers}
+              <button onClick={handleImportSuppliers} disabled={!importableSupplierRows.some(r => selectedSuppliers.has(r.code))}
                 className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 border border-brand-200 rounded-none px-2 py-1 disabled:opacity-50">
                 <Download size={13} /> {importingSuppliers ? 'Importing…' : 'Import as Suppliers'}
               </button>
@@ -1115,14 +1096,14 @@ export default function ErpLookup() {
               <tr className="text-left text-ink-60 border-b border-warm-grey bg-ivory">
                 {entity === 'customer' && (
                   <th className="px-3 py-2 w-8">
-                    <input type="checkbox" checked={allCustomersShownSelected} onChange={toggleAllCustomerSel}
+                    <input type="checkbox" checked={allCustomersShownSelected} onChange={toggleAllCustomerSel} disabled={!importableCustomerRows.length}
                            className="rounded-none border-warm-grey text-teal-600 focus:ring-teal-500"
                            title="Select all shown (not already in the app)" />
                   </th>
                 )}
                 {entity === 'supplier' && (
                   <th className="px-3 py-2 w-8">
-                    <input type="checkbox" checked={allSuppliersShownSelected} onChange={toggleAllSupplierSel}
+                    <input type="checkbox" checked={allSuppliersShownSelected} onChange={toggleAllSupplierSel} disabled={!importableSupplierRows.length}
                            className="rounded-none border-warm-grey text-teal-600 focus:ring-teal-500"
                            title="Select all shown (not already in the app)" />
                   </th>
@@ -1145,7 +1126,7 @@ export default function ErpLookup() {
                   {entity === 'customer' && (
                     <td className="px-3 py-2">
                       <input type="checkbox" checked={selectedCustomers.has(r.code)}
-                             disabled={existingErpCodes.has(String(r.code).toUpperCase())}
+                             disabled={!selectable(r)}
                              onChange={() => toggleCustomerSel(r.code)}
                              className="rounded-none border-warm-grey text-teal-600 focus:ring-teal-500 disabled:opacity-30" />
                     </td>
@@ -1153,7 +1134,7 @@ export default function ErpLookup() {
                   {entity === 'supplier' && (
                     <td className="px-3 py-2">
                       <input type="checkbox" checked={selectedSuppliers.has(r.code)}
-                             disabled={existingSupplierErpCodes.has(String(r.code).toUpperCase())}
+                             disabled={!selectable(r)}
                              onChange={() => toggleSupplierSel(r.code)}
                              className="rounded-none border-warm-grey text-teal-600 focus:ring-teal-500 disabled:opacity-30" />
                     </td>
@@ -1176,22 +1157,22 @@ export default function ErpLookup() {
                             {/* Import only makes sense for a finished good — a
                                 figurine — and only when the app has no product
                                 for that design yet. */}
-                            {String(r.type).toUpperCase() === 'FG' && (
+                            {links.ready && erpCodeKey(r.code) && String(r.type).toUpperCase() === 'FG' && (
                               inApp(r.code)
                                 ? <span className="text-2xs text-ink-60" title="This design is already a product in the app">in app</span>
-                                : <button onClick={() => setImportCode(r.code)}
+                                : can('figurine') && <button disabled={!canSelect} onClick={() => setImportCode(r.code)}
                                     className="inline-flex items-center gap-0.5 text-brand-600 hover:underline text-xs font-medium"
                                     title="Create a figurine product from this item and its BOM">
                                     <Download size={12} /> Import
                                   </button>
                             )}
                           </div>
-                        : entity === 'customer' && c.key === 'name' && existingErpCodes.has(String(r.code).toUpperCase())
+                        : entity === 'customer' && c.key === 'name' && existingErpCodes.has(erpCodeKey(r.code))
                         ? <span className="inline-flex items-center gap-1.5">
                             {r.name}
                             <span className="text-2xs text-teal-600 bg-teal-50 rounded-none px-1 py-0.5 shrink-0" title="Already linked to an app customer">in app</span>
                           </span>
-                        : entity === 'supplier' && c.key === 'name' && existingSupplierErpCodes.has(String(r.code).toUpperCase())
+                        : entity === 'supplier' && c.key === 'name' && existingSupplierErpCodes.has(erpCodeKey(r.code))
                         ? <span className="inline-flex items-center gap-1.5">
                             {r.name}
                             <span className="text-2xs text-teal-600 bg-teal-50 rounded-none px-1 py-0.5 shrink-0" title="Already linked to an app supplier">in app</span>
