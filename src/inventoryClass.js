@@ -221,5 +221,5 @@ export function createInventoryClass({ collectionName, attrField, extraFields = 
     return { created, updated }
   }
 
-  return { load, useItems, save, remove, importStock }
+  return { load, useItems, save, remove, importStock, fromDoc }
 }

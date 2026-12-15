@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { resolve, join } from 'node:path'
-import { build } from 'esbuild'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { rangeEditor } from './range-editor-fixture.mjs'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { initializeApp, deleteApp } from 'firebase/app'
@@ -59,30 +59,7 @@ test('Range editor category reads and free text', async t => {
   }
   // Mount the editor itself, isolating unrelated stock, media and access hooks.
   const baseline = process.env.RANGE_CATEGORY_BASELINE
-  const entry = join(scratch, 'editor.mjs')
-  const mocks = {
-    '../firebase': 'export const {db} = globalThis.__rangeQA, auth = {}, storage = {}',
-    'firebase/firestore': 'export * from "real-firestore"; export const {getDoc,getDocs} = globalThis.__rangeQA',
-    'react-router-dom': 'export const useParams=()=>globalThis.__rangeQA.params,useSearchParams=()=>[globalThis.__rangeQA.search],useNavigate=()=>path=>globalThis.__rangeQA.navigate(path),Link=()=>null',
-    '../access': 'export const useCan=()=>()=>true',
-    '../criticalComponents': 'export const useComponents=()=>({components:[]}),resolveRef=()=>null,productAvailability=()=>({})',
-    '../crystals': 'export const useCrystals=()=>({items:[],loading:false})',
-    '../crystalColors': 'export const useCrystalColors=()=>({colors:[]}),colorMap=()=>({}),ensureColors=()=>{}',
-    '../useProductDefaults': 'export const useProductDefaults=()=>({})',
-    '../colourPreviewApi': 'export const useColourPreviews=()=>[],generateColourPreview=0,setReviewStatus=0,deletePreview=0,uploadColourPreview=0,pickGalleryColourPreview=0,markUsable=0,promoteColourImage=0',
-  }
-  await build({
-    stdin: { contents: await readFile(baseline || 'src/pages/RangeForm.jsx', 'utf8'), resolveDir: resolve('src/pages'), loader: 'jsx' },
-    outfile: entry, format: 'esm', bundle: true, platform: 'node', packages: 'external', jsx: 'automatic',
-    plugins: [{ name: 'category-fixture', setup(b) {
-      b.onResolve({ filter: /^real-firestore$/ }, () => ({ path: 'firebase/firestore', external: true }))
-      b.onResolve({ filter: /.*/ }, a => {
-        if (a.path in mocks || a.path.startsWith('../components/')) return { path: a.path, namespace: 'stub' }
-      })
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: mocks[a.path] || 'export default ()=>null' }))
-    } }],
-  })
-  const Editor = (await import(entry)).default
+  const Editor = await rangeEditor(scratch, { baseline })
   const input = name => document.querySelector('input[list="' + name + '-types"]')
   const values = name => [...document.querySelectorAll('#' + name + '-types option')].map(o => o.value)
   async function settle() { await act(async () => { await Promise.allSettled(pending) }) }

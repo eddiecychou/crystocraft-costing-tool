@@ -25,8 +25,12 @@ import CrystalRecipePicker, { describeRecipeCrystal } from './CrystalRecipePicke
 // dropdown would silently rewrite those to whatever happened to be first.
 const SHAPE_HINT = 'octagon 2h · octagon 1h · chaton · oval 2h · heart'
 
-export default function CrystalBomEditor({ bom, onChange, crystals = [], crystalsLoading, coloursByCode = {}, mixCodes = [] }) {
+export default function CrystalBomEditor({ bom, onChange, crystals = [], crystalsLoading, crystalsUnavailable, onOpenPicker, coloursByCode = {}, mixCodes = [] }) {
   const [picker, setPicker] = useState(null)
+  function openPicker(target) {
+    onOpenPicker?.()
+    setPicker(target)
+  }
   const positions = bom?.positions || []
   const mixes = bom?.mixes || {}
   const byCode = useMemo(() => {
@@ -175,7 +179,7 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], crystal
                     const known = byCode.get(String(l.code || '').toUpperCase())
                     return (
                       <div key={i} className="grid grid-cols-[minmax(0,1fr)_4rem_auto] items-center gap-2">
-                        <button type="button" onClick={() => setPicker({ mixCode: code, index: i })} aria-haspopup="dialog"
+                        <button type="button" onClick={() => openPicker({ mixCode: code, index: i })} aria-haspopup="dialog"
                                 className="input min-h-11 flex items-center gap-2 text-left hover:bg-ivory">
                           <span className="min-w-0 flex-1 break-words">
                             <span className="block text-sm">{known?.name || l.code || 'Choose crystal'}</span>
@@ -183,7 +187,7 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], crystal
                             {known && <span className="block font-mono text-xs text-ink-60">{known.code}</span>}
                             {!known && l.code && (
                               <span className={`block text-xs ${crystalsLoading ? 'text-ink-60' : 'text-amber-700'}`}>
-                                {crystalsLoading ? 'Checking Crystal Stock…' : 'Not found in Crystal Stock'}
+                                {crystalsLoading ? 'Checking Crystal Stock…' : crystalsUnavailable ? 'Crystal Stock unavailable' : 'Not found in Crystal Stock'}
                               </span>
                             )}
                           </span>
@@ -202,7 +206,7 @@ export default function CrystalBomEditor({ bom, onChange, crystals = [], crystal
                     )
                   })}
                 </div>
-                <button type="button" onClick={() => setPicker({ mixCode: code })} aria-haspopup="dialog"
+                <button type="button" onClick={() => openPicker({ mixCode: code })} aria-haspopup="dialog"
                         className="btn-secondary mt-2 min-h-11 gap-1.5 px-3 text-xs">
                   <Plus size={14} aria-hidden="true" />Add crystal
                 </button>

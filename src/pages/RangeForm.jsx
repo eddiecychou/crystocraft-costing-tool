@@ -34,7 +34,7 @@ import { useCrystalColors, colorMap, ensureColors } from '../crystalColors'
 import { generateColourPreview, useColourPreviews, setReviewStatus, deletePreview, uploadColourPreview, pickGalleryColourPreview, markUsable, promoteColourImage } from '../colourPreviewApi'
 import { buildRangeSku, rangePrice } from '../rangeSku'
 import { useComponents, resolveRef, productAvailability } from '../criticalComponents'
-import { useCrystals } from '../crystals'
+import { useRecipeCrystals } from '../useRecipeCrystals'
 import { normaliseCrystalBom, emptyCrystalBom } from '../crystalBom'
 import { useProductDefaults } from '../useProductDefaults'
 import { imageDownloadUrl } from '../imageDownloadUrl'
@@ -489,9 +489,7 @@ export default function RangeForm() {
   const { colors: libColors, setColors: setLibColors } = useCrystalColors()
   const colorLookup = colorMap(libColors)
   const { components: libComponents } = useComponents()
-  // Crystal stock list — the BOM editor resolves each line's code against it so
-  // a stone the inventory does not carry is visible rather than silent.
-  const { items: libCrystals, loading: crystalsLoading } = useCrystals()
+  const recipeStock = useRecipeCrystals(quickMode ? null : form?.crystal_components?.mixes)
   const prodDefaults = useProductDefaults()
 
   // Toggle a critical component on/off for this product. We store the stable
@@ -1805,8 +1803,10 @@ export default function RangeForm() {
         <div className={quickMode ? 'hidden' : ''}><CrystalBomEditor
           bom={form.crystal_components}
           onChange={next => setForm(f => ({ ...f, crystal_components: next }))}
-          crystals={libCrystals}
-          crystalsLoading={crystalsLoading}
+          crystals={recipeStock.items}
+          crystalsLoading={recipeStock.loading}
+          crystalsUnavailable={recipeStock.unavailable}
+          onOpenPicker={recipeStock.loadAll}
           coloursByCode={colorLookup}
           mixCodes={libColors.map(c => c.code).filter(isMixCode)}
         /></div>
