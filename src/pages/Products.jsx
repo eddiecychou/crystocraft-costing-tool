@@ -12,6 +12,18 @@ import useInViewOnce from '../hooks/useInViewOnce'
 
 const PAGE_SIZE = 24
 
+// One loader per product for this visit. Filter changes may unmount the
+// card while the read is pending. Share that read and discard failed loads.
+function cardGallery(id, heroImage) {
+  let request
+  return () => {
+    request ??= getDocs(query(collection(db, 'products', id, 'images'), orderBy('sort_order')))
+      .then(snap => buildCardImages(snap.docs.map(d => d.data()), heroImage))
+      .catch(error => { request = null; throw error })
+    return request
+  }
+}
+
 export default function Products() {
   const [products, setProducts] = useState([])
   const [loading, setLoading]   = useState(true)
@@ -23,8 +35,16 @@ export default function Products() {
 
   useEffect(() => {
     const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'))
+    const galleries = new Map()
     return onSnapshot(q, snap => {
-      setProducts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      // A changed product (including a replaced or removed hero) needs a
+      // fresh gallery. Keep the other cards warm across live list updates.
+      for (const change of snap.docChanges?.() ?? []) galleries.delete(change.doc.id)
+      setProducts(snap.docs.map(d => {
+        const product = d.data()
+        if (!galleries.has(d.id)) galleries.set(d.id, cardGallery(d.id, product.heroImage))
+        return { ...product, id: d.id, loadGallery: galleries.get(d.id) }
+      }))
       setLoading(false)
     })
   }, [])
@@ -141,44 +161,49 @@ function ProductCard({ product: p }) {
       .catch(() => setTiers([]))
   }
 
-  // Start with the cached hero from the product document. Fetch the full
-  // carousel only when an operator interacts with this card.
-  const [images, setImages] = useState(() => p.heroImage ? [{ url: p.heroImage, caption: '' }] : [])
-  const galleryRequested = useRef(false)
-  const loadGallery = () => {
-    if (galleryRequested.current) return
-    galleryRequested.current = true
-    getDocs(query(collection(db, 'products', p.id, 'images'), orderBy('sort_order')))
-      .then(snap => {
-        const gallery = snap.docs.map(d => d.data())
-        // `heroImage` is a denormalised cache on the product document. Older
-        // image replacements/deletes could leave it pointing at the removed
-        // Storage object, which produced a broken first slide plus an extra dot.
-        // Once a live gallery exists, never inject a URL that is absent from it.
-        // Prefer the cached hero when valid, then the gallery's own hero flag,
-        // then its first sorted image. Keep the cache-only fallback solely for
-        // legacy products that genuinely have no images subcollection.
-        setImages(buildCardImages(gallery, p.heroImage))
-      })
-      .catch(() => setImages(p.heroImage ? [{ url: p.heroImage, caption: '' }] : []))
-  }
+  useEffect(() => {
+    if (inView) loadLegacyTiers()
+  }, [inView])
+
+  // A cached hero buys time until the photo actually enters the viewport.
+  // Missing heroes retain the early lookup. Visible cards still verify the
+  // live gallery for stale URLs, dots and touch navigation without hover.
+  const [photoRef, photoVisible] = useInViewOnce('0px')
+  const [intent, setIntent] = useState(0)
+  const failed = useRef(false)
+  const [loaded, setLoaded] = useState(null)
+  const showGallery = photoVisible || (!p.heroImage && inView) || intent > 0
+  const fallback = p.heroImage ? [{ url: p.heroImage, caption: '' }] : []
+  const images = loaded?.source === p.loadGallery ? loaded.images : fallback
 
   useEffect(() => {
-    if (!inView) return
-    loadLegacyTiers()
-    loadGallery()
-  }, [inView])
+    if (!showGallery) return
+    let active = true
+    failed.current = false
+    const source = p.loadGallery
+    source().then(result => {
+      if (active) setLoaded({ source, images: result })
+    }).catch(() => {
+      // Leave the cached hero visible. A later interaction can retry.
+      if (active) failed.current = true
+    })
+    return () => { active = false }
+  }, [showGallery, p.loadGallery, intent])
+
+  const requestGallery = () => {
+    if (!showGallery || failed.current) setIntent(n => n + 1)
+  }
+  const interact = () => { loadLegacyTiers(); requestGallery() }
 
   return (
     <Link to={`/products/${p.id}`} id={`product-card-${p.id}`}
-      onMouseEnter={() => { loadLegacyTiers(); loadGallery() }}
-      onFocus={() => { loadLegacyTiers(); loadGallery() }}
+      onMouseEnter={interact} onFocus={interact}
       ref={cardRef}
       onClick={() => sessionStorage.setItem('products-last-id', p.id)}
       className={`card hover:border-brand-300 transition-colors overflow-hidden flex flex-col ${isRetired ? 'opacity-50 grayscale' : ''}`}>
-      <div className="aspect-square bg-ivory-dark flex items-center justify-center overflow-hidden relative">
+      <div ref={photoRef} onTouchStart={requestGallery} className="aspect-square bg-ivory-dark flex items-center justify-center overflow-hidden relative">
         <CardImageCarousel images={images} alt={p.name}
-          onImageError={loadGallery}
+          onImageError={requestGallery}
           fallback={<Package size={40} strokeWidth={1.25} className="text-platinum" />} />
       </div>
       <div className="p-4 flex flex-col gap-1 flex-1">
