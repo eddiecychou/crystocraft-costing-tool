@@ -1,6 +1,6 @@
 # Product Design · Design files and versions
 
-Local implementation for review. Production deployment and import are separate steps.
+[Released with the Crystal Fabric Rose pilot](PRODUCT-DESIGN-ASSETS-RELEASE.md). Uploads are private.
 
 ## Using the library
 
@@ -38,4 +38,4 @@ node qa/pd-assets-pilot.mjs '../Product Design/projects/2026-11-large-crystal-fa
 
 The pilot prints a temporary loopback URL after comparing every original and preview byte for byte. The uploader and access profiles are local fixtures. No private project binaries are bundled with the application. Keep the manifest in Product Design. The manifest contains project display fields and ordered file rows of [series ID, title, category, revision label, note, original path, optional preview path]. Paths resolve relative to the manifest.
 
-Local QA on 17 December covered the real V5 assembly and petal pair, the editable archive, and V4/V5 drawing history. Desktop and 375 px Chrome tests showed zero horizontal overflow. The second pass shortened the preview heading, added a move mode for close inspection and made small thumbnail loading opt-in. Production access, latency and real billing remain untested. Follow the OC release workflow before any deployment.
+Local QA on 17 December covered the real V5 assembly and petal pair, the editable archive, and V4/V5 drawing history. Desktop and 375 px Chrome tests showed zero horizontal overflow. The second pass shortened the preview heading, added a move mode for close inspection and made small thumbnail loading opt-in. Production access and Rose file readback were verified separately. Billing and large-scale performance remain unmeasured.
