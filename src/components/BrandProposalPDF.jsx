@@ -407,7 +407,7 @@ function SectionPages({ section, accent, index }) {
  *
  * Images must already be resolved to something react-pdf can embed directly
  * (a data: URI) — this component does no fetching itself, same split
- * RangeCatalogueExport.jsx/QuoteExport.jsx already use (imageToDataURL
+ * RangeCatalogueExport.jsx/QuoteExport.jsx already use (pdfImageDataUrl
  * before calling into the PDF component), because react-pdf can't reliably
  * follow a Firebase Storage URL from a blob-building context.
  */

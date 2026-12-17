@@ -229,7 +229,7 @@ test('save a fictional price-list artifact from the production exporter for visu
 })
 
 test('Range PDF detects GIF bytes without an extension and keeps still images intact',async t=>{
-  const { rangePdfImage }=await import('../src/rangeExportImage.js')
+  const { pdfImageFromBytes }=await import('../src/exportImage.js')
   const jpeg='data:image/jpeg;base64,/9j/2Q=='
   let closed=0
   const context={fillRect(){},drawImage(){}}
@@ -253,9 +253,29 @@ test('Range PDF detects GIF bytes without an extension and keeps still images in
     return {width:500,height:1000,close(){closed++}}
   }
   for(const signature of ['GIF87a','GIF89a']){
-    assert.equal(await rangePdfImage(new TextEncoder().encode(signature).buffer,'https://fixture.test/image'),jpeg)
+    assert.equal(await pdfImageFromBytes(new TextEncoder().encode(signature).buffer),jpeg)
   }
   assert.equal(closed,2)
-  assert.equal(await rangePdfImage(Uint8Array.of(255,216,255,217).buffer,'photo.jpg'),jpeg)
-  assert.equal(await rangePdfImage(Uint8Array.of(137,80,78,71).buffer,'photo.PNG'),'data:image/png;base64,iVBORw==')
+  assert.equal(await pdfImageFromBytes(Uint8Array.of(255,216,255,217).buffer),jpeg)
+  assert.equal(await pdfImageFromBytes(Uint8Array.of(137,80,78,71,13,10,26,10).buffer),'data:image/png;base64,iVBORw0KGgo=')
+})
+
+test('PDF photos preserve protected routes, avoid error pages and fall back for ordinary products',async t=>{
+  const { pdfImageDataUrl }=await import('../src/exportImage.js')
+  const calls=[]
+  const privateUrl='/api/brand-gallery-media?company=demo&asset=private'
+  const publicUrl='https://fixture.test/demo.png'
+  const jpeg=Uint8Array.of(255,216,255,217)
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls.push(url)
+    if(url===privateUrl)return new Response('denied',{status:403})
+    if(url===publicUrl)return new Response(jpeg)
+    if(url.startsWith('/api/download-image?'))return new Response('offline',{status:502})
+    return new Response('<html>error</html>')
+  })
+  assert.equal(await pdfImageDataUrl(privateUrl),null)
+  assert.deepEqual(calls,[privateUrl])
+  assert.equal(await pdfImageDataUrl(publicUrl),'data:image/jpeg;base64,/9j/2Q==')
+  assert.deepEqual(calls.slice(1),['/api/download-image?url='+encodeURIComponent(publicUrl),publicUrl])
+  assert.equal(await pdfImageDataUrl('https://fixture.test/no-photo'),null)
 })

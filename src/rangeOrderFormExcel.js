@@ -1,4 +1,4 @@
-import { rangeImageStill } from './rangeExportImage.js'
+import { exportImageStill } from './exportImage.js'
 import ExcelJS from 'exceljs'
 import { RANGE_CRYSTAL_BRANDS, RANGE_PLATINGS, RANGE_FORMAT_CODES } from './constants'
 import { ocDateOnly } from './ocTime'
@@ -45,7 +45,7 @@ export async function readRangeOrderImage(url, signal) {
       if(!response.ok)throw Error('Image unavailable')
     }
     const blob=await response.blob()
-    return await rangeImageStill(blob, 180, 0.85)
+    return await exportImageStill(blob, 180, 0.85)
   }catch(error){if(signal?.aborted)throw error;return null}
 }
 

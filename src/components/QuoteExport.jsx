@@ -1,3 +1,4 @@
+import { pdfImageDataUrl } from '../exportImage.js'
 import { quoteLineName } from '../giftVariations.js'
 import { ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState } from 'react'
@@ -18,34 +19,6 @@ const exportErrorMessage = (err, what) =>
   isStaleChunkError(err)
     ? `${what} failed — the app was updated in another tab. Reload this page and try again.`
     : `${what} failed: ${err.message}`
-
-// Fetch a product image and return a data: URL so react-pdf can embed it without
-// hitting CORS. Tries the Netlify proxy first (handles Firebase Storage), then a
-// direct fetch (local dev). Returns null on failure so the row simply has no image.
-async function imageToDataURL(url) {
-  if (!url) return null
-  try {
-    let buf
-    try {
-      const res = await fetch(url.startsWith('/api/brand-gallery-media?') ? url : `/api/download-image?url=${encodeURIComponent(url)}`)
-      if (!res.ok) throw new Error('proxy failed')
-      buf = await res.arrayBuffer()
-    } catch {
-      const res = await fetch(url)
-      buf = await res.arrayBuffer()
-    }
-    const mime = url.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg'
-    let binary = ''
-    const bytes = new Uint8Array(buf)
-    const CHUNK = 0x8000
-    for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-    }
-    return `data:${mime};base64,${btoa(binary)}`
-  } catch {
-    return null
-  }
-}
 
 // ── Brand theme ───────────────────────────────────────────────────────────────
 const B = {
@@ -93,12 +66,12 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
     const [withImages, stampSnap] = await Promise.all([
       Promise.all(items.map(async item => ({
         ...item,
-        _imageData: await imageToDataURL(item.custom_image || item.hero_image),
+        _imageData: await pdfImageDataUrl(item.custom_image || item.hero_image),
       }))),
       getDoc(doc(db, 'settings', 'quote_branding')).catch(() => null),
     ])
     const stampUrl = stampSnap?.exists() ? stampSnap.data().stamp_url : ''
-    const stampData = stampUrl ? await imageToDataURL(stampUrl) : null
+    const stampData = stampUrl ? await pdfImageDataUrl(stampUrl) : null
 
     // Lazy-load react-pdf + the document so its weight stays out of the main bundle.
     const [{ pdf }, { default: QuotePDF }] = await Promise.all([

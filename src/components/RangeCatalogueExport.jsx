@@ -1,4 +1,4 @@
-import { rangePdfImage } from '../rangeExportImage.js'
+import { pdfImageDataUrl } from '../exportImage.js'
 import { ocDateOnly } from '../ocTime.js'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
@@ -12,28 +12,6 @@ import { rangeCatalogueVariantLabel as variantLabel } from '../rangeCatalogueLab
 import { prepareRangeOrderForm } from '../rangeOrderForm'
 import RangeCataloguePDF from './RangeCataloguePDF'
 import { X, BookOpen, Loader2, AlertTriangle } from 'lucide-react'
-
-// Fetch an image and inline it. react-pdf cannot follow a Firebase Storage URL
-// reliably from a blob context, so bytes are pulled through the same proxy the
-// quote export uses and embedded as a data URI.
-async function imageToDataURL(url) {
-  if (!url) return null
-  try {
-    let buf
-    try {
-      const res = await fetch(`/api/download-image?url=${encodeURIComponent(url)}`)
-      if (!res.ok) throw new Error('proxy failed')
-      buf = await res.arrayBuffer()
-    } catch {
-      const res = await fetch(url)
-      if (!res.ok) return null
-      buf = await res.arrayBuffer()
-    }
-    return await rangePdfImage(buf, url)
-  } catch {
-    return null      // a missing image is a blank box, never a failed catalogue
-  }
-}
 
 // Bounded concurrency. The whole range is hundreds of images; firing them all
 // at once buries the proxy and the browser, and doing them one at a time is
@@ -242,7 +220,7 @@ export default function RangeCatalogueExport({ onClose, filteredProductIds = nul
       // Hero images, fetched once per product with a progress readout.
       const heroes = sellable.map(p => galleryUrl(p.gallery?.[0])
         || (Array.isArray(p.variants) ? p.variants.find(v => v.image)?.image : '') || '')
-      const dataUrls = await mapLimit(heroes, 6, imageToDataURL,
+      const dataUrls = await mapLimit(heroes, 6, pdfImageDataUrl,
         (done, total) => { if (current()) setProgress({ done, total }) })
 
       const colourName = Object.fromEntries((colors || []).map(c => [c.code, c.name]))
