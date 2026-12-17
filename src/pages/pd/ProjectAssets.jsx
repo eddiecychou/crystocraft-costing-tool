@@ -2,6 +2,7 @@ import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react'
 import {authHeader} from '../../firebase'
 import {useRole} from '../../access'
 import {formatOcDateTime} from '../../ocTime'
+import {makePreview,modelSources,previewSource} from '../../domain/pdAutoPreview'
 import {designFiles} from '../../domain/pdAssets'
 import {CATEGORIES,ORIGINALS,PREVIEWS,extension,sizeText} from '../../pdAssetModel'
 const ModelPreview=lazy(()=>import('./ModelPreview'))
@@ -51,7 +52,8 @@ function Preview({asset,onClose}){
   },[bytes,type])
   return <dialog ref={dialog} onCancel={onClose} className="w-full max-w-4xl p-4 rounded-lg backdrop:bg-black/50">
     <div className="flex items-center gap-3 justify-between mb-3"><h3 className="break-words min-w-0">{title}</h3><button className={small} onClick={onClose}>Close</button></div>
-    {type==='model/stl'?<InteractivePreview asset={asset}/>:
+    {type==='model/stl'&&bytes?<Suspense fallback={<p>Preparing model…</p>}><ModelPreview bytes={bytes}/></Suspense>:
+      type==='model/stl'?<InteractivePreview asset={asset}/>:
       url&&(type==='application/pdf'?<iframe className="w-full h-[65vh]" title={title} src={url}/>:<img className="max-h-[70vh] mx-auto object-contain" alt={title} src={url}/>)}
   </dialog>
 }
@@ -77,10 +79,37 @@ function AssetEditor({form,onSave,cancel,busy}){
   const ref=useRef()
   useEffect(()=>{ref.current?.scrollIntoView({block:'nearest'})},[])
   const {row,op}=form
-  return <form ref={ref} className="border border-warm-grey rounded-lg p-4 my-4" onSubmit={e=>{
+  const [original,setOriginal]=useState(null),[manual,setManual]=useState(null)
+  const [skip,setSkip]=useState(false),[result,setResult]=useState(null)
+  const [review,setReview]=useState(null)
+  const secondary=useRef()
+  const source=skip?null:previewSource(original,manual)
+  const ready=source&&result?.source===source?result:null
+  const waiting=!!source&&!ready?.file
+  const clearManual=()=>{
+    secondary.current.value=''
+    setManual(null)
+    setSkip(false)
+  }
+  useEffect(()=>{
+    setResult(null)
+    if(!source)return
+    const controller=new AbortController()
+    makePreview(source,controller.signal).then(data=>{
+      if(!controller.signal.aborted)setResult(data)
+    }).catch(()=>{
+      if(!controller.signal.aborted)setResult({source,failed:true})
+    })
+    return ()=>controller.abort()
+  },[source])
+  return <>{review&&<Preview asset={review} onClose={()=>setReview(null)}/>}
+  <form ref={ref} className="border border-warm-grey rounded-lg p-4 my-4" onSubmit={e=>{
     e.preventDefault()
     const values=Object.fromEntries(new FormData(e.currentTarget))
-    if(!values.preview?.size)delete values.preview
+    if(waiting)return
+    delete values.preview
+    if(ready?.file)values.preview=ready.file
+    else if(!skip&&manual)values.preview=manual
     onSave(values)
   }}>
     <fieldset disabled={busy} className="grid gap-3 text-sm min-w-0">
@@ -89,15 +118,34 @@ function AssetEditor({form,onSave,cancel,busy}){
         <div className="grid sm:grid-cols-2 gap-3">
           <label>File title<input required className="input mt-1" name="title" defaultValue={row?.title} maxLength={120}/></label>
           <label>Category<select className="input mt-1" name="category" defaultValue={row?.category}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
-          <label className="min-w-0">Original · up to 100 MB<input className="block w-full mt-2 text-xs" name="original" type="file" required accept={accept(ORIGINALS)}/></label>
-          <label className="min-w-0">Optional preview · image, PDF or binary STL<input className="block w-full mt-2 text-xs" name="preview" type="file" accept={accept(Object.keys(PREVIEWS))}/></label>
+          <label className="min-w-0">Original · up to 100 MB<input className="block w-full mt-2 text-xs" name="original" type="file" required accept={accept(ORIGINALS)}
+            onChange={e=>{setOriginal(e.target.files[0]);clearManual()}}/></label>
+          <label className="min-w-0">Optional preview · image, PDF, STEP, IGES or STL<input ref={secondary} className="block w-full mt-2 text-xs" name="preview" type="file" disabled={!original}
+            accept={accept([...new Set([...Object.keys(PREVIEWS),...modelSources])])}
+            onChange={e=>{setManual(e.target.files[0]);setSkip(false)}}/></label>
+        </div>
+        <div className="space-y-2 text-xs text-ink-60 break-words">
+          {!original&&<p>STEP, IGES and STL files get a 3D preview under 3 MB automatically.</p>}
+          {original&&!manual&&!source&&!skip&&['shapr','blend','3mf','obj','glb','fbx'].includes(extension(original.name))&&
+            <p>For View 3D, choose a matching STEP, IGES or STL export as the optional preview. OC keeps your original file unchanged.</p>}
+          {source&&<div aria-live="polite">
+            {ready?.failed?<p role="alert">Couldn’t create a preview under 3 MB. Choose another export or upload the original alone.</p>:
+              ready?<div className="flex items-center gap-3 flex-wrap">
+                <span>3D preview ready · {sizeText(ready.file.size)} · Original unchanged</span>
+                <button className={small} type="button" onClick={()=>setReview({title:'Check 3D preview',type:'model/stl',bytes:ready.bytes})}>Review 3D</button>
+              </div>:<p role="status">Creating a 3D preview on this device…</p>}
+          </div>}
+          {manual&&<button type="button" className="underline mr-3" onClick={clearManual}>Clear optional preview</button>}
+          {original&&previewSource(original,manual)&&<label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={skip} onChange={e=>setSkip(e.target.checked)}/>Upload original only
+          </label>}
         </div>
         <label>Design revision<input className="input mt-1" required name="label" placeholder="e.g. V5" maxLength={48}/></label>
       </>:<p>{op==='restore'?'The original and preview will become a new draft. All previous revisions remain available.':'Records internal file approval only. Production release and catalogue visibility stay unchanged.'}</p>}
       <label>{op==='approve'?'Approval evidence':'Reason for this revision'}<textarea className="input mt-1" required maxLength={500} name="note" rows={2}/></label>
-      <div className="flex flex-wrap gap-2"><button className="btn-primary text-sm">{actions[op]}</button><button className={small} type="button" onClick={cancel}>Cancel</button></div>
+      <div className="flex flex-wrap gap-2"><button disabled={waiting} className="btn-primary text-sm disabled:opacity-50">{actions[op]}</button><button className={small} type="button" onClick={cancel}>Cancel</button></div>
     </fieldset>
-  </form>
+  </form></>
 }
 function Library({project}){
   const api=useMemo(()=>designFiles(project.id,authHeader),[project.id])

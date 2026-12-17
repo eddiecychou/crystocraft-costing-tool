@@ -6,7 +6,13 @@
 
 Open a project and expand **Design files & versions**. The collapsed panel performs no asset reads. Add an original file, a design revision label, a brief reason and an optional preview. Use **New revision** on the existing file to maintain continuity. Search current filenames, titles, labels and notes. Filter by category or approved state. Small raster thumbnails are opt-in.
 
-A native CAD file needs a separate binary STL preview for interactive rotation, moving and zooming. Use a matching revision, with at most 900,000 triangles. Images and PDF open directly. Other source formats download in full. Each original and each preview may be up to 100 MiB. Large files need browser memory for assembly and validation.
+### View 3D preview size
+
+In the updated upload form, selecting a STEP/STP, IGES/IGS or STL original starts a local conversion. **Review 3D** lets you rotate and zoom before saving. The browser creates a separate binary STL under 3,000,000 bytes, so View 3D needs only one download part. Small compatible binary STLs retain their original bytes. Each original can still be up to 100 MiB.
+
+For Shapr3D or Blender, choose the matching STEP, IGES or STL export under **Optional preview**. Only the generated display copy and the untouched original are submitted. An explicit image or PDF takes precedence. Replacing the original resets the optional input. If a conversion fails, choose a simpler export or select **Upload original only**. Only submit once the preview matches the intended assembly. Check small holes, joints, colours and curved surfaces. Use original CAD for dimensions and manufacturing.
+
+The browser worker loads the bundled CAD engine on demand. No third-party service receives files. No historical revisions are converted automatically. To refresh a preview, choose **New revision** with the original, retain the design label and record the preview change. Verify the original SHA-256 before and after upload, the preview size and checksum, rotation and history. The existing viewer still supports legacy binary STLs up to 900,000 triangles.
 
 **History** retains earlier entries with the author, timestamp, project revision and reason. Restoring a previous entry creates a new draft. Only admins can record file approval, with a note. Approval keeps a separate history entry. It has no effect on production status, client access, project revision or catalogue visibility.
 
