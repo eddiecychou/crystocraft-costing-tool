@@ -4,8 +4,8 @@ import {createServer} from 'node:http'
 import {execFileSync} from 'node:child_process'
 const out='/private/tmp/pd-projects-preview';await mkdir(out,{recursive:true})
 await build({entryPoints:['qa/pd-projects-preview.jsx'],outfile:out+'/app.js',bundle:true,jsx:'automatic',plugins:[{name:'no-live-access',setup(b){
- b.onResolve({filter:/domain\/pdProjects$|firestore\/realCustomers$/},a=>({path:a.path,namespace:'fixture'}))
- b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'js',contents:a.path.endsWith('realCustomers')?'export async function listRealCustomers(){return [{id:"qa_client",company_name:"Fictional customer"}]}':`
+ b.onResolve({filter:/\/firebase$|domain\/pdProjects$|firestore\/realCustomers$/},a=>({path:a.path,namespace:'fixture'}))
+ b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'js',contents:a.path.endsWith("/firebase")?'export const authHeader=async()=>{throw Error("Fixture only")}':a.path.endsWith('realCustomers')?'export async function listRealCustomers(){return [{id:"qa_client",company_name:"Fictional customer"}]}':`
  const blank={customerId:null,customerLabel:'',internalGroup:'',projectType:'',brief:'',waitingOn:'',leadImageUrl:'',links:[],archived:false,revision:1,created_by:'local_qa',updated_by:'local_qa',createdAt:'2026-10-17T04:00:00Z',updatedAt:'2026-10-17T04:00:00Z'};
  let projects=[{...blank,id:'qa_coach',title:'Coach / carriage concept',customerId:'qa_client',customerLabel:'Fictional customer',status:'Awaiting feedback',currentState:'Design direction prepared. Customer selection is pending.',nextAction:'Review the coach silhouette and packaging direction.',waitingOn:'Customer design selection'},
  {...blank,id:'qa_mezuzah',title:'Mezuzah Range family — QA example',internalGroup:'Crystocraft Range',status:'Sourcing / costing',currentState:'Design selected; production specifications need confirmation.',nextAction:'Confirm plating, assembly and packaging with supplier.'},

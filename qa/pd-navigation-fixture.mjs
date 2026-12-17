@@ -2,12 +2,12 @@ import {resolve} from 'node:path'
 // Bounded fictional reads for real Product Design pages. No live SDK/API.
 export function pdNavigationFixture(){return {name:'read-only-navigation-fixture',setup(b){
  b.onResolve({filter:/^@\//},a=>a.path.startsWith('@/components/')||['@/lib/jsonPaths','@/lib/jsonHighlight','@/types/customerBrand'].includes(a.path)?{path:resolve('src',a.path.slice(2)+(a.path.startsWith('@/components/')||a.path==='@/lib/jsonHighlight'?'.tsx':'.ts'))}:{path:a.path,namespace:'pd-nav'})
- b.onResolve({filter:/^firebase\/(firestore|storage)$|\/domain\/pdProjects$|\/lib\/firestore\/realCustomers$|\/access$/},a=>({path:a.path,namespace:'pd-nav'}))
+ b.onResolve({filter:/^firebase\/(firestore|storage)$|\/domain\/pdProjects$|\/lib\/firestore\/realCustomers$|\/firebase$|\/access$/},a=>({path:a.path,namespace:'pd-nav'}))
  b.onLoad({filter:/.*/,namespace:'pd-nav'},a=>({loader:'js',contents:
  a.path==='firebase/firestore'?`export const collection=(db,p)=>p,getDocs=async()=>({docs:[]});export const addDoc=blocked,doc=blocked,updateDoc=blocked,serverTimestamp=blocked,writeBatch=blocked;function blocked(){throw Error('Fixture: no writes')}`
  :a.path==='firebase/storage'?`export const ref=blocked,uploadBytes=blocked,getDownloadURL=blocked,deleteObject=blocked;function blocked(){throw Error('Fixture: no storage')}`
- :a.path.endsWith('/firebase')?'export const db={},storage={};'
- :a.path.endsWith('/access')?'export const useCan=()=>()=>false;'
+ :a.path.endsWith('/firebase')?'export const db={},storage={},authHeader=async()=>{throw Error("Fixture only")};'
+ :a.path.endsWith('/access')?'export const useCan=()=>()=>false,useRole=()=>"staff";'
  :a.path.endsWith('/pdProjects')?`export const listDesignProjects=async()=>[],getDesignProject=async id=>id==='qa'?{id,title:'QA design project',status:'Idea',customerId:null,internalGroup:'Crystocraft Range',links:[],currentState:'Review prepared',nextAction:'Review the design',archived:false}:null,designProjectHistory=async()=>({items:[],more:false});export const saveDesignProject=()=>{throw Error('Fixture: no writes')};`
  :a.path.endsWith('/products')?`export const listProducts=async()=>[];export const getProduct=async id=>id==='loading'?new Promise(()=>{}):id==='missing'?null:{id,name:'QA design source',supplierId:'',images:id==='no-photos'?[]:[{id:'qa-photo',url:'/qa-source.svg',caption:'QA reference',isBaseReference:true}],tags:[],status:'active'};export const createProduct=blocked,saveImageAnalysis=blocked,deleteProduct=blocked,updateProduct=blocked,addProductImage=blocked,setBaseReferenceImage=blocked,updateImageCaption=blocked,removeProductImage=blocked;function blocked(){throw Error('Fixture: no writes')}`
  :a.path.endsWith('/realCustomers')?`export const listRealCustomers=async()=>[],getRealCustomer=async id=>id==='loading'?new Promise(()=>{}):id&&id!=='missing'?{id,company_name:'QA customer'}:null;`
