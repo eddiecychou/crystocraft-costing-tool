@@ -9,6 +9,35 @@ const accept=names=>names.map(x=>'.'+x).join(',')
 const small='btn-secondary text-xs min-h-[40px]'
 const actions={save:'Upload revision',restore:'Restore as draft',approve:'Approve file'}
 
+function InteractivePreview({asset}){
+  const {api,row,kind}=asset
+  const [attempt,setAttempt]=useState(0)
+  const [loaded,setLoaded]=useState(0),[error,setError]=useState(''),[bytes,setBytes]=useState(null)
+  const {size}=row[kind]
+  useEffect(()=>{
+    const controller=new AbortController()
+    const {signal}=controller
+    setLoaded(0)
+    setError('')
+    api.read(row,kind,signal,setLoaded).then(data=>{
+      if(!signal.aborted)setBytes(data)
+    }).catch(e=>{
+      if(!signal.aborted)setError(e.message||'Unable to load this model.')
+    })
+    return ()=>controller.abort()
+  },[api,row,kind,attempt])
+  if(error)return <div className="space-y-3 py-6">
+    <p role="alert">{error}</p>
+    <button className={small} onClick={()=>setAttempt(n=>n+1)}>Retry preview</button>
+  </div>
+  if(bytes)return <Suspense fallback={<p role="status">Preparing model…</p>}><ModelPreview bytes={bytes}/></Suspense>
+  return <div className="bg-ivory-dark p-6 flex flex-col justify-center gap-3" style={{height:'36vh'}}>
+    <p role="status">{loaded===size?'Verifying model…':'Loading 3D model · '+Math.floor(100*loaded/size)+'%'}</p>
+    <progress className="w-full accent-brand-600" value={loaded} max={size} aria-label="3D model download"/>
+    <p className="text-sm text-ink-60">{sizeText(loaded)} of {sizeText(size)} · Close to cancel</p>
+  </div>
+}
+
 function Preview({asset,onClose}){
   const dialog=useRef()
   const {title,bytes,type}=asset
@@ -22,7 +51,7 @@ function Preview({asset,onClose}){
   },[bytes,type])
   return <dialog ref={dialog} onCancel={onClose} className="w-full max-w-4xl p-4 rounded-lg backdrop:bg-black/50">
     <div className="flex items-center gap-3 justify-between mb-3"><h3 className="break-words min-w-0">{title}</h3><button className={small} onClick={onClose}>Close</button></div>
-    {type==='model/stl'?<Suspense fallback="Preparing model…"><ModelPreview bytes={bytes}/></Suspense>:
+    {type==='model/stl'?<InteractivePreview asset={asset}/>:
       url&&(type==='application/pdf'?<iframe className="w-full h-[65vh]" title={title} src={url}/>:<img className="max-h-[70vh] mx-auto object-contain" alt={title} src={url}/>)}
   </dialog>
 }
@@ -110,11 +139,17 @@ function Library({project}){
   function open(row,download,sidecar=false){
     const kind=sidecar||(!download&&row.preview)?'preview':'original'
     const file=row[kind]
+    const title=row.title+' · '+row.label,type=PREVIEWS[extension(file.name)]
+    if(!download&&type==='model/stl'){
+      setError('')
+      setPreview({title,type,api,row,kind})
+      return
+    }
     run('Checking '+file.name+'…',async signal=>{
       const bytes=await api.read(row,kind,signal)
       if(signal.aborted)return
       if(!download){
-        setPreview({title:row.title+' · '+row.label,bytes,type:PREVIEWS[extension(file.name)]})
+        setPreview({title,bytes,type})
         return
       }
       const a=document.createElement('a')

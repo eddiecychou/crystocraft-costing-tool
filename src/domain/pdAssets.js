@@ -40,14 +40,34 @@ export function designFiles(project,authHeader,transport=fetch){
       progress('Verifying files and saving revision…')
       return request(op,{id},data,signal)
     },
-    async read(row,kind,signal){
+    async read(row,kind,signal,onProgress){
       const {size,sha256}=row[kind],bytes=new Uint8Array(size)
-      for(let offset=0;offset<size;offset+=PART){
-        const chunk=await request('read',{id:row.id,v:row.version,index:offset/PART,kind},undefined,signal)
-        if(chunk.byteLength!==Math.min(PART,size-offset))throw Error('Incomplete download. Retry.')
-        bytes.set(new Uint8Array(chunk),offset)
+      const stop=new AbortController()
+      const active=signal?AbortSignal.any([stop.signal,signal]):stop.signal
+      let next=0,loaded=0
+      async function worker(){
+        while(next<size){
+          active.throwIfAborted()
+          const offset=next
+          next+=PART
+          const chunk=await request('read',{id:row.id,v:row.version,index:offset/PART,kind},undefined,active)
+          active.throwIfAborted()
+          if(chunk.byteLength!==Math.min(PART,size-offset))throw Error('Incomplete download. Retry.')
+          bytes.set(new Uint8Array(chunk),offset)
+          loaded+=chunk.byteLength
+          onProgress?.(loaded)
+        }
       }
-      if(await hash(bytes)!==sha256)throw Error('File checksum mismatch. Retry.')
+      try{
+        // Only the interactive preview opts into parallel reads.
+        const limit=onProgress?Math.min(3,Math.ceil(size/PART)):1
+        await Promise.all(Array.from({length:limit},worker))
+        if(await hash(bytes)!==sha256)throw Error('File checksum mismatch. Retry.')
+        active.throwIfAborted()
+      }catch(error){
+        stop.abort()
+        throw error
+      }
       return bytes
     }
   }
