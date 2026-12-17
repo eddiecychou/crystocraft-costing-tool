@@ -28,6 +28,7 @@ export function designFiles(project,authHeader,transport=fetch){
     return {name,size,parts,sha256:await hash(bytes)}
   }
   return {
+    deleted:signal=>request('deleted',{},undefined,signal),
     list:(id,signal)=>request('list',id?{id}:{},undefined,signal),
     async save(op,id,data,progress=()=>{},signal){
       if(op==='save'){

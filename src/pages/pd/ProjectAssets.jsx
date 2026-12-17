@@ -8,7 +8,7 @@ import {CATEGORIES,ORIGINALS,PREVIEWS,extension,sizeText} from '../../pdAssetMod
 const ModelPreview=lazy(()=>import('./ModelPreview'))
 const accept=names=>names.map(x=>'.'+x).join(',')
 const small='btn-secondary text-xs min-h-[40px]'
-const actions={save:'Upload revision',restore:'Restore as draft',approve:'Approve file'}
+const actions={delete:'Move to deleted files',recover:'Restore file',save:'Upload revision',restore:'Restore as draft',approve:'Approve file'}
 
 function InteractivePreview({asset}){
   const {api,row,kind}=asset
@@ -141,7 +141,10 @@ function AssetEditor({form,onSave,cancel,busy}){
           </label>}
         </div>
         <label>Design revision<input className="input mt-1" required name="label" placeholder="e.g. V5" maxLength={48}/></label>
-      </>:<p>{op==='restore'?'The original and preview will become a new draft. All previous revisions remain available.':'Records internal file approval only. Production release and catalogue visibility stay unchanged.'}</p>}
+      </>:op==='delete'||op==='recover'?<div className="break-all">
+        <p>{row.original.name} · Entry {row.version} · File ID {row.id}</p>
+        <p>{op==='delete'?'Move this draft and all its versions out of the active library? An admin can restore it. Local files stay on the Mac.':'Return this file to the active library as a new draft with its history intact?'}</p>
+      </div>:<p>{op==='restore'?'The original and preview will become a new draft. All previous revisions remain available.':'Records internal file approval only. Production release and catalogue visibility stay unchanged.'}</p>}
       <label>{op==='approve'?'Approval evidence':'Reason for this revision'}<textarea className="input mt-1" required maxLength={500} name="note" rows={2}/></label>
       <div className="flex flex-wrap gap-2"><button disabled={waiting} className="btn-primary text-sm disabled:opacity-50">{actions[op]}</button><button className={small} type="button" onClick={cancel}>Cancel</button></div>
     </fieldset>
@@ -150,6 +153,7 @@ function AssetEditor({form,onSave,cancel,busy}){
 function Library({project}){
   const api=useMemo(()=>designFiles(project.id,authHeader),[project.id])
   const admin=useRole()==='admin'
+  const [deleted,setDeleted]=useState(false)
   const [rows,setRows]=useState([]),[history,setHistory]=useState([]),[form,setForm]=useState(null)
   const [search,setSearch]=useState(''),[filter,setFilter]=useState(''),[approved,setApproved]=useState(false)
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null)
@@ -164,10 +168,10 @@ function Library({project}){
     catch(e){if(!controller.signal.aborted)setError(e.message||'Please retry.')}
     finally{if(!controller.signal.aborted)setBusy('')}
   }
-  function refresh(){
+  function refresh(showDeleted=deleted){
     run('Loading files…',async signal=>{
-      const list=await api.list(null,signal)
-      if(!signal.aborted){setRows(list);setHistory([])}
+      const list=showDeleted?await api.deleted(signal):await api.list(null,signal)
+      if(!signal.aborted){setRows(list);setHistory([]);setDeleted(showDeleted)}
     })
   }
   useEffect(()=>{refresh();return ()=>operation.current?.abort()},[api])
@@ -180,7 +184,7 @@ function Library({project}){
     run('Preparing…',async signal=>{
       const result=await api.save(op,id,{...values,source:row?.version,expected,requestId,projectRevision:project.revision},setBusy,signal)
       if(signal.aborted)return
-      setRows(prev=>[result,...prev.filter(item=>item.id!==id)])
+      setRows(prev=>[...(['delete','recover'].includes(op)?[]:[result]),...prev.filter(item=>item.id!==id)])
       setForm(null);setHistory([]);setSearch('');setFilter('');setApproved(false)
     })
   }
@@ -226,13 +230,15 @@ function Library({project}){
         {type&&<button className={small} onClick={()=>open(row,false)}>{type==='model/stl'?'View 3D':'Preview'}</button>}
         <button className={small} onClick={()=>open(row,true)}>Download original</button>
         {!old&&row.version>1&&<button className={small} onClick={()=>expanded?setHistory([]):run('Loading versions…',async signal=>setHistory(await api.list(row.id,signal)))}>{expanded?'Hide history':'History ('+row.version+')'}</button>}
-        {!project.archived&&(old?<button className={small} onClick={()=>edit('restore',row,head.version)}>Restore</button>:<>
+        {!project.archived&&deleted&&admin&&!old&&<button className={small} onClick={()=>edit('recover',row)}>Restore file</button>}
+        {!project.archived&&!deleted&&(old?(row.status!=='Deleted'&&<button className={small} onClick={()=>edit('restore',row,head.version)}>Restore</button>):<>
           <button className={small} onClick={()=>edit('save',row)}>New revision</button>
           {admin&&row.status==='Draft'&&<button className={small} onClick={()=>edit('approve',row)}>Record approval</button>}
+          {admin&&row.status==='Draft'&&<button className={small} onClick={()=>edit('delete',row)}>Delete</button>}
         </>)}
       </div>
       <details className="mt-2 text-xs text-ink-60 break-all"><summary className="cursor-pointer">File details · entry {row.version}</summary>
-        SHA-256 · {row.original.sha256}{row.preview&&<p>Preview · {row.preview.name} · {sizeText(row.preview.size)} <button className="underline text-brand-600 p-2" onClick={()=>open(row,true,true)}>Download preview</button></p>}</details>
+        <p>File ID · {row.id}</p>SHA-256 · {row.original.sha256}{row.preview&&<p>Preview · {row.preview.name} · {sizeText(row.preview.size)} <button className="underline text-brand-600 p-2" onClick={()=>open(row,true,true)}>Download preview</button></p>}</details>
     </div>
   }
   const matches=rows.filter(r=>(!filter||filter===r.category)&&(!approved||r.status==='Approved')&&
@@ -245,11 +251,12 @@ function Library({project}){
       <div className="flex flex-wrap items-center gap-2 my-4">
         <input type="search" aria-label="Search design files" className="input flex-1 min-w-[140px]" placeholder="Search files or notes" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select className="input sm:w-auto" aria-label="File category" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All categories</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select>
-        <label className="text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> Approved only</label>
-        <button className="text-sm underline px-2 min-h-[40px]" onClick={refresh}>Refresh</button>
-        {!project.archived&&<button className="btn-primary text-sm" onClick={()=>edit('save')}>Add file</button>}
+        {deleted?<strong>Deleted files</strong>:<label className="text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> Approved only</label>}
+        <button className="text-sm underline px-2 min-h-[40px]" onClick={()=>refresh()}>Refresh</button>
+        {admin&&<button className={small} onClick={()=>{setSearch('');setFilter('');setApproved(false);refresh(!deleted)}}>{deleted?'Back to current files':'Deleted files'}</button>}
+        {!deleted&&!project.archived&&<button className="btn-primary text-sm" onClick={()=>edit('save')}>Add file</button>}
       </div>
-      {!error&&!busy&&<p className="text-xs text-ink-60">{matches.length?matches.length+(matches.length===1?' current file':' current files'):rows.length?'No matching files.':'No files uploaded yet.'}</p>}
+      {!error&&!busy&&<p className="text-xs text-ink-60">{matches.length?matches.length+(deleted?' deleted':' current')+(matches.length===1?' file':' files'):rows.length?'No matching files.':deleted?'No deleted files.':'No files uploaded yet.'}</p>}
       {rows.some(r=>{const f=r.preview||r.original;return f.size<=1048576&&PREVIEWS[extension(f.name)]?.startsWith('image/')})&&
         <label className="inline-flex items-center gap-2 mt-2 text-xs"><input type="checkbox" checked={thumbs} onChange={e=>setThumbs(e.target.checked)}/> Show small image previews</label>}
       {matches.map(row=><article key={row.id} className="border-t border-warm-grey mt-3">

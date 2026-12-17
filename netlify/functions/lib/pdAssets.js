@@ -45,6 +45,7 @@ export function projectRepo(db,id){
   const versions=key=>assets.doc(key).collection('versions')
   return {
     project:async()=>(await project.get()).data(),
+    current:async key=>(await assets.doc(key).get()).data(),
     list:async key=>(await (key?versions(key).orderBy('version','desc'):assets.orderBy('at','desc')).get()).docs.map(doc=>doc.data()),
     get:async(key,n)=>(await versions(key).doc(String(n)).get()).data(),
     append:(entry,expected)=>db.runTransaction(async tx=>{
@@ -53,6 +54,9 @@ export function projectRepo(db,id){
       if(last?.requestId===entry.requestId && last.actor===entry.actor)return last
       check(p && !p.archived && p.revision===entry.projectRevision && (last?.version||0)===expected,
         'The project or file changed. Refresh before saving.',409)
+      // Version check and deletion state must be enforced in the same transaction.
+      if(entry.action==='delete')check(last?.status==='Draft','Only a current draft can be deleted.',409)
+      check((last?.status==='Deleted')===(entry.action==='recover'),'File was deleted or restored. Refresh the library.',409)
       const saved={...entry,version:expected+1,at:new Date().toISOString()}
       tx.create(versions(entry.id).doc(String(saved.version)),saved)
       tx.set(head,saved)
@@ -75,7 +79,17 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
       const repo=repository(project),p=await repo.project()
       check(p,'Project not found.',404)
       const prefix='pd_private_assets/'+project+'/parts/'
-      if(req.method==='GET'&&op==='list')return json((await repo.list(id)).map(visible))
+      if(req.method==='GET'&&op==='deleted'){
+        check(user.role==='admin'&&!id,'Admin access required.',403)
+        return json((await repo.list()).filter(row=>row.status==='Deleted').map(visible))
+      }
+      if(req.method==='GET'&&id&&user.role!=='admin'){
+        check((await repo.current(id))?.status!=='Deleted','File not found.',404)
+      }
+      if(req.method==='GET'&&op==='list'){
+        const rows=await repo.list(id)
+        return json(rows.filter(row=>id||row.status!=='Deleted').map(visible))
+      }
       if(req.method==='GET'&&op==='read'){
         const v=Number(q.get('v')),index=Number(q.get('index'))
         check(validId(id)&&Number.isSafeInteger(v)&&v>0&&Number.isInteger(index)&&index>=0)
@@ -95,7 +109,7 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
         await objects.put(prefix+key,bytes,'application/octet-stream')
         return json({ok:true})
       }
-      check(req.method==='POST'&&validId(id)&&['save','restore','approve'].includes(op))
+      check(req.method==='POST'&&validId(id)&&['save','restore','approve','delete','recover'].includes(op))
       const raw=await req.text()
       check(raw.length<=16384)
       let data
@@ -112,11 +126,13 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
         entry.original=await verify(objects,prefix,data.original,false)
         entry.preview=data.preview?await verify(objects,prefix,data.preview,true):null
       }else{
-        if(op==='approve')check(user.role==='admin','Admin approval required.',403)
-        check(Number.isSafeInteger(data.source)&&data.source>0&&(op==='approve'?data.source===data.expected:data.source<data.expected))
+        if(op!=='restore')check(user.role==='admin','Admin access required.',403)
+        if(op==='delete')entry.status='Deleted'
+        check(Number.isSafeInteger(data.source)&&data.source>0&&(op==='restore'?data.source<data.expected:data.source===data.expected))
         const source=await repo.get(id,data.source)
         check(source,'Version not found.',404)
-        check(op!=='approve'||source.status==='Draft')
+        check(op==='restore'?source.status!=='Deleted':source.status===(op==='recover'?'Deleted':'Draft'),
+          'The file status does not allow this action.',409)
         const {title,label,category,original,preview}=source
         Object.assign(entry,{title,label,category,original,preview,source:data.source})
       }
