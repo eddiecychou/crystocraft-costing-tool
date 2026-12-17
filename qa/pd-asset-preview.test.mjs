@@ -48,3 +48,22 @@ test('a bad digest cannot be displayed and a failed chunk cancels its siblings',
   await assert.rejects(failing.read(row,'preview',undefined,()=>{}),/File request failed/)
   assert.equal(siblings,2)
 })
+
+test('thumbnails share work, limit concurrency, skip cancelled jobs and evict old previews',async()=>{
+  const {thumbnailQueue}=await import('../src/domain/pdThumbnailQueue.js')
+  const queue=thumbnailQueue(1,1),calls=[],results=[]
+  const tick=()=>new Promise(resolve=>setImmediate(resolve))
+  const add=k=>queue(k,async()=>{calls.push(k);return k},value=>results.push(value))
+  add('a')
+  add('a')
+  add('cancelled')()
+  add('b')
+  await tick()
+  assert.deepEqual(calls,['a','b'])
+  assert.deepEqual(results,['a','a','b'])
+  add('b')
+  add('a')
+  await tick()
+  assert.deepEqual(calls,['a','b','a'])
+  assert.deepEqual(results,['a','a','b','b','a'])
+})

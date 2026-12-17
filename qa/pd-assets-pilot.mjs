@@ -63,6 +63,8 @@ const bundle=await build({stdin:{contents:`
     <Routes><Route path="/design/projects/:id" element={<DesignProjectDetail/>}/></Routes></BrowserRouter>
   </AccessContext.Provider>)`,loader:'jsx',resolveDir:process.cwd()},write:false,bundle:true,jsx:'automatic',plugins:[{
   name:'local-only',setup(b){
+    // Match Vite's URL import in the standalone esbuild fixture.
+    b.onLoad({filter:/pdf\.worker\.min\.mjs$/},args=>args.suffix==='?url'?{contents:JSON.stringify('pdf.worker.min.mjs'),loader:'json'}:undefined)
     b.onResolve({filter:/\/firebase$|domain\/pdProjects$|firestore\/realCustomers$/},a=>({path:a.path,namespace:'fixture'}))
     b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'js',contents:
       a.path.endsWith('/firebase')?'export const authHeader=async()=>({Authorization:"Bearer '+key+'"})':

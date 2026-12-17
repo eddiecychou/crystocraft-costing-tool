@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 
 // Binary STL, optionally with VisCAM RGB555 face colours. No external resources.
-function viewer(canvas,bytes){
+function viewer(canvas,bytes,snapshot=false){
   const input=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
   const count=input.getUint32(80,true)
   if(!count||count>900000||84+count*50!==input.byteLength)throw Error()
@@ -77,6 +77,26 @@ function viewer(canvas,bytes){
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES,0,count*3)
   }
+  if(snapshot){
+    // Fit the projected vertices so flat and tall pieces both fill the square.
+    const cx=(low[0]+high[0])/2,cy=(low[1]+high[1])/2,cz=(low[2]+high[2])/2
+    const radius=Math.max(...low.map((v,k)=>high[k]-v))*.5
+    if(high[2]-low[2]<radius*.4)pitch=1.19
+    const sin=Math.sin(pitch),cos=Math.cos(pitch)
+    let bottom=Infinity,top=-Infinity
+    for(let i=0;i<values.length;i+=9){
+      const y=cos*(values[i+2]-cz)-sin*(values[i+1]-cy)
+      bottom=Math.min(bottom,y)
+      top=Math.max(top,y)
+    }
+    const span=Math.max(high[0]-low[0],top-bottom)
+    if(!span)throw Error('Empty projection')
+    zoom=1.82*radius/span
+    yOffset=-(top+bottom)*.91/span
+    gl.uniform3fv(uniform('center'),[cx,cy,cz])
+    draw()
+    return
+  }
   const observer=new ResizeObserver(()=>{
     const ratio=Math.min(2,devicePixelRatio)
     canvas.width=Math.max(1,canvas.clientWidth*ratio)
@@ -94,6 +114,20 @@ function viewer(canvas,bytes){
     pan(x,y){xOffset+=2*x/canvas.clientWidth;yOffset-=2*y/canvas.clientHeight;draw()},
     reset(){yaw=0;pitch=.27;zoom=.87;xOffset=yOffset=0;draw()},
     dispose(){observer.disconnect();gl.deleteBuffer(buffer);gl.deleteProgram(program)}
+  }
+}
+export function modelThumbnail(bytes){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=288
+  try{
+    viewer(canvas,bytes,true)
+    // Copy the frame before releasing the temporary GL context.
+    const still=document.createElement('canvas')
+    still.width=still.height=canvas.width
+    still.getContext('2d').drawImage(canvas,0,0)
+    return new Promise((resolve,reject)=>still.toBlob(blob=>blob?resolve(blob):reject(Error('No frame'))))
+  }finally{
+    canvas.getContext('webgl')?.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }
 export default function ModelPreview({bytes}){

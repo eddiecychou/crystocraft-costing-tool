@@ -1,6 +1,8 @@
 import {resolve} from 'node:path'
 // Bounded fictional reads for real Product Design pages. No live SDK/API.
 export function pdNavigationFixture(){return {name:'read-only-navigation-fixture',setup(b){
+    // Match Vite's URL import in the standalone esbuild fixture.
+    b.onLoad({filter:/pdf\.worker\.min\.mjs$/},args=>args.suffix==='?url'?{contents:JSON.stringify('pdf.worker.min.mjs'),loader:'json'}:undefined)
  b.onResolve({filter:/^@\//},a=>a.path.startsWith('@/components/')||['@/lib/jsonPaths','@/lib/jsonHighlight','@/types/customerBrand'].includes(a.path)?{path:resolve('src',a.path.slice(2)+(a.path.startsWith('@/components/')||a.path==='@/lib/jsonHighlight'?'.tsx':'.ts'))}:{path:a.path,namespace:'pd-nav'})
  b.onResolve({filter:/^firebase\/(firestore|storage)$|\/domain\/pdProjects$|\/lib\/firestore\/realCustomers$|\/firebase$|\/access$/},a=>({path:a.path,namespace:'pd-nav'}))
  b.onLoad({filter:/.*/,namespace:'pd-nav'},a=>({loader:'js',contents:

@@ -3,6 +3,7 @@ import {authHeader} from '../../firebase'
 import {useRole} from '../../access'
 import {formatOcDateTime} from '../../ocTime'
 import {makePreview,modelSources,previewSource} from '../../domain/pdAutoPreview'
+import {thumbnailQueue} from '../../domain/pdThumbnailQueue'
 import {designFiles} from '../../domain/pdAssets'
 import {CATEGORIES,ORIGINALS,PREVIEWS,extension,sizeText} from '../../pdAssetModel'
 const ModelPreview=lazy(()=>import('./ModelPreview'))
@@ -57,23 +58,48 @@ function Preview({asset,onClose}){
       url&&(type==='application/pdf'?<iframe className="w-full h-[65vh]" title={title} src={url}/>:<img className="max-h-[70vh] mx-auto object-contain" alt={title} src={url}/>)}
   </dialog>
 }
-function Thumbnail({api,row}){
+function thumbnailType(row){
+  const file=row.preview||row.original
+  return PREVIEWS[extension(file.name)]
+}
+function Thumbnail({api,row,queue,onOpen}){
+  const ref=useRef()
   const [url,setUrl]=useState()
+  const kind=row.preview?'preview':'original',file=row[kind],type=thumbnailType(row)
   useEffect(()=>{
-    const control=new AbortController()
-    const kind=row.preview?'preview':'original',type=PREVIEWS[extension(row[kind].name)]
-    let link
-    if(type?.startsWith('image/')&&row[kind].size<=1048576){
-      api.read(row,kind,control.signal).then(bytes=>{
-        if(!control.signal.aborted){
-          link=URL.createObjectURL(new Blob([bytes],{type}))
-          setUrl(link)
-        }
-      }).catch(()=>{})
+    let link,unsubscribe
+    async function load(signal){
+      const bytes=await api.read(row,kind,signal)
+      signal.throwIfAborted()
+      if(type==='model/stl'){
+        const {modelThumbnail}=await import('./ModelPreview')
+        signal.throwIfAborted()
+        return modelThumbnail(bytes)
+      }
+      const {customerFileThumbnail}=await import('../../customerFilePreview')
+      signal.throwIfAborted()
+      return customerFileThumbnail(new Blob([bytes],{type}))
     }
-    return ()=>{control.abort();if(link)URL.revokeObjectURL(link)}
-  },[api,row])
-  return url?<img alt="" src={url} className="w-16 h-16 object-contain border border-warm-grey"/>:null
+    const observer=new IntersectionObserver(([entry])=>{
+      if(!entry.isIntersecting||unsubscribe)return
+      observer.disconnect()
+      unsubscribe=queue(type+file.sha256,load,blob=>{
+        link=blob?URL.createObjectURL(blob):null
+        setUrl(link)
+      })
+    },{rootMargin:'120px 0px'})
+    observer.observe(ref.current)
+    return ()=>{
+      observer.disconnect()
+      unsubscribe?.()
+      if(link)URL.revokeObjectURL(link)
+    }
+  },[api,row,queue,file,kind,type])
+  const action=type==='model/stl'?'View 3D':type==='application/pdf'?'Preview PDF':'Preview image'
+  return <button ref={ref} type="button" aria-label={action+' · '+row.title} onClick={onOpen}
+    className="shrink-0 w-20 h-20 sm:w-28 sm:h-28 rounded-lg overflow-hidden bg-ivory-dark border border-warm-grey hover:border-brand-600 text-xs">
+    {url?<img src={url} alt="" className="w-full h-full object-contain"/>:url===null?action:'…'}
+  </button>
 }
 function AssetEditor({form,onSave,cancel,busy}){
   const ref=useRef()
@@ -158,7 +184,8 @@ function Library({project}){
   const [search,setSearch]=useState(''),[filter,setFilter]=useState(''),[approved,setApproved]=useState(false)
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null)
   const operation=useRef()
-  const [thumbs,setThumbs]=useState(false)
+  const [thumbs,setThumbs]=useState(true)
+  const queue=useMemo(()=>thumbnailQueue(),[api])
   async function run(message,work){
     operation.current?.abort()
     const controller=new AbortController()
@@ -224,7 +251,7 @@ function Library({project}){
           <p className="text-xs mt-1">{row.category} · <strong>{old?'Superseded · ':''}{row.status}</strong> · {row.actorLabel} · {formatOcDateTime(row.at,{},'en-GB')} · Project rev {row.projectRevision}</p>
           <p className="text-sm mt-2">{row.action==='restore'?'Restored from entry '+row.source+' · ':''}{row.note}</p>
         </div>
-        {thumbs&&<Thumbnail key={row.version} api={api} row={row}/>}
+        {thumbs&&type&&<Thumbnail key={row.id+':'+row.version+':'+display.sha256} api={api} row={row} queue={queue} onOpen={()=>open(row,false)}/>}
       </div>
       <div className="flex flex-wrap mt-3 gap-2">
         {type&&<button className={small} onClick={()=>open(row,false)}>{type==='model/stl'?'View 3D':'Preview'}</button>}
@@ -257,8 +284,8 @@ function Library({project}){
         {!deleted&&!project.archived&&<button className="btn-primary text-sm" onClick={()=>edit('save')}>Add file</button>}
       </div>
       {!error&&!busy&&<p className="text-xs text-ink-60">{matches.length?matches.length+(deleted?' deleted':' current')+(matches.length===1?' file':' files'):rows.length?'No matching files.':deleted?'No deleted files.':'No files uploaded yet.'}</p>}
-      {rows.some(r=>{const f=r.preview||r.original;return f.size<=1048576&&PREVIEWS[extension(f.name)]?.startsWith('image/')})&&
-        <label className="inline-flex items-center gap-2 mt-2 text-xs"><input type="checkbox" checked={thumbs} onChange={e=>setThumbs(e.target.checked)}/> Show small image previews</label>}
+      {[...rows,...history].some(thumbnailType)&&
+        <label className="inline-flex items-center gap-2 mt-2 text-xs"><input type="checkbox" checked={thumbs} onChange={e=>setThumbs(e.target.checked)}/> Show thumbnails</label>}
       {matches.map(row=><article key={row.id} className="border-t border-warm-grey mt-3">
         {item(row,row)}
         {history.filter(h=>h.id===row.id&&h.version<row.version).map(h=>item(h,row))}
