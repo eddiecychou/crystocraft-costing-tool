@@ -1,3 +1,4 @@
+import { rangeImageStill } from './rangeExportImage.js'
 import ExcelJS from 'exceljs'
 import { RANGE_CRYSTAL_BRANDS, RANGE_PLATINGS, RANGE_FORMAT_CODES } from './constants'
 import { ocDateOnly } from './ocTime'
@@ -44,16 +45,7 @@ export async function readRangeOrderImage(url, signal) {
       if(!response.ok)throw Error('Image unavailable')
     }
     const blob=await response.blob()
-    const bitmap=await createImageBitmap(blob)
-    try {
-      const scale=Math.min(1,180/Math.max(bitmap.width,bitmap.height))
-      const canvas=document.createElement('canvas')
-      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-      const context=canvas.getContext('2d');if(!context)return null
-      context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height)
-      context.drawImage(bitmap,0,0,canvas.width,canvas.height)
-      return {data:canvas.toDataURL('image/jpeg',0.85),width:canvas.width,height:canvas.height}
-    } finally {bitmap.close()}
+    return await rangeImageStill(blob, 180, 0.85)
   }catch(error){if(signal?.aborted)throw error;return null}
 }
 

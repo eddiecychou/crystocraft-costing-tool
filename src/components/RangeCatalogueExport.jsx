@@ -1,3 +1,4 @@
+import { rangePdfImage } from '../rangeExportImage.js'
 import { ocDateOnly } from '../ocTime.js'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
@@ -25,14 +26,10 @@ async function imageToDataURL(url) {
       buf = await res.arrayBuffer()
     } catch {
       const res = await fetch(url)
+      if (!res.ok) return null
       buf = await res.arrayBuffer()
     }
-    const mime = url.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg'
-    let binary = ''
-    const bytes = new Uint8Array(buf)
-    const CHUNK = 0x8000
-    for (let i = 0; i < bytes.length; i += CHUNK) binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-    return `data:${mime};base64,${btoa(binary)}`
+    return await rangePdfImage(buf, url)
   } catch {
     return null      // a missing image is a blank box, never a failed catalogue
   }

@@ -227,3 +227,35 @@ test('save a fictional price-list artifact from the production exporter for visu
   const model=modelOf([p,product({id:'long',design_no:'0027',description:'Long public specification. '.repeat(70)+' 每件水晶禮品說明'.repeat(35),variants:[variant({ws_price_usd:8})]})],{availabilityById:{[p.id]:{qty:10,byPlating:{CP:10,G:0}}}})
   await writeFile(process.env.RANGE_ORDER_EVIDENCE,await rangeOrderFormBytes(model))
 })
+
+test('Range PDF detects GIF bytes without an extension and keeps still images intact',async t=>{
+  const { rangePdfImage }=await import('../src/rangeExportImage.js')
+  const jpeg='data:image/jpeg;base64,/9j/2Q=='
+  let closed=0
+  const context={fillRect(){},drawImage(){}}
+  t.mock.method(document,'createElement',tag=>{
+    assert.equal(tag,'canvas')
+    return {getContext:()=>context,toDataURL(type,quality){
+      assert.equal(type,'image/jpeg')
+      assert.equal(quality,0.94)
+      assert.equal(context.fillStyle,'#ffffff')
+      assert.deepEqual([this.width,this.height],[320,640])
+      return jpeg
+    }}
+  })
+  const previous=globalThis.createImageBitmap
+  t.after(()=>{
+    if(previous===undefined)delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap=previous
+  })
+  globalThis.createImageBitmap=async blob=>{
+    assert.equal(blob.type,'image/gif')
+    return {width:500,height:1000,close(){closed++}}
+  }
+  for(const signature of ['GIF87a','GIF89a']){
+    assert.equal(await rangePdfImage(new TextEncoder().encode(signature).buffer,'https://fixture.test/image'),jpeg)
+  }
+  assert.equal(closed,2)
+  assert.equal(await rangePdfImage(Uint8Array.of(255,216,255,217).buffer,'photo.jpg'),jpeg)
+  assert.equal(await rangePdfImage(Uint8Array.of(137,80,78,71).buffer,'photo.PNG'),'data:image/png;base64,iVBORw==')
+})
