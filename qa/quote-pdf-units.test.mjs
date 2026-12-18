@@ -151,3 +151,18 @@ test('two colours of one Corporate Gift render separately and sum independently'
   assert.ok(bytes.length>1000)
   if(process.env.GIFT_QA)await writeFile(join(process.env.GIFT_QA,'quote.pdf'),bytes)
 })
+
+test('Range PDF keeps the SKU, prints plating and crystal once and preserves unique details', () => {
+  const item = {
+    product_collection: 'range_products', product_variant_sku: 'D0026-001-CRE',
+    product_name: 'Swan · D0026-001-CRE · Chrome · Ruby',
+    product_description: 'Bohemia · Chrome · Chrome · Ruby', tiers: [{ quantity: 24, price: 5 }],
+  }
+  const output = row => texts(QuotePDF({ quote, items: [row] }))
+  const values = output(item)
+  assert.ok(values.includes('Swan · D0026-001-CRE'))
+  assert.ok(values.includes('Bohemia · Chrome · Ruby'))
+  for (const label of ['Chrome','Ruby']) assert.equal(values.join(' ').split(label).length, 2)
+  assert.ok(output({...item, product_description:'Gift box'}).includes(item.product_name))
+  assert.ok(output({...item, product_collection:'products'}).includes(item.product_name))
+})

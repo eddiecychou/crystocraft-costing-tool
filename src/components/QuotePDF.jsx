@@ -178,6 +178,26 @@ const tierAmount = t => (Number(t?.quantity) || 0) * (Number(t?.price ?? t?.pric
 // what they'd actually order, so it read as confusing rather than useful
 // (owner feedback). On suits a customer who already knows what they're
 // ordering, where a total is exactly what they want to see.
+// Range variations append the finish and crystal after the SKU for the PI.
+// In the PDF keep those labels in Description when both are already there.
+function pdfProduct(item) {
+  const title = quoteLineName(item)
+  const description = item.product_description || ''
+  const sku = item.product_variant_sku
+  if (item.product_collection !== 'range_products' || !sku) return { title, description }
+  const parts = title.split(' · ')
+  const index = parts.lastIndexOf(sku)
+  const details = description.split(' · ')
+  if (index < 0 || index !== parts.length - 3 || !parts.slice(-2).every(label => details.includes(label))) {
+    return { title, description }
+  }
+  const labels = new Set(parts.slice(-2))
+  return {
+    title: parts.slice(0, index + 1).join(' · '),
+    description: details.filter((value, i) => !labels.has(value) || details.indexOf(value) === i).join(' · '),
+  }
+}
+
 export default function QuotePDF({ quote, items, includeTotal = false }) {
   const cur = quote.quote_currency || 'HKD'
   const clientName  = quote.client_name || '—'
@@ -254,7 +274,7 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
         {items.map((item, i) => {
           const tiers = item.tiers?.length ? item.tiers : [{ quantity: item.quantity ?? '', price: item.price ?? item.price_hkd ?? '' }]
           const singleTierRemark = tiers.length === 1 ? tiers[0].remarks?.trim() : ''
-          const title = quoteLineName(item)
+          const { title, description } = pdfProduct(item)
           const img   = item._imageData || null
           return (
             <View key={i} style={[s.row, i % 2 === 1 ? { backgroundColor: C.rowAlt } : null]} wrap={false}>
@@ -265,7 +285,7 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
                 <Text style={[s.productName, { fontFamily: contentFont(title) }]}>{wrapTableText(title)}</Text>
               </View>
               <View style={s.descCell}>
-                <Text style={[s.descText, { fontFamily: contentFont(item.product_description) }]}>{wrapTableText(item.product_description || '')}</Text>
+                <Text style={[s.descText, { fontFamily: contentFont(description) }]}>{wrapTableText(description)}</Text>
                 {item.item_remarks ? (
                   <Text style={[s.itemRemark, { fontFamily: contentFont(item.item_remarks) }]}>{wrapTableText(item.item_remarks)}</Text>
                 ) : null}
