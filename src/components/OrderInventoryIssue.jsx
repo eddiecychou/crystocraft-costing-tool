@@ -17,7 +17,8 @@ const fmt = n => (Number.isFinite(Number(n)) ? Number(n).toLocaleString() : '0')
 const newLine = () => ({ _uid: 'il_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), item_id: '', qty: '' })
 
 export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
-  const { items } = inv.useItems()
+  const inventory = inv.useItems()
+  const { items } = inventory
   const [state, setState] = useState({ stage: 'open', at: null, lines: [] })
   const [rows, setRows] = useState([newLine()])
   const [open, setOpen] = useState(false)
@@ -49,7 +50,7 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
   const byId = Object.fromEntries(items.map(c => [c.id, c]))
   const checking = open && idField === 'crystal_id' && state.stage !== 'committed'
   const check = useCrystalCheck(checking ? orderId : null, state.revision, items,
-    state.stage === 'open' ? rows : state.lines, byId)
+    state.stage === 'open' ? rows : state.lines, byId, inventory)
   function addMissing(missing) {
     setRows(current => {
       const keep = current.filter(r => r.item_id || r.qty).map(r => {
@@ -192,7 +193,7 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
                 </button>
               )}
             </>
-          ) : items.length === 0 ? (
+          ) : checking && (inventory.loading || inventory.error) ? null : items.length === 0 ? (
             <p className="text-sm text-ink-60 py-2">Nothing in stock yet — add it in Components first.</p>
           ) : (
             <>

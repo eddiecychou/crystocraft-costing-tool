@@ -1,20 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { collection, doc, getDocFromServer, getDocsFromServer } from 'firebase/firestore'
 import { db } from '../firebase'
-import { compareCrystals, crystalPlan, rangeLink } from '../crystalReservation.js'
+import { compareCrystals, crystalPlan } from '../crystalReservation.js'
+import { loadCrystalPreview, previewWarning } from '../crystalPreview.js'
 
-async function savedBom(orderId) {
-  const snap = await getDocsFromServer(collection(db, 'orders', orderId, 'lines'))
-  const lines = snap.docs.map(d => d.data())
-  const ids = new Set(lines.map(rangeLink).filter(Boolean))
-  const products = new Map(await Promise.all([...ids].map(async id => {
-    const product = await getDocFromServer(doc(db, 'range_products', id))
-    return [id, product.data()]
-  })))
-  return { lines, products }
-}
-
-export function useCrystalCheck(orderId, revision, items, rows, byId) {
+export function useCrystalCheck(orderId, revision, items, rows, byId, inventory) {
   const [source, setSource] = useState(null)
   const [attempt, retry] = useState(0)
   const key = orderId && JSON.stringify([orderId, revision, attempt])
@@ -22,26 +12,39 @@ export function useCrystalCheck(orderId, revision, items, rows, byId) {
     let active = true
     setSource(null)
     if (!orderId) return
-    const timeout = setTimeout(() => {
-      active = false
-      setSource({ key, error: true })
-    }, 12000)
-    savedBom(orderId).then(
-      data => { if (active) setSource({ key, data }) },
-      () => { if (active) setSource({ key, error: true }) },
-    ).finally(() => clearTimeout(timeout))
-    return () => { active = false; clearTimeout(timeout) }
+    loadCrystalPreview({
+      readLines: async () => {
+        const snap = await getDocsFromServer(collection(db, 'orders', orderId, 'lines'))
+        return snap.docs.map(d => d.data())
+      },
+      readProduct: async id => (await getDocFromServer(doc(db, 'range_products', id))).data(),
+      active: () => active,
+      publish: data => { if (active) setSource({ key, ...data }) },
+    }).catch(() => {
+      if (active) setSource({ key, error: 'Could not read the saved order. Check manually.' })
+    })
+    return () => { active = false }
   }, [key, orderId])
 
+  const [stockTimeout, setStockTimeout] = useState(null)
+  useEffect(() => {
+    if (!key || !inventory.loading) return
+    const timer = setTimeout(() => setStockTimeout(key), 12000)
+    return () => clearTimeout(timer)
+  }, [key, inventory.loading])
+  const stockError = inventory.error || (inventory.loading && stockTimeout === key ? 'deadline-exceeded' : null)
   const result = useMemo(() => {
     if (!key || source?.key !== key) return { loading: true }
-    if (!source.data) return { error: true }
+    if (source.error) return { error: source.error }
+    if (stockError) return { error: previewWarning(stockError, 'Crystal stock') }
+    if (!source.lines || inventory.loading) return { loading: true, retrying: source.retrying }
     try {
-      return crystalPlan(source.data.lines, source.data.products, items)
+      const plan = crystalPlan(source.lines, source.products, items, source.failures)
+      return { ...plan, retrying: source.retrying, loading: source.retrying }
     } catch {
-      return { error: true }
+      return { error: 'Could not calculate the BOM. Check the saved lines and recipes.' }
     }
-  }, [key, source, items])
+  }, [key, source, items, inventory.loading, stockError])
   const entries = result.required ? compareCrystals(result, rows, byId) : []
   const differences = entries.filter(e => e.status !== 'Match')
   const warnings = result.warnings || []
@@ -49,7 +52,10 @@ export function useCrystalCheck(orderId, revision, items, rows, byId) {
     : differences.length || warnings.length ? '\nCheck manual substitutions against the saved BOM.\n' +
       [...warnings, ...differences.map(e => e.code + ' · ' + e.status + ' · BOM ' + (e.qty || '—') + ' / selected ' + e.actual)].join('\n')
     : ''
-  return { ...result, entries, message, refresh: () => retry(n => n + 1) }
+  return { ...result, entries, message, refresh: () => {
+    if (stockError) inventory.retry()
+    retry(n => n + 1)
+  } }
 }
 
 export default function CrystalReservationCheck({ check, stage, busy, onAdd }) {
@@ -60,12 +66,12 @@ export default function CrystalReservationCheck({ check, stage, busy, onAdd }) {
       <div className="flex items-center justify-between gap-2">
         <h4 className="font-semibold">Crystal BOM · saved order</h4>
         <button type="button" className="text-brand-600" disabled={loading || busy} onClick={refresh}>
-          {loading ? 'Checking…' : error ? 'Retry' : 'Refresh'}
+          {check.retrying ? 'Retrying…' : loading ? 'Checking…' : error || check.partial ? 'Retry' : 'Refresh'}
         </button>
       </div>
-      {error && <p role="alert" className="mt-2 text-amber-800">BOM unavailable. Check crystals manually or retry.</p>}
+      {error && <p role="alert" className="mt-2 text-amber-800">BOM unavailable. {error}</p>}
       {!!warnings?.length && <div className="mt-2 text-amber-800">
-        <strong>Incomplete BOM · check manually</strong>
+        <strong>Incomplete BOM · quantities cover resolved lines only</strong>
         {warnings.map((w, i) => <p className="break-words" key={i}>{w}</p>)}
       </div>}
       {!!entries.length && <>
@@ -84,7 +90,7 @@ export default function CrystalReservationCheck({ check, stage, busy, onAdd }) {
             </div>
           ))}
         </div>
-        {stage === 'open' && !!missing.length && <button type="button" disabled={busy}
+        {stage === 'open' && !!missing.length && <button type="button" disabled={busy || loading}
           className="btn-secondary text-xs mt-2" onClick={() => onAdd(missing)}>
           Add missing to draft ({missing.length})
         </button>}

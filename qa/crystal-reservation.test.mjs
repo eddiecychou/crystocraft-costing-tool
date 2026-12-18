@@ -1,3 +1,4 @@
+import { loadCrystalPreview } from '../src/crystalPreview.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { crystalPlan, compareCrystals } from '../src/crystalReservation.js'
@@ -44,4 +45,87 @@ test('missing link, wrong SKU, undefined recipe, missing stock, non-piece units 
   assert.match(build([line('CMX2',2)],stock.slice(1)).warnings[0],/Missing stock/)
   assert.match(build([line('CMX2',2)],stock,{...product,crystal_components:{...product.crystal_components,
     mixes:{MX:[{code:stock[0].code,qty:1}]}}}).warnings[0],/count differs/)
+})
+
+const mixed = [line('CMX2',5),line('GMX2',7),{
+  ...line('CMX2',3), matched_product_ref:{collection:'range_products',id:'other'},
+}]
+async function preview(options) {
+  const states = []
+  await loadCrystalPreview({
+    readLines: async () => mixed, readProduct: async () => product,
+    active: () => true, publish: state => states.push(state),
+    timeoutMs: 30, pauseMs: 0, ...options,
+  })
+  return states
+}
+const calculate = s => crystalPlan(s.lines,s.products,stock,s.failures)
+
+test('retry order and temporary product failures once without repeating successful product reads', async () => {
+  let attempts = 0
+  const calls = []
+  const states = await preview({
+    readLines: async () => {
+      if (!attempts++) throw {code:'unavailable'}
+      return mixed
+    },
+    readProduct: async id => {
+      calls.push(id)
+      if (id === 'other' && calls.length === 2) throw {code:'aborted'}
+      return product
+    },
+  })
+  assert.equal(attempts,2)
+  assert.deepEqual(calls,['fictional','other','other'])
+  assert.deepEqual(states.map(s=>s.retrying),[true,true,false])
+  assert.equal(calculate(states[1]).required.get('18').qty,12)
+  assert.equal(calculate(states[2]).required.get('18').qty,15)
+  assert.deepEqual(calculate(states[2]).warnings,[])
+})
+
+test('timed out product leaves partial BOM, late results and comparisons cannot change manual selections', async () => {
+  const late = []
+  const states = await preview({readProduct: id => id === 'other' ? new Promise(resolve=>late.push(resolve)) : product})
+  assert.equal(late.length,2)
+  late.forEach(resolve=>resolve(product))
+  await new Promise(resolve=>setTimeout(resolve,0))
+  assert.equal(states.length,2)
+  const partial = calculate(states.at(-1))
+  assert.match(partial.warnings[0],/D9999-001-CMX2.*timed out/)
+  const rows = Object.freeze([Object.freeze({item_id:'18',qty:12}),Object.freeze({item_id:'26',qty:21})])
+  assert.deepEqual(compareCrystals(partial,rows,{}).map(e=>e.status),['Review','Missing','Unverified'])
+  const recovered = calculate((await preview()).at(-1))
+  assert.deepEqual(compareCrystals(recovered,rows,{}).map(e=>e.status),['Short','Missing','Extra'])
+  assert.equal(rows[1].qty,21)
+})
+
+test('missing and denied products give distinct warnings without automatic retries', async () => {
+  let calls = 0
+  const states = await preview({readProduct: async id => {
+    calls++
+    if (id === 'other') throw {code:'permission-denied'}
+  }})
+  assert.equal(calls,2)
+  const result = calculate(states[0])
+  assert.match(result.warnings[0],/not found/)
+  assert.match(result.warnings.at(-1),/access denied/)
+  assert.equal(result.required.size,0)
+})
+
+test('failed line reads stop before products and stale previews never publish', async () => {
+  let calls = 0, active = true
+  const failed = await preview({readLines: async () => {calls++; throw {code:'unavailable'}}})
+  assert.equal(calls,2)
+  assert.match(failed.at(-1).error,/Order lines unavailable/)
+  const denied = await preview({readLines: async () => {throw {code:'permission-denied'}}})
+  assert.equal(denied.length,1)
+  assert.match(denied[0].error,/access denied/)
+  assert.deepEqual(await preview({active:()=>active,readProduct:()=>{active=false;return product}}),[])
+})
+
+test('a malformed recipe does not discard other resolved requirements',async () => {
+  const states = await preview({readProduct: id => id === 'other' ? {...product,variants:[null]} : product})
+  const result = calculate(states[0])
+  assert.equal(result.required.get('18').qty,12)
+  assert.ok(result.warnings.length)
 })

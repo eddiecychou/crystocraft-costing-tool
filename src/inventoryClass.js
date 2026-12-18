@@ -82,14 +82,17 @@ export function createInventoryClass({ collectionName, attrField, extraFields = 
   }
 
   function useItems() {
+    const [error, setError] = useState(null)
+    const [attempt, setAttempt] = useState(0)
     const [items, setItems] = useState([])
     const [loading, setLoading] = useState(true)
     useEffect(() => {
       setLoading(true)
+      setError(null)
       const q = query(COL(), orderBy('code'))
       return onSnapshot(q,
         snap => { setItems(snap.docs.map(fromDoc)); setLoading(false) },
-        () => { setItems([]); setLoading(false) },
+        e => { setError(e?.code || 'unknown'); setItems([]); setLoading(false) },
       )
       // collectionName, NOT []. Each inventory class owns its own useItems, but
       // React matches hooks by POSITION, not by identity — so rendering
@@ -101,8 +104,8 @@ export function createInventoryClass({ collectionName, attrField, extraFields = 
       //
       // collectionName is constant within a class, so this changes nothing for
       // a normal mount; it only fires when the hook is handed a different class.
-    }, [collectionName])
-    return { items, loading }
+    }, [collectionName, attempt])
+    return { items, loading, error, retry: () => setAttempt(n => n + 1) }
   }
 
   // Descriptive fields only — stock_qty is owned by the ledger, never written here.
