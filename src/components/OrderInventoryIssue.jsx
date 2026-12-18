@@ -3,13 +3,14 @@ import { useState, useEffect } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
 import { initialReservationLines, reserveForOrder, produceForOrder, releaseForOrder, reverseProduceForOrder, adjustReservedLine, addReservedLine } from '../orderStock'
+import CrystalReservationCheck, { useCrystalCheck } from './CrystalReservationCheck'
 import EditableQty from './EditableQty'
 import ConfirmDialog from './ConfirmDialog'
 import { Gem, Box, Lock, Factory, Plus, Trash2, RotateCcw, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react'
 
 // Generic order → inventory card (crystals, packaging) — V7.13a R1. Two-stage,
-// batch-per-order: at Reserve the operator picks SKUs + actual quantities (no
-// BOM); Production-in consumes them. Both reversible. Driven by an `inv` config.
+// batch-per-order: at Reserve the operator picks SKUs + actual quantities with optional
+// crystal BOM guidance; Production-in consumes them. Both reversible. Driven by an `inv` config.
 
 const ICONS = { gem: Gem, box: Box }
 const fmt = n => (Number.isFinite(Number(n)) ? Number(n).toLocaleString() : '0')
@@ -41,11 +42,25 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
       const stage = committed ? 'committed' : reserved ? 'reserved' : 'open'
       const at = committed ? (d[o.committedAt] || null) : reserved ? d[o.reservedAt] : null
       const lines = (d[o.lines]?.length ? d[o.lines] : d[o.legacyLines]) || []
-      setState({ stage, at, lines })
+      setState({ stage, at, lines, revision: d.edit_revision ?? 0 })
     })
   }, [orderId, inv.order])
 
   const byId = Object.fromEntries(items.map(c => [c.id, c]))
+  const checking = open && idField === 'crystal_id' && state.stage !== 'committed'
+  const check = useCrystalCheck(checking ? orderId : null, state.revision, items,
+    state.stage === 'open' ? rows : state.lines, byId)
+  function addMissing(missing) {
+    setRows(current => {
+      const keep = current.filter(r => r.item_id || r.qty).map(r => {
+        const part = missing.find(e => e.id === r.item_id)
+        return part && !Number(r.qty) && current.find(x => x.item_id === r.item_id) === r
+          ? { ...r, qty: String(part.qty) } : r
+      })
+      return [...keep, ...missing.filter(e => !keep.some(r => r.item_id === e.id))
+        .map(e => ({ ...newLine(), item_id: e.id, qty: String(e.qty) }))]
+    })
+  }
   const setRow = (uid, patch) => setRows(rs => rs.map(r => r._uid === uid ? { ...r, ...patch } : r))
   const addRow = () => setRows(rs => [...rs, newLine()])
   const removeRow = uid => setRows(rs => rs.length > 1 ? rs.filter(r => r._uid !== uid) : rs)
@@ -67,11 +82,11 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
       ? '\nCombined quantities\n' + lines.map(line => `${line.code} × ${fmt(line.qty)}`).join('\n')
       : ''
     run(() => reserveForOrder(inv, orderId, orderLabel, lines),
-      `Reserve ${lines.length} ${inv.noun} line(s) for order ${orderLabel}? Stock is allocated (still on hand).${combined}`,
+      `Reserve ${lines.length} ${inv.noun} line(s) for order ${orderLabel}? Stock is allocated (still on hand).${combined}${checking ? check.message : ''}`,
       () => setRows([newLine()]))
   }
   const doProduce = () => run(() => produceForOrder(inv, orderId, orderLabel),
-    `Production-in for order ${orderLabel}? This consumes the reserved ${inv.nounPlural}.`)
+    `Production-in for order ${orderLabel}? This consumes the reserved ${inv.nounPlural}.${checking ? check.message : ''}`)
   const doRelease = () => run(() => releaseForOrder(inv, orderId, orderLabel),
     `Release the reservation for order ${orderLabel}? Items return to free stock.`)
   const doReverse = () => run(() => reverseProduceForOrder(inv, orderId, orderLabel),
@@ -116,6 +131,7 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
 
       {open && (
         <div className="mt-3">
+          {checking && <CrystalReservationCheck check={check} stage={state.stage} busy={busy} onAdd={addMissing} />}
           {state.stage !== 'open' ? (
             <>
               <p className="text-xs text-ink-60 mb-2">
@@ -162,7 +178,7 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
               )}
               {state.stage === 'reserved' ? (
                 <div className="mt-3 flex items-center gap-3 flex-wrap">
-                  <button type="button" onClick={doProduce} disabled={busy} className="inline-flex items-center gap-1.5 btn-primary text-sm">
+                  <button type="button" onClick={doProduce} disabled={busy || (checking && check.loading)} className="inline-flex items-center gap-1.5 btn-primary text-sm">
                     <Factory size={14} /> {busy ? 'Working…' : 'Production-in (consume)'}
                   </button>
                   <button type="button" onClick={doRelease} disabled={busy} className="inline-flex items-center gap-1.5 text-sm text-amber-700 hover:text-amber-800 disabled:opacity-50">
@@ -207,7 +223,7 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
                 <button type="button" onClick={addRow} className="inline-flex items-center gap-1 text-sm text-brand-600 hover:text-brand-800">
                   <Plus size={14} /> Add line
                 </button>
-                <button type="button" onClick={doReserve} disabled={busy} className="btn-primary text-sm ml-auto inline-flex items-center gap-1.5">
+                <button type="button" onClick={doReserve} disabled={busy || (checking && check.loading)} className="btn-primary text-sm ml-auto inline-flex items-center gap-1.5">
                   <Lock size={14} /> {busy ? 'Reserving…' : 'Reserve'}
                 </button>
               </div>

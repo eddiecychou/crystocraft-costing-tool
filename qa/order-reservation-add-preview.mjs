@@ -6,12 +6,13 @@ import {execFileSync} from 'node:child_process'
 const out='qa/out/order-reservation-add-preview'
 await mkdir(out,{recursive:true})
 const stub=`
-export const db={};
+export const db={},where=()=>{};
 let records={},listeners=[],seq=0;const copy=x=>structuredClone(x),path=(a,p)=>[...(typeof a==='string'?[a]:[]),...p].join('/');
 export const collection=(a,...p)=>path(a,p),doc=(a,...p)=>{const q=path(a,p);return q.split('/').length%2?q+'/auto_'+(++seq):q};
 export const query=x=>x,orderBy=x=>x,serverTimestamp=()=>new Date();
 const snap=p=>({id:p.split('/').at(-1),ref:p,exists:()=>!!records[p],data:()=>copy(records[p])});
 export const getDoc=async p=>snap(p),getDocs=async p=>({docs:Object.keys(records).filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(snap)});
+export const getDocFromServer=getDoc,getDocsFromServer=getDocs;
 const observe=p=>p.split('/').length%2?{docs:Object.keys(records).filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(snap)}:snap(p);
 export const onSnapshot=(p,fn)=>{const l={p,fn};listeners.push(l);fn(observe(p));return()=>{listeners=listeners.filter(x=>x!==l)}};
 const notify=()=>listeners.forEach(l=>l.fn(observe(l.p)));

@@ -1058,7 +1058,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
         {isEdit && <OrderStockIssue orderId={id} orderLabel={header.uc_no || header.erp_so_no || id} />}
 
         {/* Crystal + packaging stock — batch-issue this order's consumption (V7.13a) */}
-        {isEdit && <OrderInventoryIssue orderId={id} orderLabel={header.uc_no || header.erp_so_no || id} inv={crystalInventory} />}
+        {isEdit && <OrderInventoryIssue key={id} orderId={id} orderLabel={header.uc_no || header.erp_so_no || id} inv={crystalInventory} />}
         {isEdit && <OrderInventoryIssue orderId={id} orderLabel={header.uc_no || header.erp_so_no || id} inv={packagingInventory} />}
 
         {extractError && <p id="shipment-form-error" role="alert" className="text-sm text-brand-600 break-words">{extractError}</p>}
