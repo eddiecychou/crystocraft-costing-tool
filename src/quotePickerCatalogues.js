@@ -9,8 +9,19 @@ function giftChoice(snapshot) {
     source: 'products', key: 'products:' + snapshot.id }
 }
 
-function rangeChoices(snapshot) {
-  return rangeQuoteChoices({ id: snapshot.id, ...snapshot.data() })
+async function colorNames(docs) {
+  const needsNames = docs.some(snapshot => {
+    const data = snapshot.data()
+    return data.crystal_colors?.length || (Array.isArray(data.variants) &&
+      data.variants.some(v => v.crystal_colors?.length || v.crystal_code))
+  })
+  if (!needsNames) return new Map()
+  const settings = await getDocFromServer(doc(db, 'settings', 'crystal_colors'))
+  return new Map((settings.data()?.colors || []).map(c => [String(c.code || '').trim().toUpperCase(), c.name]))
+}
+
+function rangeChoices(snapshot, colors) {
+  return rangeQuoteChoices({ id: snapshot.id, ...snapshot.data() }, colors)
 }
 
 // Distinguish a new scan from a previous opening's result, including in-flight reuse.
@@ -28,13 +39,19 @@ function catalogue(fetchRows) {
 // Owned by the editor keyed by user and quote. Never share rows between sessions.
 export function createQuoteCatalogues() {
   return {
+    async design(id) {
+      const snap = await getDocFromServer(doc(db, 'range_products', id))
+      if (!snap.exists()) throw new Error('Design unavailable')
+      return { rows: rangeChoices(snap, await colorNames([snap])), reused: false }
+    },
     products: catalogue(async () => {
       const snap = await getDocs(query(collection(db, 'products'), orderBy('name')))
       return snap.docs.map(giftChoice)
     }),
     range_products: catalogue(async () => {
       const snap = await getDocs(collection(db, 'range_products'))
-      return snap.docs.flatMap(rangeChoices)
+      const colors = await colorNames(snap.docs)
+      return snap.docs.flatMap(row => rangeChoices(row, colors))
     }),
   }
 }
@@ -52,12 +69,18 @@ export async function verifyQuoteChoices(selection) {
     if (!sources.has(path)) sources.set(path, doc(db, choice.source, id))
   }
   const current = new Map()
-  await Promise.all([...sources.values()].map(async ref => {
-    const snap = await getDocFromServer(ref)
-    if (!snap.exists()) return
-    const rows = ref.parent.id === 'products' ? [giftChoice(snap)] : rangeChoices(snap)
-    for (const row of rows) current.set(row.key, row)
-  })).catch(() => { throw new Error('Could not check selected products. Please try again.') })
+  try {
+    const refs = [...sources.values()]
+    const docs = await Promise.all(refs.map(ref => getDocFromServer(ref)))
+    const colors = await colorNames(docs.filter((snap, i) => refs[i].parent.id === 'range_products' && snap.exists()))
+    docs.forEach((snap, i) => {
+      if (!snap.exists()) return
+      const rows = refs[i].parent.id === 'products' ? [giftChoice(snap)] : rangeChoices(snap, colors)
+      for (const row of rows) current.set(row.key, row)
+    })
+  } catch {
+    throw new Error('Could not check selected products. Please try again.')
+  }
   for (const choice of selection) {
     if (!sameQuoteChoice(choice, current.get(choice.key))) {
       const tab = choice.source === 'products' ? 'Corporate Gifts' : 'Crystocraft Range'

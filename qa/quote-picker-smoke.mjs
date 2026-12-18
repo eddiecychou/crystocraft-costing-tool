@@ -12,6 +12,7 @@ const stubs = {
     export const collection = (_, name) => name
     export const doc = (_, source, id) => ({parent:{id:source},id})
     export const getDocFromServer = async ref => {
+      if (ref.parent.id === 'settings') return {data:()=>({colors:[{code:'RE', name:'Ruby'},{code:'BL', name:'Sapphire'}]})}
       const row = (await getDocs(ref.parent.id)).docs.find(d => d.id === ref.id)
       return { ...row, exists: () => !!row }
     }
@@ -22,7 +23,10 @@ const stubs = {
       : [{ id: 'r1', data: () => ({ description: 'Butterfly Freestand', design_type: 'Butterflies', variants: [
           { sku: 'D0002-001-C', ws_price_usd: 4.11 },
           { sku: 'A0002-001-C', ws_price_usd: 3.61 },
-        ] }) }],
+        ] }) }, {id:'r2',data:()=>({description:'Demo Swan',design_no:'0026',format_code:'001',variants:[
+          {brand_code:'D',plating_code:'C',plating_name:'Chrome',crystal_colors:['RE','BL'],ws_price_usd:5},
+          {brand_code:'D',plating_code:'G',plating_name:'Gold',crystal_colors:['RE'],ws_price_usd:6},
+        ]})}],
     })
   `,
 }
@@ -73,6 +77,19 @@ try {
     check(`${width}: no page overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     check(`${width}: no browser error`, errors.length === 0)
     if (width === 1280) await page.locator('[role="tablist"]').first().locator('..').locator('..').screenshot({ path: '/private/tmp/quote-picker-desktop.png' })
+    await page.reload()
+    await page.getByRole('tab', {name:'Crystocraft Range'}).click()
+    for (const name of [/Ruby.*D0026-001-CRE/, /Sapphire.*D0026-001-CBL/, /Ruby.*D0026-001-GRE/]) {
+      await page.getByRole('button',{name}).click()
+    }
+    await page.getByRole('button',{name:'Add 3 Products'}).click()
+    const rows = JSON.parse(await page.getByTestId('snapshots').textContent())
+    check(`${width}: independent plating and colour prices`, rows.map(r=>r.sku+'='+r.price).join(',')==='D0026-001-CRE=5,D0026-001-CBL=5,D0026-001-GRE=6')
+    check(`${width}: no variation picker errors`, errors.length === 0)
+    await page.goto(page.url() + '?design=r2')
+    await page.getByRole('button', {name:/Ruby.*D0026-001-GRE/}).click()
+    await page.getByRole('button', {name:'Add 1 Product'}).click()
+    check(`${width}: design shortcut targets the selected product`, (await page.getByTestId('added').textContent()) === 'range_products:r2:D0026-001-GRE:index-1' && !await page.getByRole('tab').count())
     await page.close()
   }
 } finally { await browser.close(); server.close() }

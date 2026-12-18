@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rangeQuoteChoices, rangeQuoteItem, quoteItemKey } from '../src/rangeQuote.js'
+import { quoteItemToOrderLine, rangeQuoteChoices, rangeQuoteItem, quoteItemKey } from '../src/rangeQuote.js'
 import { filterQuoteChoices } from '../src/quoteProductSearch.js'
 
 const variants = rangeQuoteChoices({ id: 'r1', design_name: 'Butterfly', design_code: '0002', variants: [
@@ -39,4 +39,20 @@ test('corporate gifts retain search and existing-product exclusion', () => {
   const p = { key: 'products:p1', name: 'Desk Clock', category: 'Accessories' }
   assert.deepEqual(filterQuoteChoices([p], 'CLOCK'), [p])
   assert.deepEqual(filterQuoteChoices([p], '', [p.key]), [])
+})
+
+test('Range variations keep plating prices and crystal SKUs through quote and PI', () => {
+  const product = {id:'fictional', design_no:'0040', format_code:'231', moq:24, variants:[
+    {brand_code:'D', plating_code:'C', plating_name:'Chrome', crystal_colors:['M1','RE','RE'], ws_price_usd:5},
+    {brand_code:'D', plating_code:'G', plating_name:'Gold', crystal_colors:['RE'], running_no:'2', ws_price_usd:6},
+  ]}
+  const rows = rangeQuoteChoices(product, new Map([['M1','Ruby + Rosaline'],['RE','Ruby']]))
+  const lines = rows.map(row => rangeQuoteItem(row,'HKD',{USD:7.8}))
+  assert.deepEqual(lines.map(quoteItemKey),rows.map(p=>p.key))
+  assert.deepEqual(lines.map(l=>l.tiers[0].price),[39,39,46.8])
+  const order = lines.map(quoteItemToOrderLine)
+  assert.deepEqual(order.map(l=>l.item_code),['D0040-231-CM1','D0040-231-CRE','D0040-231-GRE2'])
+  assert.match(order[0].description,/Chrome · Ruby \+ Rosaline/)
+  assert.match(order[2].description,/Gold · Ruby/)
+  assert.deepEqual(filterQuoteChoices(rows,'ruby',[quoteItemKey(lines[0])]),rows.slice(1))
 })

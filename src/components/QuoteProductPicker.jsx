@@ -3,9 +3,9 @@ import { Check, Package } from 'lucide-react'
 import { sameQuoteChoice } from '../quotePickerCatalogues'
 import { filterQuoteChoices } from '../quoteProductSearch'
 
-export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, onClose }) {
+export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, onAdd, onClose }) {
   const [lists, setLists] = useState({})
-  const [catalogue, setCatalogue] = useState('products')
+  const [catalogue, setCatalogue] = useState(rangeId ? 'range_products' : 'products')
   const [selected, setSelected] = useState([])
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
@@ -25,7 +25,7 @@ export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, on
   async function load(key, refresh = false) {
     setAddError('')
     setLists(prev => ({ ...prev, [key]: undefined }))
-    const result = await catalogues[key](refresh).catch(() => null)
+    const result = await (rangeId ? catalogues.design(rangeId) : catalogues[key](refresh)).catch(() => null)
     if (refresh && result) {
       const byKey = new Map(result.rows.map(row => [row.key, row]))
       const changed = selected.filter(p => p.source === key && !sameQuoteChoice(p, byKey.get(p.key)))
@@ -38,7 +38,13 @@ export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, on
   }
 
   const checkingSelection = selected.some(p => !lists[p.source])
-  const filtered = filterQuoteChoices(candidates || [], search, existingKeys)
+  const groups = new Map()
+  for (const choice of filterQuoteChoices(candidates || [], search, existingKeys)) {
+    const key = choice.group || choice.key
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(choice)
+  }
+  const filtered = [...groups.values()]
 
   function toggle(p) {
     setAddError('')
@@ -72,11 +78,11 @@ export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, on
       <div className="relative bg-white rounded-none shadow-xl w-full max-w-lg flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
         <div className="p-4 border-b border-warm-grey">
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-ink">Add Products to Quote</h2>
+            <h2 className="text-ink">{rangeId ? 'Add variation' : 'Add Products to Quote'}</h2>
             {!loading && <button type="button" className="text-xs text-brand-600 hover:underline"
               disabled={adding} onClick={() => load(catalogue, true)}>{candidates ? 'Refresh' : 'Retry'}</button>}
           </div>
-          <div className="grid grid-cols-2 gap-2 mb-3" role="tablist" aria-label="Product catalogue">
+          {!rangeId && <div className="grid grid-cols-2 gap-2 mb-3" role="tablist" aria-label="Product catalogue">
             {[["products", "Corporate Gifts"], ["range_products", "Crystocraft Range"]].map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={catalogue === key}
                 onClick={() => { setCatalogue(key); setSearch('') }}
@@ -84,13 +90,13 @@ export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, on
                 {label}
               </button>
             ))}
-          </div>
+          </div>}
           <input type="text" placeholder={catalogue === 'range_products' ? 'Search designs or SKUs…' : 'Search products…'}
             className="input" value={search} onChange={e => setSearch(e.target.value)} autoFocus />
           {catalogue === 'products' && existingKeys.some(key => key.startsWith('products:')) && (
             <p className="text-xs text-ink-60 mt-2">For another colour of a product already on the quote, use <strong>+ Add variation</strong> on its line.</p>
           )}
-          {catalogue === 'range_products' && <p className="text-xs text-ink-60 mt-2">Choose the exact SKU. Listed wholesale USD prices are converted to this quote’s currency; review each price before export. Internal cost and margin are not auto-filled.</p>}
+          {catalogue === 'range_products' && <p className="text-xs text-ink-60 mt-2">Select one or more crystal colours under each plating. Listed wholesale USD prices are converted to this quote’s currency; review each price before export. Internal cost and margin are not auto-filled.</p>}
         </div>
 
         <div className="overflow-y-auto flex-1 p-2">
@@ -99,8 +105,30 @@ export default function QuoteProductPicker({ catalogues, existingKeys, onAdd, on
           ) : lists[catalogue] === null ? (
             <p className="text-sm text-red-600 text-center py-8">{catalogue === 'products' ? 'Corporate gifts' : 'Crystocraft Range'} could not be loaded.</p>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-ink-60 text-center py-8">No products found.</p>
-          ) : filtered.map(p => {
+            <p className="text-sm text-ink-60 text-center py-8">{rangeId && !search ? 'No further variations available for this design.' : 'No products found.'}</p>
+          ) : filtered.map(options => {
+            const p = options[0]
+            if (p.group) return (
+              <section key={p.group} className="p-3 border-b border-warm-grey">
+                <div className="flex gap-3 items-center">
+                  {p.image && <img loading="lazy" alt="" src={p.image} className="w-14 h-14 object-contain" />}
+                  <div className="min-w-0 break-words">
+                    <p className="text-sm font-medium">{p.name} · {p.plating}</p>
+                    <p className="text-xs text-ink-60">{p.design_code} · {p.finishDetail} · {Number(p.usdPrice) > 0 ? `USD ${Number(p.usdPrice).toFixed(2)}` : 'Enter price on quote'}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {options.map(option => {
+                    const active = selected.some(row => row.key === option.key)
+                    return <button key={option.key} type="button" disabled={adding} aria-pressed={active}
+                      onClick={() => toggle(option)} className={`text-xs border px-2 py-1 min-h-11 break-all ${active ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-warm-grey hover:bg-ivory'}`}>
+                      {active && '✓ '}{option.crystal}
+                      <span className="block text-[11px] text-ink-60">{option.sku}</span>
+                    </button>
+                  })}
+                </div>
+              </section>
+            )
             const isSelected = selected.some(x => x.key === p.key)
             const image = p.source === 'range_products' ? p.image : p.heroImage
             return (

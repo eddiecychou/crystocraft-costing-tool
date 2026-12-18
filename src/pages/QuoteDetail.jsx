@@ -271,6 +271,7 @@ function QuoteEditor({ id, uid }) {
                     onItemRemarksChange={r => patchItem(item.id, { item_remarks: r })}
                     onNameChange={name => patchItem(item.id, { product_name: name })}
                     onVariation={handleVariation}
+                    onRangeVariation={() => setShowProductPicker(item.product_id)}
                     onRemove={() => changeItems(rows => rows.filter(row => row.id !== item.id))}
                   />
                 ))}
@@ -347,6 +348,7 @@ function QuoteEditor({ id, uid }) {
         <QuoteProductPicker
           key={id}
           catalogues={catalogues}
+          rangeId={typeof showProductPicker === 'string' ? showProductPicker : null}
           existingKeys={items.map(quoteItemKey).filter(Boolean)}
           onAdd={handleAddProducts}
           onClose={() => setShowProductPicker(false)}

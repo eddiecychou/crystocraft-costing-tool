@@ -9,7 +9,7 @@ function Preview() {
   return <>
     <pre className="whitespace-pre-wrap break-all" data-testid="snapshots">{JSON.stringify(added.map(p => ({key:p.key, sku:p.sku, price:p.usdPrice})))}</pre>
     <p className="break-all" data-testid="added">{added.map(p => p.key).join(',')}</p>
-    <QuoteProductPicker catalogues={catalogues} existingKeys={['range_products:r1:A0002-001-C']} onAdd={setAdded} onClose={() => {}} />
+    <QuoteProductPicker rangeId={new URLSearchParams(location.search).get('design')} catalogues={catalogues} existingKeys={['range_products:r1:A0002-001-C']} onAdd={setAdded} onClose={() => {}} />
   </>
 }
 

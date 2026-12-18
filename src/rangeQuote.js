@@ -1,3 +1,4 @@
+import { buildRangeSku } from './rangeSku.js'
 import { quoteLineName } from './giftVariations.js'
 
 // A Crystocraft Range design can have several differently priced SKUs. A quote must
@@ -21,7 +22,7 @@ export function rangeQuoteSubtitle(category) {
   return `Crystocraft Range${detail && detail !== 'Crystocraft Range' ? ` · ${detail}` : ''}`
 }
 
-export function rangeQuoteChoices(product) {
+export function rangeQuoteChoices(product, colors = new Map()) {
   const variants = Array.isArray(product.variants) && product.variants.length
     ? product.variants
     : (product.finishes || []).map(f => ({
@@ -32,10 +33,10 @@ export function rangeQuoteChoices(product) {
   const name = product.description || product.design_name || product.design_code || 'Unnamed design'
   const galleryImage = imageUrl(Array.isArray(product.gallery) ? product.gallery[0] : null)
 
-  return choices.map((variant, index) => {
+  return choices.flatMap((variant, index) => {
     const sku = variant?.sku || ''
     const detail = variant?.description || [variant?.brand_name, variant?.plating_name, variant?.crystal_name].filter(Boolean).join(' · ')
-    return {
+    const base = {
       source: 'range_products',
       key: rangeChoiceKey(product.id, sku, variant ? index : null),
       legacyKey: `range_products:${product.id}:${sku || `variant-${index}`}`,
@@ -51,6 +52,27 @@ export function rangeQuoteChoices(product) {
       usdPrice: variant?.ws_price_usd,
       moq: product.moq,
     }
+    const available = Array.isArray(variant?.crystal_colors) && variant.crystal_colors.length
+      ? variant.crystal_colors : variant?.crystal_code ? [variant.crystal_code] : product.crystal_colors
+    const codes = Array.isArray(available) && variant
+      ? [...new Set(available.map(c => String(c || '').trim().toUpperCase()).filter(Boolean))] : []
+    if (!codes.length) return [base]
+    const design = product.design_no || String(product.design_code || '').replace(/^[A-Za-z]+/, '').split('-')[0]
+    const brand = variant.brand_code || product.brand_code || (sku || product.design_code || '').match(/^[A-Za-z]+/)?.[0]
+    const plating = variant.plating_name || variant.plating_code
+    // Never invent an order code for incomplete imported rows.
+    if (!brand || !design || !product.format_code || !variant.plating_code) return [base]
+    return codes.map(code => {
+      const full = !variant.crystal_colors?.length && variant.crystal_code && sku ? sku : buildRangeSku({ brand_code: brand, design_no: design, format: product.format_code,
+        plating_code: variant.plating_code, crystal_code: code, running_no: variant.running_no })
+      const crystal = colors.get(code) || code
+      return {
+        ...base, sku: full, key: rangeChoiceKey(product.id, full, index),
+        legacyKey: `range_products:${product.id}:${full}`,
+        group: base.key, finishDetail: variant.brand_name || variant.description || brand, plating, crystal, colorCode: code,
+        detail: [...new Set([detail, plating, crystal].filter(Boolean))].join(' · '),
+      }
+    })
   })
 }
 
@@ -86,7 +108,7 @@ export function rangeQuoteItem(choice, quoteCurrency, rates) {
     product_collection: 'range_products',
     product_variant_index: choice.variantIndex,
     product_variant_sku: choice.sku,
-    product_name: [choice.name, choice.sku || choice.detail].filter(Boolean).join(' · '),
+    product_name: [choice.name, choice.sku || choice.detail, choice.plating, choice.crystal].filter(Boolean).join(' · '),
     product_category: choice.category,
     product_description: choice.sku ? choice.detail : choice.description,
     hero_image: choice.image || null,

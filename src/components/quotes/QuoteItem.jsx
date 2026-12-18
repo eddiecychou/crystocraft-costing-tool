@@ -16,7 +16,7 @@ function marginColor(m) {
   return 'text-red-500'
 }
 
-export default function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onRemove }) {
+export default function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onRangeVariation, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const currency = quoteCurrency || 'HKD'
   const baseTiers = (item.tiers || [{ quantity: item.quantity || 200, price: item.price_hkd || 0, currency }])
@@ -126,6 +126,11 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                 </span>
               )}
             </p>
+            {item.product_collection === 'range_products' && item.product_id && (
+              <button type="button" className="text-xs min-h-11 sm:min-h-9 text-brand-600 hover:underline" onClick={onRangeVariation}>
+                + Add plating / crystal variation
+              </button>
+            )}
             {isGiftItem(item) && <GiftVariation item={item} onSave={onVariation} />}
             {item.product_collection === 'range_products' && (!tiers[0]?.quantity || !tiers[0]?.price) && (
               <p className="text-xs text-amber-700 mt-1">Enter and review the quantity and price before export.</p>
