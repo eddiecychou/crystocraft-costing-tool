@@ -118,3 +118,48 @@ test('production-in consumes the new item quantity and preserves other reservati
  assert.equal((await data('crystals/new')).stock_qty,93);assert.equal((await data('crystals/new')).reserved_qty,5)
  assert.equal((await data('crystals/old')).stock_qty,90);assert.equal((await data('orders/fixture')).crystals_committed,true)
 })
+
+const crystalLine = (id, qty) => ({ crystal_id: id, code: id.toUpperCase(), qty })
+async function freshOrder() {
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'orders/fresh'), { label: 'Fictional' }))
+  return [engine.crystalInventory, 'fresh', 'QA']
+}
+
+test('initial crystal reservation combines split rows before retry, release, production and reversal', async () => {
+  const args = await freshOrder()
+  const input = [crystalLine('new', 24), crystalLine('other', 7), crystalLine('new', 24)]
+  const reserve = () => engine.reserveForOrder(...args, input)
+  const balance = async (onHand, reserved) => {
+    const item = await data('crystals/new')
+    assert.deepEqual([item.stock_qty, item.reserved_qty], [onHand, reserved])
+  }
+  await reserve()
+  assert.deepEqual((await data('orders/fresh')).crystal_lines, [crystalLine('new', 48), crystalLine('other', 7)])
+  await assert.rejects(reserve, /Already reserved/)
+  await balance(100, 53) // includes five already allocated elsewhere
+  assert.equal((await moves(args[0])).length, 1)
+  await engine.releaseForOrder(...args)
+  await balance(100, 5)
+  await reserve()
+  await engine.produceForOrder(...args)
+  await balance(52, 5)
+  assert.equal((await data('crystals/other')).stock_qty, 93)
+  await engine.reverseProduceForOrder(...args)
+  await balance(100, 5)
+  assert.equal((await data('crystals/other')).stock_qty, 100)
+})
+
+test('partial retry accepts equivalent combined quantities without reposting the first crystal', async () => {
+  const args = await freshOrder()
+  const last = crystalLine('late', 4)
+  await assert.rejects(engine.reserveForOrder(...args, [crystalLine('new', 17), last, crystalLine('new', 31)]), /Item not found/)
+  assert.equal((await data('crystals/new')).reserved_qty, 53)
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'crystals/late'), {
+    code:'LATE', stock_qty:20, reserved_qty:0, movement_seq:0, ledger_seeded:true,
+  }))
+  await assert.rejects(engine.reserveForOrder(...args, [crystalLine('new', 49), last]), /Another stock action/)
+  await engine.reserveForOrder(...args, [crystalLine('new', 48), last])
+  assert.equal((await moves(args[0])).length, 1)
+  assert.equal((await data('crystals/new')).reserved_qty, 53)
+  assert.equal((await data('crystals/late')).reserved_qty, 4)
+})

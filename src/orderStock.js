@@ -126,12 +126,27 @@ async function beginStockWork(ref, config, action, details, validate) {
   }) }
 }
 
-export async function reserveForOrder(cfg, orderId, orderLabel, lines, gaps) {
-  const { collectionPath, order } = cfg
-  const idField = order.lineIdField
+// Reserve, produce and release each post one movement per item ID and
+// generation. Use the same totals for confirmation, retry identity and storage.
+export function initialReservationLines(cfg, lines) {
+  const idField = cfg.order.lineIdField
   const clean = (lines || [])
     .filter(l => l[idField] && Number(l.qty) > 0)
     .map(l => ({ [idField]: l[idField], code: l.code || '', qty: Math.abs(Number(l.qty)) }))
+  if (cfg.collectionPath !== 'crystals') return clean
+  const totals = new Map()
+  for (const row of clean) {
+    const previous = totals.get(row[idField])
+    if (previous) previous.qty += row.qty
+    else totals.set(row[idField], row)
+  }
+  return [...totals.values()]
+}
+
+export async function reserveForOrder(cfg, orderId, orderLabel, lines, gaps) {
+  const { collectionPath, order } = cfg
+  const idField = order.lineIdField
+  const clean = initialReservationLines(cfg, lines)
   if (!clean.length) throw new Error('Nothing to reserve — add at least one line with a quantity.')
 
   const orderRef = doc(db, 'orders', orderId)

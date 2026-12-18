@@ -2,7 +2,7 @@ import { formatOcDate } from '../ocTime.js'
 import { useState, useEffect } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
-import { reserveForOrder, produceForOrder, releaseForOrder, reverseProduceForOrder, adjustReservedLine, addReservedLine } from '../orderStock'
+import { initialReservationLines, reserveForOrder, produceForOrder, releaseForOrder, reverseProduceForOrder, adjustReservedLine, addReservedLine } from '../orderStock'
 import EditableQty from './EditableQty'
 import ConfirmDialog from './ConfirmDialog'
 import { Gem, Box, Lock, Factory, Plus, Trash2, RotateCcw, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react'
@@ -59,11 +59,15 @@ export default function OrderInventoryIssue({ orderId, orderLabel, inv }) {
   }
 
   const doReserve = () => {
-    const lines = rows.filter(r => r.item_id && Number(r.qty) > 0)
+    const entered = rows.filter(r => r.item_id && Number(r.qty) > 0)
       .map(r => ({ [idField]: r.item_id, code: byId[r.item_id]?.code || '', qty: Number(r.qty) }))
+    const lines = initialReservationLines(inv, entered)
     if (!lines.length) { setError('Add at least one item and quantity.'); return }
+    const combined = lines.length < entered.length
+      ? '\nCombined quantities\n' + lines.map(line => `${line.code} × ${fmt(line.qty)}`).join('\n')
+      : ''
     run(() => reserveForOrder(inv, orderId, orderLabel, lines),
-      `Reserve ${lines.length} ${inv.noun} line(s) for order ${orderLabel}? Stock is allocated (still on hand).`,
+      `Reserve ${lines.length} ${inv.noun} line(s) for order ${orderLabel}? Stock is allocated (still on hand).${combined}`,
       () => setRows([newLine()]))
   }
   const doProduce = () => run(() => produceForOrder(inv, orderId, orderLabel),
