@@ -1,5 +1,13 @@
 # Lessons Learned — the Error Log (CRITICAL)
 
+## Product Design files · 18 December 2026
+
+- Mac sync uses a stable project and file ID plus SHA-256. A changed draft gets one new revision. Identical content must not create another entry. Respect the deletion register until explicit OC recovery. Test a retry, a deleted local edit and a same-ID restore using a disposable fixture.
+- In `ProjectAssets.jsx`, expand **Design files & versions** before checking rows. Thumbnails default on and load near the viewport. Check an image, PDF page one and an STL-backed model on desktop and mobile. Keep separate display STL files below 3,000,000 bytes and original bytes intact. Preserve the bounded queue and unsupported-file fallback.
+- Firestore returns OC save order. Sort visible rows with `latestModified` in `src/domain/pdAssets.js` after filtering. Prefer original `modifiedAt` descending, then OC `at` for missing dates and ties. Keep history ordered by version. Test an old original uploaded last.
+- Pass the Mac mtime to the File constructor. The admin date operation in `netlify/functions/lib/pdAssets.js` checks active status, version and original hash in a transaction. Update only current metadata. Read back the date and verify unchanged version, checksum and save time. Preserve immutable history.
+- Release 8fcb47d3 verified 231 files in 25 projects and all 14 Rose rows in Finder order. Run `node --test qa/pd-modified.test.mjs qa/pd-asset-preview.test.mjs` and the Mac watcher tests in Product Design under `tools/oc-design-sync`. Verify the installed watcher separately.
+
 ## Check Chinese quotation remarks in the rendered PDF
 
 12 November 2026. An unspaced Chinese remark flowed from Description into the

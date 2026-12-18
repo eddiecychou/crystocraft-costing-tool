@@ -452,6 +452,8 @@ customer calculator. [Implementation plan](../plans/V8.19-CRYSTAL-COMPONENTS-PLA
 
 ### Product Design — brand-aware image-prompt workbench (V8.16)
 
+For **Design files & versions**, see [Mac sync, thumbnails and date ordering](LESSONS-LEARNED.md#product-design-files--18-december-2026) and the Product Design repository’s `skills/oc-design-files/SKILL.md`.
+
 Shared `src/components/ProductDesignNav.jsx` appears on project list/detail/editor, Gallery, JSON templates, Generations, Workbench guide, new product/template, product/template detail/edit new/existing spec sheet pages and customer brand profiles (including loading/missing records). New Template highlights JSON templates even under a product URL; spec sheets highlight Gallery. Navigation is hidden for printing. It keeps Projects reachable, highlights the current section/tool, and opens the tools grid by default on tool pages. Projects navigation uses a selected Projects link and accessible Design tools disclosure. Its full-width tools grid is a sibling below the top row, not a nested floating flex item; links wrap into one/two/four columns with 44px targets. Existing gallery/template/generation/guide routes are retained. Regressions: `qa/pd-projects.test.mjs` and `qa/pd-navigation.test.mjs` via `npm run test:design-projects` (prebuild/Actions). Repeatable actual-page desktop/mobile audit: `node qa/pd-navigation-preview.mjs`, open `/audit`; see `qa/README.md`.
 
 **[Project design files and versions](../plans/PRODUCT-DESIGN-ASSETS.md)** · [Release evidence](../plans/PRODUCT-DESIGN-ASSETS-RELEASE.md), private file service, original and preview checks, emulator setup and recovery limits.
