@@ -1,4 +1,4 @@
-// FIRESTORE_EMULATOR_HOST=127.0.0.1:PORT OC_DAILY_EMAIL_LIMIT=50 node --test qa/daily-drafts-review-emulator.mjs
+// FIRESTORE_EMULATOR_HOST=127.0.0.1:PORT node --test qa/daily-drafts-review-emulator.mjs
 import { test, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -14,7 +14,7 @@ import { reviewSnapshot } from '../src/dailyDraftReview.js'
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 assert.match(host || '', /^127\.0\.0\.1:\d+$/)
-assert.equal(OC_DAILY_EMAIL_LIMIT, 50)
+assert.equal(OC_DAILY_EMAIL_LIMIT, 70)
 const projectId = 'demo-daily-review', app = initializeApp({ projectId }), db = getFirestore(app)
 const draft = db.doc('outreach_drafts/fiction'), customer = db.doc('customers/company')
 const email = 'buyer@example.invalid', config = { FROM:'owner@example.invalid', REPLY_TO:'reply@example.invalid', apiKey:'fake' }
@@ -107,8 +107,8 @@ test('two approvals produce one frozen, tagged job and cancellation restores the
   assert.equal((await value(draft)).status,'scheduled')
 })
 
-test('50 reserved rolls to UTC midnight and one acceptance records the CRM log, cooldown and receipt', async () => {
-  await db.doc('newsletter_send_quota/2026-12-12').set({reserved:50,includesManualHistory:true})
+test('70 reserved rolls to UTC midnight and one acceptance records the CRM log, cooldown and receipt', async () => {
+  await db.doc('newsletter_send_quota/2026-12-12').set({reserved:70,includesManualHistory:true})
   await invoke()
   const ref = await current()
   clock += 300000

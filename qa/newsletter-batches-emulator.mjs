@@ -288,7 +288,7 @@ test('a scheduled batch skips changed and suppressed IDs, never substitutes, and
     selected('changed').set({email:changed.email,first_name:'Replacement',status:'subscribed'}),
     db.doc('website_newsletter/' + changed.email).set({email:changed.email,status:'documented'}),
     db.doc('contacts/' + ambiguous.email).set({status:'complained'}),
-    db.doc('newsletter_send_quota/2026-12-08').set({reserved:49,includesManualHistory:true}),
+    db.doc('newsletter_send_quota/2026-12-08').set({reserved:69,includesManualHistory:true}),
   ])
   await tick(id)
   assert.equal(provider.size,0)
@@ -300,7 +300,7 @@ test('a scheduled batch skips changed and suppressed IDs, never substitutes, and
   assert.deepEqual(waiting.delivery.skipped,[changed.email,ambiguous.email])
   assert.equal(waiting.delivery.remaining,2)
   assert.equal(waiting.delivery.nextAt,Date.parse('2026-12-09T00:00:00Z'))
-  assert.equal((await db.doc('newsletter_send_quota/2026-12-08').get()).get('reserved'),50)
+  assert.equal((await db.doc('newsletter_send_quota/2026-12-08').get()).get('reserved'),70)
   now = waiting.delivery.nextAt
   await tick(id)
   assert.deepEqual(messages().map(row=>row.to[0]),[exact.email,shared.email,website.email])

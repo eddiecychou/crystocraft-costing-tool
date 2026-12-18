@@ -531,7 +531,7 @@ test('selected newsletter batch verifies consent, caps twenty choices, and freez
     assert.deepEqual(reopen.recipients,addresses.slice(0,17))
     assert(reopen.frozen)
     assert.equal(reopen.recipientStates[addresses[0]],'captured')
-    assert.equal(reopen.available,33)
+    assert.equal(reopen.available,53)
     assert.equal((await (await call(valid)).json()).captured,17)
     assert.equal((await call({preview:true,emails:[addresses[20]]})).status,409)
     assert.equal(sent.size,17)
@@ -547,7 +547,7 @@ test('selected newsletter batch verifies consent, caps twenty choices, and freez
     const another = db.doc('marketing_campaigns/second')
     await another.set((await draft.get()).data())
     const quota = db.doc('newsletter_send_quota/' + new Date(now).toISOString().slice(0,10))
-    await quota.update({reserved:37})
+    await quota.update({reserved:57})
     const tooMany = addresses.slice(0,14)
     const blocked = await (await call({preview:true,emails:tooMany},role,'second')).json()
     assert.equal(blocked.available,13)
@@ -649,7 +649,7 @@ test('only administrators can check effective newsletter delivery settings', asy
   const response = await probe(new Request(url,{headers:{Authorization:'Bearer fixture-admin'}}))
   assert.equal(response.status,200)
   assert.deepEqual(await response.json(),{formOptIn:true,newSignupWelcome:true,confirmation:false,confirmedWelcome:false,
-    manualNewsletter:false,dailyLimit:50,signedOptOutReady:true})
+    manualNewsletter:false,dailyLimit:70,signedOptOutReady:true})
 })
 
 test('the native Netlify entry captures one single-opt-in welcome with the staging sender', async () => {
@@ -764,7 +764,7 @@ test('one authorized saved draft dispatches its frozen first ten at most once', 
   assert.equal((await invoke()).status,409)
   assert.equal(captured.length,0)
   const quota = db.doc('newsletter_send_quota/' + new Date(now).toISOString().slice(0,10))
-  await quota.set({reserved:47})
+  await quota.set({reserved:67})
   headroom=30
   assert.equal((await invoke()).status,409)
   assert.equal(captured.length,0)
@@ -829,7 +829,7 @@ test('manual newsletter trusts subscribed status, skips opt-outs and sends the f
   batch.set(db.doc('customers/customer-blocked'),{email_complained:true,contacts:[{email:address('customer-blocked')}]})
   batch.set(signup('pending'),{email:address('pending'),status:'pending'})
   const quota = db.doc('newsletter_send_quota/2026-12-06')
-  batch.set(quota,{reserved:49,includesManualHistory:true})
+  batch.set(quota,{reserved:69,includesManualHistory:true})
   await batch.commit()
 
   const settings = {...config,base:'https://portal.crystocraft.com',schedulingEnabled:true,
@@ -871,7 +871,7 @@ test('manual newsletter trusts subscribed status, skips opt-outs and sends the f
   const responses = await Promise.all([invoke(start),invoke(start)])
   assert(responses.every(response=>response.ok))
   assert.equal(provider.size,1)
-  assert.equal((await quota.get()).get('reserved'),50)
+  assert.equal((await quota.get()).get('reserved'),70)
   assert.deepEqual((await schedule.get()).get('pending'),['beta','delta','gamma'].map(address))
 
   // New subscribers join the next issue, and later opt-outs are skipped.
@@ -950,7 +950,7 @@ test('the approved continuation schedules remaining recipients, obeys the daily 
   assert.equal((await route(continuationIssueId,undefined,'staff')).status,403)
   const preview = await (await route()).json()
   assert.equal(preview.remaining,27)
-  assert.equal(preview.availableToday,40)
+  assert.equal(preview.availableToday,60)
   assert.equal((await route(continuationIssueId,{action:'start', plan:'wrong'})).status,409)
   settings.schedulingEnabled = false
   assert.equal((await route()).status,503)
@@ -995,7 +995,7 @@ test('the approved continuation schedules remaining recipients, obeys the daily 
   assert.equal((await schedule.get()).get('nextAt'),Date.parse('2026-12-07T00:00:00Z'))
 
   const secondQuota = db.doc('newsletter_send_quota/2026-12-07')
-  await secondQuota.set({reserved:30})
+  await secondQuota.set({reserved:50})
   // The next run cannot duplicate the first ten and sees a new opt-out.
   await db.doc('marketing_contacts/' + cohort[11]).update({status:'unsubscribed'})
   now = Date.parse('2026-12-07T00:00:00Z')
@@ -1004,7 +1004,7 @@ test('the approved continuation schedules remaining recipients, obeys the daily 
   assert.equal(receipts.size,1)
   const held = await schedule.get()
   const uncertainKey = held.get('batch.key')
-  assert.equal((await secondQuota.get()).get('reserved'),40)
+  assert.equal((await secondQuota.get()).get('reserved'),60)
   replyMode = 'accepted'
   now = held.get('nextAt')
   await Promise.all([run(),run()])
@@ -1012,7 +1012,7 @@ test('the approved continuation schedules remaining recipients, obeys the daily 
   assert.equal(Object.keys((await campaign.get()).get('sent')).length,20)
   now = (await schedule.get()).get('nextAt')
   await run()
-  assert.equal((await secondQuota.get()).get('reserved'),50)
+  assert.equal((await secondQuota.get()).get('reserved'),70)
   assert.equal((await schedule.get()).get('nextAt'),Date.parse('2026-12-08T00:00:00Z'))
   assert.equal((await schedule.get()).get('pending').length,6)
 
@@ -1073,7 +1073,7 @@ test('Node functions and Edge functions use the same configured UTC allowance', 
     assert.equal((await import('../newsletter/manualLimits.js?edge-quota')).OC_DAILY_EMAIL_LIMIT, 45)
     process.env[key] = '0'
     delete globalThis.Deno
-    assert.equal((await import('../newsletter/manualLimits.js?invalid-quota')).OC_DAILY_EMAIL_LIMIT, 50)
+    assert.equal((await import('../newsletter/manualLimits.js?invalid-quota')).OC_DAILY_EMAIL_LIMIT, 70)
   } finally {
     if (deno) globalThis.Deno = deno
     else delete globalThis.Deno
@@ -1088,7 +1088,7 @@ test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', a
   now = Date.parse('2026-12-06T17:22:51Z')
   const day = new Date(now).toISOString().slice(0,10)
   const ledger = db.doc('newsletter_send_quota/' + day)
-  await ledger.set({reserved:30})
+  await ledger.set({reserved:50})
   await db.doc('outreach_drafts/legacy-personal-send').set({sentAt:new Date(now-1000)})
   await db.doc('marketing_campaigns/legacy-campaign').set({updated_at:new Date(now-1000), sent:{
     'legacy-recipient@fictional.example':new Date(now-1000).toISOString(),
@@ -1102,7 +1102,7 @@ test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', a
     reserveOcEmail(projectId,'owner',20,{now:clock,request}),
     db.runTransaction(async tx => {
       const {ref,reserved}=await readEmailQuota(db,tx,day)
-      const available=Math.min(10,50-reserved)
+      const available=Math.min(10,70-reserved)
       saveEmailQuota(tx,ref,reserved+available)
       return available
     }),
@@ -1110,28 +1110,28 @@ test('Daily Drafts, campaigns and newsletters use one atomic daily allowance', a
   assert.equal(manual.slots+marketing.slots+newsletter,18)
   const after = await ledger.get()
   assert.equal(after.get('includesManualHistory'),true)
-  assert.equal(after.get('reserved'),50)
+  assert.equal(after.get('reserved'),70)
   assert.equal((await reserveOcEmail(projectId,'owner',1,{now:clock,request})).slots,0)
   assert.equal(rejectedWithoutSend(429),true)
   assert.equal(rejectedWithoutSend(500),false)
   await releaseOcEmail(projectId,'owner',day,2,request)
   assert.equal((await reserveOcEmail(projectId,'owner',2,{now:clock,request})).slots,2)
-  assert.equal((await ledger.get()).get('reserved'),50)
+  assert.equal((await ledger.get()).get('reserved'),70)
   await releaseOcEmail(projectId,'owner',day,1,request)
-  assert.equal((await ledger.get()).get('reserved'),49)
+  assert.equal((await ledger.get()).get('reserved'),69)
   const lastSlot = await Promise.all([
     reserveOcEmail(projectId,'owner',1,{now:clock,request}),
     reserveOcEmail(projectId,'owner',1,{now:clock,request}),
   ])
   assert.deepEqual(lastSlot.map(result => result.slots).sort(),[0,1])
-  await ledger.update({reserved:51})
+  await ledger.update({reserved:71})
   now = Date.parse('2026-12-06T23:59:59.999Z')
   assert.equal((await reserveOcEmail(projectId,'owner',1,{now:clock,request})).slots,0)
-  assert.equal((await ledger.get()).get('reserved'),51)
+  assert.equal((await ledger.get()).get('reserved'),71)
   now++
   assert.equal((await reserveOcEmail(projectId,'owner',1,{now:clock,request})).slots,1)
   assert.equal((await db.doc('newsletter_send_quota/2026-12-07').get()).get('reserved'),1)
-  assert.equal((await ledger.get()).get('reserved'),51)
+  assert.equal((await ledger.get()).get('reserved'),71)
 })
 
 test('clicked Daily Draft and marketing campaign overflow queues safely until the next daily allowance', async () => {
@@ -1174,10 +1174,10 @@ test('clicked Daily Draft and marketing campaign overflow queues safely until th
   await run()
   assert.equal(sent.size,0)
   now = draft.nextAt
-  await db.doc('newsletter_send_quota/2026-12-07').set({reserved:48,includesManualHistory:true})
+  await db.doc('newsletter_send_quota/2026-12-07').set({reserved:68,includesManualHistory:true})
   await Promise.all([run(),run()])
   assert.equal(sent.size,2)
-  assert.equal((await db.doc('newsletter_send_quota/2026-12-07').get()).get('reserved'),50)
+  assert.equal((await db.doc('newsletter_send_quota/2026-12-07').get()).get('reserved'),70)
   const personal = (await db.doc('outreach_drafts/personal').get()).data()
   assert.equal(personal.status,'sent')
   assert.equal(personal.reviewedBy,actor)

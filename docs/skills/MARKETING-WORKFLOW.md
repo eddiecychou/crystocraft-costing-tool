@@ -25,7 +25,7 @@ The Node function `/api/daily-drafts-review` verifies admin or staff with Custom
 It checks the stored recipient and eligibility before approving a frozen message,
 then checks again at dispatch. Immediate Send claims the same queue job straight
 away. Scheduled sends start at the next five-minute run or the chosen future time.
-Midnight means 00:00 UTC, which is 08:00 in Hong Kong. The shared allowance is 50
+Midnight means 00:00 UTC, which is 08:00 in Hong Kong. The shared allowance is 70
 emails per UTC day. Cancel only removes an unclaimed job and returns its draft
 to Pending Review. The Edge personal sender handles tests to the signed-in
 reviewer's address. Both paths use `lib/personalMessage.js` for sender, tags and copy.
@@ -42,7 +42,7 @@ For local QA run `npm run build` and the following against an isolated local Fir
 emulator with fictional accounts and a mocked provider.
 
 ```sh
-FIRESTORE_EMULATOR_HOST=127.0.0.1:18957 OC_DAILY_EMAIL_LIMIT=50 node --test qa/daily-drafts-*.mjs qa/website-newsletter-emulator.mjs qa/newsletter-batches-emulator.mjs
+FIRESTORE_EMULATOR_HOST=127.0.0.1:18957 node --test qa/daily-drafts-*.mjs qa/website-newsletter-emulator.mjs qa/newsletter-batches-emulator.mjs
 ```
 
 ### Existing targeting and ownership
@@ -193,7 +193,7 @@ Merge tags (`{{...}}`) resolve server-side per recipient.
 
 ### Website newsletter
 
-WordPress intake, subscriber records and suppression follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and newsletter drafts. An admin can send a draft to Subscribers, or to subscribers picked in Contacts. OC uses the subscription status, skips opt-outs and suppressions, and continues approved sends under the shared daily allowance of 50 emails per UTC day. Daily Drafts and
+WordPress intake, subscriber records and suppression follow the [newsletter handoff](../../netlify/edge-functions/subscribe.README.md). Marketing Contacts exposes a read-only subscription view. Campaigns owns the welcome preview and newsletter drafts. An admin can send a draft to Subscribers, or to subscribers picked in Contacts. OC uses the subscription status, skips opt-outs and suppressions, and continues approved sends under the shared daily allowance of 70 emails per UTC day. Daily Drafts and
 manual campaigns use the same count and roll approved overflow into the next
 UTC day. Automatic welcomes still count toward that usage, with the same
 admission threshold of 30 shared reservations. The optional Netlify
