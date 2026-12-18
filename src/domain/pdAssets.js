@@ -1,5 +1,9 @@
 import {PART,validateFile} from '../pdAssetModel.js'
 
+export function latestModified(a,b){
+  return Date.parse(b.modifiedAt||b.at)-Date.parse(a.modifiedAt||a.at)||Date.parse(b.at)-Date.parse(a.at)
+}
+
 async function hash(data){
   const bytes=await crypto.subtle.digest('SHA-256',data)
   return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('')
@@ -36,7 +40,9 @@ export function designFiles(project,authHeader,transport=fetch){
         if(data.preview)validateFile(data.preview,true)
         const original=await upload(data.original,false,progress,signal)
         const preview=data.preview?await upload(data.preview,true,progress,signal):null
+        const modifiedAt=data.original.lastModified
         data={...data,original,preview}
+        if(Number.isSafeInteger(modifiedAt)&&modifiedAt>0&&modifiedAt<=Date.now())data.modifiedAt=modifiedAt
       }
       progress('Verifying files and saving revision…')
       return request(op,{id},data,signal)

@@ -48,6 +48,14 @@ export function projectRepo(db,id){
     current:async key=>(await assets.doc(key).get()).data(),
     list:async key=>(await (key?versions(key).orderBy('version','desc'):assets.orderBy('at','desc')).get()).docs.map(doc=>doc.data()),
     get:async(key,n)=>(await versions(key).doc(String(n)).get()).data(),
+    date:(key,expected,hash,modifiedAt)=>db.runTransaction(async tx=>{
+      const head=assets.doc(key)
+      const p=(await tx.get(project)).data(),row=(await tx.get(head)).data()
+      check(p&&!p.archived&&row&&row.status!=='Deleted'&&row.version===expected&&row.original.sha256===hash,
+        'File changed. Refresh before updating the date.',409)
+      if(row.modifiedAt!==modifiedAt)tx.update(head,{modifiedAt})
+      return {modifiedAt}
+    }),
     append:(entry,expected)=>db.runTransaction(async tx=>{
       const head=assets.doc(entry.id)
       const p=(await tx.get(project)).data(),last=(await tx.get(head)).data()
@@ -58,6 +66,8 @@ export function projectRepo(db,id){
       if(entry.action==='delete')check(last?.status==='Draft','Only a current draft can be deleted.',409)
       check((last?.status==='Deleted')===(entry.action==='recover'),'File was deleted or restored. Refresh the library.',409)
       const saved={...entry,version:expected+1,at:new Date().toISOString()}
+      if(entry.action!=='save'&&last?.modifiedAt&&last.original.sha256===entry.original.sha256)
+        saved.modifiedAt=last.modifiedAt
       tx.create(versions(entry.id).doc(String(saved.version)),saved)
       tx.set(head,saved)
       return saved
@@ -109,11 +119,19 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
         await objects.put(prefix+key,bytes,'application/octet-stream')
         return json({ok:true})
       }
-      check(req.method==='POST'&&validId(id)&&['save','restore','approve','delete','recover'].includes(op))
+      check(req.method==='POST'&&validId(id)&&['date','save','restore','approve','delete','recover'].includes(op))
       const raw=await req.text()
       check(raw.length<=16384)
       let data
       try{data=JSON.parse(raw)}catch{throw new Problem('Invalid request.',400)}
+      if(data?.modifiedAt!==undefined||op==='date'){
+        check(Number.isSafeInteger(data?.modifiedAt)&&data.modifiedAt>0&&data.modifiedAt<=Date.now()+300000)
+        if(op==='date'){
+          check(user.role==='admin','Admin access required.',403)
+          check(digest(data.sha256)&&Number.isSafeInteger(data.expected))
+          return json(await repo.date(id,data.expected,data.sha256,new Date(data.modifiedAt).toISOString()))
+        }
+      }
       check(data&&validId(data.requestId)&&Number.isSafeInteger(data.expected)&&data.expected>=0)
       check(data.projectRevision===p.revision,'Refresh the project before uploading.',409)
       const entry={id,requestId:data.requestId,actor:uid,actorLabel:user.displayName||user.name||user.email||uid,
@@ -123,6 +141,7 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
         entry.title=field(data.title,120)
         entry.label=field(data.label,48)
         entry.category=data.category
+        if(data.modifiedAt)entry.modifiedAt=new Date(data.modifiedAt).toISOString()
         entry.original=await verify(objects,prefix,data.original,false)
         entry.preview=data.preview?await verify(objects,prefix,data.preview,true):null
       }else{
@@ -133,6 +152,7 @@ export function createAssetsHandler({verifyToken,getProfile,repository,objects})
         check(source,'Version not found.',404)
         check(op==='restore'?source.status!=='Deleted':source.status===(op==='recover'?'Deleted':'Draft'),
           'The file status does not allow this action.',409)
+        if(source.modifiedAt)entry.modifiedAt=source.modifiedAt
         const {title,label,category,original,preview}=source
         Object.assign(entry,{title,label,category,original,preview,source:data.source})
       }

@@ -4,7 +4,7 @@ import {useRole} from '../../access'
 import {formatOcDateTime} from '../../ocTime'
 import {makePreview,modelSources,previewSource} from '../../domain/pdAutoPreview'
 import {thumbnailQueue} from '../../domain/pdThumbnailQueue'
-import {designFiles} from '../../domain/pdAssets'
+import {designFiles,latestModified} from '../../domain/pdAssets'
 import {CATEGORIES,ORIGINALS,PREVIEWS,extension,sizeText} from '../../pdAssetModel'
 const ModelPreview=lazy(()=>import('./ModelPreview'))
 const accept=names=>names.map(x=>'.'+x).join(',')
@@ -248,7 +248,7 @@ function Library({project}){
         <div className="min-w-0 flex-1 break-words">
           <h3 className="text-base">{row.title} · {row.label}</h3>
           <p className="text-xs text-ink-60 mt-1 break-all">{row.original.name} · {sizeText(row.original.size)}</p>
-          <p className="text-xs mt-1">{row.category} · <strong>{old?'Superseded · ':''}{row.status}</strong> · {row.actorLabel} · {formatOcDateTime(row.at,{},'en-GB')} · Project rev {row.projectRevision}</p>
+          <p className="text-xs mt-1">{row.category} · <strong>{old?'Superseded · ':''}{row.status}</strong> · {row.actorLabel} · {row.modifiedAt?'Modified':'OC saved'} {formatOcDateTime(row.modifiedAt||row.at,{},'en-GB')} · Project rev {row.projectRevision}</p>
           <p className="text-sm mt-2">{row.action==='restore'?'Restored from entry '+row.source+' · ':''}{row.note}</p>
         </div>
         {thumbs&&type&&<Thumbnail key={row.id+':'+row.version+':'+display.sha256} api={api} row={row} queue={queue} onOpen={()=>open(row,false)}/>}
@@ -265,11 +265,11 @@ function Library({project}){
         </>)}
       </div>
       <details className="mt-2 text-xs text-ink-60 break-all"><summary className="cursor-pointer">File details · entry {row.version}</summary>
-        <p>File ID · {row.id}</p>SHA-256 · {row.original.sha256}{row.preview&&<p>Preview · {row.preview.name} · {sizeText(row.preview.size)} <button className="underline text-brand-600 p-2" onClick={()=>open(row,true,true)}>Download preview</button></p>}</details>
+        <p>OC saved · {formatOcDateTime(row.at,{},'en-GB')}</p><p>File ID · {row.id}</p>SHA-256 · {row.original.sha256}{row.preview&&<p>Preview · {row.preview.name} · {sizeText(row.preview.size)} <button className="underline text-brand-600 p-2" onClick={()=>open(row,true,true)}>Download preview</button></p>}</details>
     </div>
   }
   const matches=rows.filter(r=>(!filter||filter===r.category)&&(!approved||r.status==='Approved')&&
-    [r.title,r.label,r.original.name,r.note].join(' ').toLowerCase().includes(search.toLowerCase().trim()))
+    [r.title,r.label,r.original.name,r.note].join(' ').toLowerCase().includes(search.toLowerCase().trim())).sort(latestModified)
   return <>
     {form&&<AssetEditor form={form} busy={!!busy} onSave={save} cancel={()=>{setForm(null);setError('')}}/>}
     {error&&<p className="my-2 text-sm text-brand-600" role="alert">{error}</p>}
