@@ -1,4 +1,5 @@
-import { isAlternative, optionFields, quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
+import { quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
+import { comparisonDetails, quoteRows, totalCaption, firstTier, tierAmount, optionLetter, quantityLabel } from '../quoteComparison.js'
 import { asOcDate, formatOcDate } from '../ocTime.js'
 // On-brand quotation PDF (react-pdf). Embeds the real brand fonts (Questrial +
 // Work Sans) and a Traditional-Chinese fallback (Noto Sans TC) so Chinese client
@@ -167,11 +168,6 @@ function InfoLine({ label, children, strong }) {
   )
 }
 
-// First (primary) tier of an item + its line amount — used only when the
-// grand total is included (see includeTotal below).
-const firstTier = item => (item.tiers?.length ? item.tiers : [{ quantity: item.quantity ?? '', price: item.price ?? item.price_hkd ?? '' }])[0]
-const tierAmount = t => (Number(t?.quantity) || 0) * (Number(t?.price ?? t?.price_hkd) || 0)
-
 // includeTotal: opt-in, off by default (QuoteExport.jsx's export dialog).
 // Off suits a customer still comparing options across items/tiers — a single
 // grand total summed across everything on the quote doesn't correspond to
@@ -198,34 +194,6 @@ function pdfProduct(item) {
   }
 }
 
-// Alternatives share a product number and appear at the first occurrence.
-// Ordinary lines (including order-together variations) keep their own rows.
-function pdfRows(items) {
-  const groups = new Map()
-  const rows = []
-  for (const item of items) {
-    if (!isAlternative(item)) {
-      rows.push({ item })
-      continue
-    }
-    if (!groups.has(item.product_id)) {
-      const options = []
-      groups.set(item.product_id, options)
-      rows.push({ options })
-    }
-    groups.get(item.product_id).push(item)
-  }
-  return rows
-}
-
-function optionLetter(index) {
-  let label = ''
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
-    label = String.fromCharCode(65 + ((n - 1) % 26)) + label
-  }
-  return label
-}
-
 const green = '#176245'
 const priceWidths = [60, 89, 78]
 
@@ -241,19 +209,8 @@ function optionText(value) {
   })
 }
 
-const quantityLabel = (item, tier) => `${tier.quantity ?? ''} ${item.product_unit || 'pcs'}`
-
 function comparison(options, number, cur, includeTotal) {
-  const first = options[0]
-  const common = key => options.every(o => o[key] === first[key])
-  const sharedPhoto = common('_imageData') && first._imageData
-  const sharedSpec = common('product_description') && first.product_description
-  const sharedRemark = common('item_remarks') && first.item_remarks
-  const fields = optionFields.filter(key => options.some(o => o.gift_options?.[key]?.label))
-  const columns = fields.length ? fields : ['variation']
-  const chosen = selectionIssue(options) ? null : options.find(includedInPI)
-  const hasTiers = options.some(o => o.tiers?.length > 1)
-  const label = chosen ? 'Option ' + optionLetter(options.indexOf(chosen)) + ' selected' : 'Please choose one option'
+  const {first,sharedPhoto,sharedSpec,sharedRemark,columns,chosen,instruction,notesFor} = comparisonDetails(options)
   const intro = (
     <View style={{ marginTop: 10 }}>
       <View style={{flexDirection:'row',alignItems:'center',marginBottom:10}}>
@@ -266,7 +223,7 @@ function comparison(options, number, cur, includeTotal) {
         </View>
       </View>
       <Text style={{fontFamily:'Work Sans',fontWeight:500,fontSize:9,color:chosen ? green : C.grayDark,marginBottom:6}}>
-        {label}{hasTiers ? '   ·   Each quantity is priced separately.' : '   ·   Prices are per option.'}
+        {instruction}
       </Text>
       <View style={[s.thead,{paddingHorizontal:7}]}>
         <Text style={[s.th,{width:52}]}>OPTION</Text>
@@ -279,12 +236,7 @@ function comparison(options, number, cur, includeTotal) {
   return options.flatMap((item,index) => {
     const selected = chosen === item
     const tiers = item.tiers?.length ? item.tiers : [firstTier(item)]
-    const notes = [
-      item.product_name !== first.product_name && item.product_name,
-      fields.length && item.gift_variation,
-      !sharedSpec && item.product_description,
-      !sharedRemark && item.item_remarks,
-    ].filter(Boolean).join('\n')
+    const notes = notesFor(item)
     // Keep the heading with the first option. Split large tier lists into
     // smaller blocks, repeating the option identifiers on continuation rows.
     const blocks = []
@@ -334,9 +286,8 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
   const clientName  = quote.client_name || '—'
   const contactLine = [quote.contact_name, quote.contact_email].filter(Boolean).join('   ·   ') || '—'
   includeTotal = includeTotal && !selectionIssue(items)
-  const rows = pdfRows(items)
-  const singleGroup = rows.length === 1 ? rows[0].options : null
-  const selectedItem = singleGroup?.find(includedInPI)
+  const rows = quoteRows(items)
+  const caption = totalCaption(rows, items)
   const grandTotal = includeTotal ? items.filter(includedInPI).reduce((sum, item) => sum + tierAmount(firstTier(item)), 0) : 0
 
   return (
@@ -458,13 +409,7 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
         {/* Grand total — opt-in, see includeTotal comment above. */}
         {includeTotal && grandTotal > 0 ? (
           <View style={s.totalRow} wrap={false}>
-            {singleGroup ? (
-              <Text style={[s.totalLabel,{color:green}]}>
-                {`OPTION ${optionLetter(singleGroup.indexOf(selectedItem))}   ·   ${quantityLabel(selectedItem, firstTier(selectedItem))}`}
-              </Text>
-            ) : rows.some(row => row.options) && items.some(item => includedInPI(item) && item.tiers?.length > 1) ? (
-              <Text style={s.totalLabel}>Based on the first quantity shown for each included item</Text>
-            ) : null}
+            {!!caption && <Text style={[s.totalLabel, rows.length === 1 ? {color:green} : null]}>{caption}</Text>}
             <Text style={s.totalLabel}>{`TOTAL (${cur})`}</Text>
             <Text style={s.totalValue}>{fmtMoney(grandTotal)}</Text>
           </View>

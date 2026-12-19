@@ -1,5 +1,6 @@
 import { pdfImageDataUrl } from '../exportImage.js'
-import { quoteOptionName, selectionIssue } from '../giftVariations.js'
+import { writeComparison } from '../quoteComparisonExcel.js'
+import { quoteOptionName, selectionIssue, isAlternative } from '../giftVariations.js'
 import { ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState } from 'react'
 import ExcelJS from 'exceljs'
@@ -54,6 +55,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
   // actual complaint). Off by default still suits a customer comparing
   // prices across items/tiers, who'd find one summed number confusing; a
   // customer who already knows their selection wants to see it.
+  const hasAlternatives = items.some(isAlternative)
   const pendingChoice = selectionIssue(items)
   const includeTotal = !!quote.show_total && !pendingChoice
   function setIncludeTotal(v) {
@@ -232,170 +234,177 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
       ws.getCell(4, COL.QTY).value   = 'CURRENCY'; ws.getCell(4, COL.QTY).font = labelFont;  ws.getCell(4, COL.QTY).alignment = { vertical: 'middle', horizontal: 'right' }
       ws.getCell(4, COL.PRICE).value = cur;        ws.getCell(4, COL.PRICE).font = valueFont; ws.getCell(4, COL.PRICE).alignment = { vertical: 'middle', horizontal: 'right' }
 
-      // ── Column header row (row 8) ───────────────────────────────────────────
-      const HEADER_ROW = 8
-      ws.getRow(HEADER_ROW).height = 22
-      const headers = ['', '', 'PRODUCT', 'DESCRIPTION', 'QTY', `UNIT PRICE (${cur})`, 'TIER REMARKS']
-      headers.forEach((h, i) => {
-        const c = ws.getRow(HEADER_ROW).getCell(i + 1)
-        c.value = h
-        c.font  = { name: 'Calibri Light', bold: true, size: 8, color: { argb: B.GRAY_DARK } }
-        c.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8E8' } }  // light grey
-        c.alignment = {
-          horizontal: i >= 4 ? 'center' : (i <= 1 ? 'center' : 'left'),
-          vertical: 'middle',
-        }
-      })
-
-      // ── Helpers ─────────────────────────────────────────────────────────────
-      // Estimate how many wrapped lines a text needs in a given column width (chars)
-      function descLineCount(text, wrapChars) {
-        if (!text) return 1
-        return text.split('\n').reduce((n, line) => {
-          return n + Math.max(1, Math.ceil((line.length || 1) / wrapChars))
-        }, 0)
-      }
-
-      const DESC_WRAP    = 48    // chars per line in description col at size-8 font
-      const LINE_PT      = 11   // pt per wrapped line
-      const PAD_PT       = 96   // top+bottom padding — drives row height; larger = more centering room
-      const IMG_SIZE     = 90   // px — image size
-      const PT_TO_PX     = 4/3  // 1 Excel pt ≈ 1.333 px at 96 DPI
-
-      // ── Page break tracking ─────────────────────────────────────────────────
-      // A4 portrait usable height: 297mm = 841.89pt minus margins (top 0.6in + bottom 0.8in
-      // + header 0.3in + footer 0.3in = 144pt total margins) ≈ 698pt usable per page.
-      const PAGE_HEIGHT_PT = 698
-      // Header section height (rows 1–8) consumes space on page 1
-      const headerUsedPt = (LOGO_H + 10) + 7 + 15 + 14 + 14 + addrRowH + 7 + 22
-      let usedPt = headerUsedPt
-
-      // ── Data rows ───────────────────────────────────────────────────────────
-      let currentRow = HEADER_ROW + 1
-
-      for (let i = 0; i < items.length; i++) {
-        const item     = items[i]
-        const tiers    = item.tiers?.length ? item.tiers : [{ quantity: 0, price: 0 }]
-        const rowBg    = i % 2 === 1 ? B.ROW_ALT : B.WHITE
-        const firstRow = currentRow
-        const lastRow  = currentRow + tiers.length - 1
-
-        // ── Calculate row height for description and tier remarks ────────
-        const lines    = descLineCount(item.product_description, DESC_WRAP)
-        const descPt   = lines * LINE_PT + PAD_PT
-        // Image needs ~66pt (88px × 0.75pt/px) minimum
-        const imgMinPt = Math.ceil(IMG_SIZE * 0.75) + PAD_PT
-        const title = quoteOptionName(item)
-        const titlePt = descLineCount(title.replace(/[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/g, 'XX'), 22) * 14 + 12
-        const totalPt  = Math.max(imgMinPt, descPt, titlePt)
-        // Distribute evenly — minimum 18pt per tier row
-        const rowH     = Math.max(18, Math.ceil(totalPt / tiers.length),
-          ...tiers.map(t => t.remarks?.trim() ? descLineCount(t.remarks.replace(/[　-〿㐀-鿿豈-﫿＀-￯]/g, 'XX'), 35) * LINE_PT + 12 : 0))
-
-        // ── Page break: don't split a product across pages ───────────
-        const productPt = rowH * tiers.length
-        if (i > 0 && usedPt + productPt > PAGE_HEIGHT_PT) {
-          // Insert a manual row break after the row just before this product
-          ws.rowBreaks.push({ id: firstRow - 1, min: 1, max: 16383, man: 1 })
-          usedPt = 0
-        }
-        usedPt += productPt
-
-        for (let t = 0; t < tiers.length; t++) {
-          const tier = tiers[t]
-          const row  = ws.getRow(currentRow)
-          row.height = rowH  // equal height for every tier row
-
-          if (t === 0) {
-            row.getCell(COL.NUM).value     = i + 1
-            row.getCell(COL.NUM).font      = baseFont({ size: 8, color: { argb: B.GRAY_MID } })
-            row.getCell(COL.NUM).alignment = { horizontal: 'center', vertical: 'middle' }
+      const writeStandardRows = async () => {
+        // ── Column header row (row 8) ───────────────────────────────────────────
+        const HEADER_ROW = 8
+        ws.getRow(HEADER_ROW).height = 22
+        const headers = ['', '', 'PRODUCT', 'DESCRIPTION', 'QTY', `UNIT PRICE (${cur})`, 'TIER REMARKS']
+        headers.forEach((h, i) => {
+          const c = ws.getRow(HEADER_ROW).getCell(i + 1)
+          c.value = h
+          c.font  = { name: 'Calibri Light', bold: true, size: 8, color: { argb: B.GRAY_DARK } }
+          c.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8E8' } }  // light grey
+          c.alignment = {
+            horizontal: i >= 4 ? 'center' : (i <= 1 ? 'center' : 'left'),
+            vertical: 'middle',
           }
+        })
 
-          row.getCell(COL.QTY).value       = tier.quantity ?? ''
-          // Display the saved unit without turning numeric quantities into text.
-          row.getCell(COL.QTY).numFmt      = `General" ${(item.product_unit || 'pcs').replace(/"/g, '""')}"`
-          row.getCell(COL.QTY).font        = baseFont()
-          row.getCell(COL.QTY).alignment   = { horizontal: 'center', vertical: 'middle' }
-          row.getCell(COL.PRICE).value     = tier.price ?? tier.price_hkd ?? ''
-          row.getCell(COL.PRICE).font      = baseFont({ bold: true })
-          row.getCell(COL.PRICE).numFmt    = '#,##0.00'
-          row.getCell(COL.PRICE).alignment = { horizontal: 'right', vertical: 'middle' }
-          row.getCell(COL.REMARKS).value     = tier.remarks?.trim() ? tier.remarks : ''
-          row.getCell(COL.REMARKS).font      = baseFont({ size: 8, color: { argb: B.GRAY_DARK } })
-          row.getCell(COL.REMARKS).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true, indent: 1 }
+        // ── Helpers ─────────────────────────────────────────────────────────────
+        // Estimate how many wrapped lines a text needs in a given column width (chars)
+        function descLineCount(text, wrapChars) {
+          if (!text) return 1
+          return text.split('\n').reduce((n, line) => {
+            return n + Math.max(1, Math.ceil((line.length || 1) / wrapChars))
+          }, 0)
+        }
 
-          if (rowBg !== B.WHITE) {
-            for (let c = 1; c <= TOTAL_COLS; c++) {
-              row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } }
+        const DESC_WRAP    = 48    // chars per line in description col at size-8 font
+        const LINE_PT      = 11   // pt per wrapped line
+        const PAD_PT       = 96   // top+bottom padding — drives row height; larger = more centering room
+        const IMG_SIZE     = 90   // px — image size
+        const PT_TO_PX     = 4/3  // 1 Excel pt ≈ 1.333 px at 96 DPI
+
+        // ── Page break tracking ─────────────────────────────────────────────────
+        // A4 portrait usable height: 297mm = 841.89pt minus margins (top 0.6in + bottom 0.8in
+        // + header 0.3in + footer 0.3in = 144pt total margins) ≈ 698pt usable per page.
+        const PAGE_HEIGHT_PT = 698
+        // Header section height (rows 1–8) consumes space on page 1
+        const headerUsedPt = (LOGO_H + 10) + 7 + 15 + 14 + 14 + addrRowH + 7 + 22
+        let usedPt = headerUsedPt
+
+        // ── Data rows ───────────────────────────────────────────────────────────
+        let currentRow = HEADER_ROW + 1
+
+        for (let i = 0; i < items.length; i++) {
+          const item     = items[i]
+          const tiers    = item.tiers?.length ? item.tiers : [{ quantity: 0, price: 0 }]
+          const rowBg    = i % 2 === 1 ? B.ROW_ALT : B.WHITE
+          const firstRow = currentRow
+          const lastRow  = currentRow + tiers.length - 1
+
+          // ── Calculate row height for description and tier remarks ────────
+          const lines    = descLineCount(item.product_description, DESC_WRAP)
+          const descPt   = lines * LINE_PT + PAD_PT
+          // Image needs ~66pt (88px × 0.75pt/px) minimum
+          const imgMinPt = Math.ceil(IMG_SIZE * 0.75) + PAD_PT
+          const title = quoteOptionName(item)
+          const titlePt = descLineCount(title.replace(/[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/g, 'XX'), 22) * 14 + 12
+          const totalPt  = Math.max(imgMinPt, descPt, titlePt)
+          // Distribute evenly — minimum 18pt per tier row
+          const rowH     = Math.max(18, Math.ceil(totalPt / tiers.length),
+            ...tiers.map(t => t.remarks?.trim() ? descLineCount(t.remarks.replace(/[　-〿㐀-鿿豈-﫿＀-￯]/g, 'XX'), 35) * LINE_PT + 12 : 0))
+
+          // ── Page break: don't split a product across pages ───────────
+          const productPt = rowH * tiers.length
+          if (i > 0 && usedPt + productPt > PAGE_HEIGHT_PT) {
+            // Insert a manual row break after the row just before this product
+            ws.rowBreaks.push({ id: firstRow - 1, min: 1, max: 16383, man: 1 })
+            usedPt = 0
+          }
+          usedPt += productPt
+
+          for (let t = 0; t < tiers.length; t++) {
+            const tier = tiers[t]
+            const row  = ws.getRow(currentRow)
+            row.height = rowH  // equal height for every tier row
+
+            if (t === 0) {
+              row.getCell(COL.NUM).value     = i + 1
+              row.getCell(COL.NUM).font      = baseFont({ size: 8, color: { argb: B.GRAY_MID } })
+              row.getCell(COL.NUM).alignment = { horizontal: 'center', vertical: 'middle' }
             }
-          }
-          if (t === tiers.length - 1) {
-            for (let c = 1; c <= TOTAL_COLS; c++) {
-              row.getCell(c).border = { bottom: { style: 'hair', color: { argb: B.BORDER } } }
+
+            row.getCell(COL.QTY).value       = tier.quantity ?? ''
+            // Display the saved unit without turning numeric quantities into text.
+            row.getCell(COL.QTY).numFmt      = `General" ${(item.product_unit || 'pcs').replace(/"/g, '""')}"`
+            row.getCell(COL.QTY).font        = baseFont()
+            row.getCell(COL.QTY).alignment   = { horizontal: 'center', vertical: 'middle' }
+            row.getCell(COL.PRICE).value     = tier.price ?? tier.price_hkd ?? ''
+            row.getCell(COL.PRICE).font      = baseFont({ bold: true })
+            row.getCell(COL.PRICE).numFmt    = '#,##0.00'
+            row.getCell(COL.PRICE).alignment = { horizontal: 'right', vertical: 'middle' }
+            row.getCell(COL.REMARKS).value     = tier.remarks?.trim() ? tier.remarks : ''
+            row.getCell(COL.REMARKS).font      = baseFont({ size: 8, color: { argb: B.GRAY_DARK } })
+            row.getCell(COL.REMARKS).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true, indent: 1 }
+
+            if (rowBg !== B.WHITE) {
+              for (let c = 1; c <= TOTAL_COLS; c++) {
+                row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } }
+              }
             }
+            if (t === tiers.length - 1) {
+              for (let c = 1; c <= TOTAL_COLS; c++) {
+                row.getCell(c).border = { bottom: { style: 'hair', color: { argb: B.BORDER } } }
+              }
+            }
+            currentRow++
           }
-          currentRow++
-        }
 
-        // ── Merge # / Photo / Product / Description across all tier rows ──
-        if (tiers.length > 1) {
-          ws.mergeCells(firstRow, COL.NUM,     lastRow, COL.NUM)
-          ws.mergeCells(firstRow, COL.PHOTO,   lastRow, COL.PHOTO)
-          ws.mergeCells(firstRow, COL.PRODUCT, lastRow, COL.PRODUCT)
-          ws.mergeCells(firstRow, COL.DESC,    lastRow, COL.DESC)
-        }
+          // ── Merge # / Photo / Product / Description across all tier rows ──
+          if (tiers.length > 1) {
+            ws.mergeCells(firstRow, COL.NUM,     lastRow, COL.NUM)
+            ws.mergeCells(firstRow, COL.PHOTO,   lastRow, COL.PHOTO)
+            ws.mergeCells(firstRow, COL.PRODUCT, lastRow, COL.PRODUCT)
+            ws.mergeCells(firstRow, COL.DESC,    lastRow, COL.DESC)
+          }
 
-        ws.getRow(firstRow).getCell(COL.NUM).alignment     = { horizontal: 'center', vertical: 'middle' }
-        ws.getRow(firstRow).getCell(COL.PRODUCT).value     = title
-        ws.getRow(firstRow).getCell(COL.PRODUCT).font      = baseFont({ bold: true })
-        ws.getRow(firstRow).getCell(COL.PRODUCT).alignment = { vertical: 'middle', wrapText: true }
-        ws.getRow(firstRow).getCell(COL.DESC).value        = item.product_description || ''
-        ws.getRow(firstRow).getCell(COL.DESC).font         = baseFont({ size: 8, color: { argb: B.GRAY_DARK } })
-        ws.getRow(firstRow).getCell(COL.DESC).alignment    = { vertical: 'middle', wrapText: true }
+          ws.getRow(firstRow).getCell(COL.NUM).alignment     = { horizontal: 'center', vertical: 'middle' }
+          ws.getRow(firstRow).getCell(COL.PRODUCT).value     = title
+          ws.getRow(firstRow).getCell(COL.PRODUCT).font      = baseFont({ bold: true })
+          ws.getRow(firstRow).getCell(COL.PRODUCT).alignment = { vertical: 'middle', wrapText: true }
+          ws.getRow(firstRow).getCell(COL.DESC).value        = item.product_description || ''
+          ws.getRow(firstRow).getCell(COL.DESC).font         = baseFont({ size: 8, color: { argb: B.GRAY_DARK } })
+          ws.getRow(firstRow).getCell(COL.DESC).alignment    = { vertical: 'middle', wrapText: true }
 
-        // ── Embed image — centred in merged Photo cell ───────────────
-        const imgUrl = item.custom_image || item.hero_image
-        if (imgUrl) {
-          try {
-            // Try proxy first (Netlify), fall back to direct fetch (local dev)
-            let buf
+          // ── Embed image — centred in merged Photo cell ───────────────
+          const imgUrl = item.custom_image || item.hero_image
+          if (imgUrl) {
             try {
-              const res = await fetch(imgUrl.startsWith('/api/brand-gallery-media?') ? imgUrl : `/api/download-image?url=${encodeURIComponent(imgUrl)}`)
-              if (!res.ok) throw new Error('proxy failed')
-              buf = await res.arrayBuffer()
-            } catch {
-              const res = await fetch(imgUrl)
-              buf = await res.arrayBuffer()
-            }
-            const ext   = imgUrl.includes('.png') ? 'png' : 'jpeg'
-            const imgId = wb.addImage({ buffer: buf, extension: ext })
+              // Try proxy first (Netlify), fall back to direct fetch (local dev)
+              let buf
+              try {
+                const res = await fetch(imgUrl.startsWith('/api/brand-gallery-media?') ? imgUrl : `/api/download-image?url=${encodeURIComponent(imgUrl)}`)
+                if (!res.ok) throw new Error('proxy failed')
+                buf = await res.arrayBuffer()
+              } catch {
+                const res = await fetch(imgUrl)
+                buf = await res.arrayBuffer()
+              }
+              const ext   = imgUrl.includes('.png') ? 'png' : 'jpeg'
+              const imgId = wb.addImage({ buffer: buf, extension: ext })
 
-            // Fractional col/row coordinates.
-            // Col B (width=14 char-units): actual px ≈ 14 * 7 + 5 = 103px (Calibri MDW ~7px)
-            // Horizontal: small fixed left-margin (4px) keeps image inside col B
-            const PHOTO_COL_ACTUAL_PX = 103
-            const colOffFrac = Math.max(0, (PHOTO_COL_ACTUAL_PX - IMG_SIZE) / (2 * PHOTO_COL_ACTUAL_PX))
+              // Fractional col/row coordinates.
+              // Col B (width=14 char-units): actual px ≈ 14 * 7 + 5 = 103px (Calibri MDW ~7px)
+              // Horizontal: small fixed left-margin (4px) keeps image inside col B
+              const PHOTO_COL_ACTUAL_PX = 103
+              const colOffFrac = Math.max(0, (PHOTO_COL_ACTUAL_PX - IMG_SIZE) / (2 * PHOTO_COL_ACTUAL_PX))
 
-            // Vertical: center image in the total merged height.
-            // rowOffFrac = fraction of ONE row height to offset from top of firstRow.
-            // ExcelJS uses the anchor row's custom height for EMU conversion, so we
-            // divide by singleRowPx (= rowH × PT_TO_PX).
-            const singleRowPx = rowH * PT_TO_PX
-            const totalRowPx  = singleRowPx * tiers.length
-            // Cap top offset at 38px so tall rows (long descriptions) don't push
-            // the image further down than short-description rows.
-            const topOffsetPx = Math.min(70, Math.max(0, (totalRowPx - IMG_SIZE) / 2))
-            const rowOffFrac  = topOffsetPx / singleRowPx
+              // Vertical: center image in the total merged height.
+              // rowOffFrac = fraction of ONE row height to offset from top of firstRow.
+              // ExcelJS uses the anchor row's custom height for EMU conversion, so we
+              // divide by singleRowPx (= rowH × PT_TO_PX).
+              const singleRowPx = rowH * PT_TO_PX
+              const totalRowPx  = singleRowPx * tiers.length
+              // Cap top offset at 38px so tall rows (long descriptions) don't push
+              // the image further down than short-description rows.
+              const topOffsetPx = Math.min(70, Math.max(0, (totalRowPx - IMG_SIZE) / 2))
+              const rowOffFrac  = topOffsetPx / singleRowPx
 
-            ws.addImage(imgId, {
-              tl:     { col: (COL.PHOTO - 1) + colOffFrac, row: (firstRow - 1) + rowOffFrac },
-              ext:    { width: IMG_SIZE, height: IMG_SIZE },
-              editAs: 'oneCell',
-            })
-          } catch {}
+              ws.addImage(imgId, {
+                tl:     { col: (COL.PHOTO - 1) + colOffFrac, row: (firstRow - 1) + rowOffFrac },
+                ext:    { width: IMG_SIZE, height: IMG_SIZE },
+                editAs: 'oneCell',
+              })
+            } catch {}
+          }
         }
+
+        return currentRow
       }
+      let currentRow = hasAlternatives
+        ? await writeComparison(ws, items, cur, includeTotal)
+        : await writeStandardRows()
 
       // ── Gold closing rule ───────────────────────────────────────────────────
       for (let c = 1; c <= TOTAL_COLS; c++) {
@@ -501,7 +510,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         <label className="flex items-center gap-2 mb-4 text-xs text-ink-70 cursor-pointer select-none">
           <input type="checkbox" disabled={!!pendingChoice} checked={includeTotal} onChange={e => setIncludeTotal(e.target.checked)}
             className="rounded-none border-warm-grey" />
-          {pendingChoice ? 'Choose an alternative before showing a total' : 'Include total on PDF'} <span className="text-ink-60">(changing this returns you to the quotation to save)</span>
+          {pendingChoice ? 'Choose an alternative before showing a total' : hasAlternatives ? 'Include total on PDF and Excel' : 'Include total on PDF'} <span className="text-ink-60">(changing this returns you to the quotation to save)</span>
           <span className="text-ink-60">— best for a customer who already knows what they're ordering</span>
         </label>
 
