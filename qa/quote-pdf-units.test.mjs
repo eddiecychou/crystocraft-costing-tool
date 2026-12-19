@@ -174,8 +174,48 @@ test('alternative PDF shows both designs, omits pending totals and counts only t
   assert.equal(output('option').filter(x=>x==='9,800.00').length,1)
   const selected=output('selected')
   assert.equal(selected.filter(x=>x==='9,800.00').length,2)
-  assert.match(selected.join(' '),/Printed.*Box.*Selected/)
+  assert.match(selected.join(' '),/B Selected Printed Box/)
+  assert.match(selected.join(' '),/OPTION B +· +100 pcs/)
+  assert.match(output('option').join(' '),/Please choose one option/)
+  assert.ok(!output('option').includes('TOTAL (HKD)'))
   assert.doesNotMatch(selected.join(' '),/98765|18,200/)
   const buffer=await renderToBuffer(React.createElement(QuotePDF,{quote,items:[base,{...print,gift_choice:'selected'}],includeTotal:true}))
   assert.equal(buffer.subarray(0,5).toString(),'%PDF-')
+})
+
+test('grouped gifts compare tiers and keep each option and ordinary line distinct',async()=>{
+  const base={product_name:'Navy pouch',product_description:'Shared specifications',product_id:'bag',
+    product_collection:'products',gift_choice:'option',unit_cost_hkd:99123,
+    tiers:[{quantity:100,price:84},{quantity:500,price:80,remarks:'Plain bulk packing'}]}
+  const stars={...base,gift_choice:'selected',gift_variation:'Limited edition',item_remarks:'Foil print',
+    gift_options:{pattern:{label:'Stars',cost:87654},packaging:{label:'Gift box'},colour:{label:'Navy'}},
+    tiers:[{quantity:100,price:98},{quantity:500,price:94,remarks:'Bulk discount'}]}
+  const delivery={is_custom:true,product_name:'Delivery',tiers:[{quantity:1,price:200}]}
+  const second={...base,product_id:'other',product_name:'Tote',product_description:'Canvas',gift_choice:'selected',gift_variation:'Stripes'}
+  const props={quote,items:[base,delivery,stars,second],includeTotal:true}
+  const copy=structuredClone(props)
+  const output=texts(QuotePDF(props))
+  for(const label of ['Navy pouch','Shared specifications','Delivery','Tote','PATTERN','PACKAGING','COLOUR',
+    'Plain bulk packing','Bulk discount','47,000.00','18,400.00','Stripes']){
+    assert.equal(output.filter(t=>t===label).length,label==='Plain bulk packing'?2:1,label)
+  }
+  assert.match(output.join(' '),/Stars Gift box Navy Limited edition\s+Foil print/)
+  assert.doesNotMatch(output.join(' '),/99123|87654/)
+  assert.equal(output.filter(t=>t==='Selected').length,2)
+  assert.ok(!texts(QuotePDF({...props,includeTotal:false})).includes('TOTAL (HKD)'))
+  assert.ok((await renderToBuffer(React.createElement(QuotePDF,props))).length>1000)
+  assert.deepEqual(props,copy)
+})
+
+test('long alternative lists continue past Z without dropping tiers',async()=>{
+  const items=Array.from({length:27},(_,i)=>({product_id:'gift',product_name:'Bottle',
+    gift_choice:i===26?'selected':'option',gift_variation:'Pattern '+(i+1),
+    tiers:Array.from({length:i===26?7:1},(_,k)=>({quantity:(k+1)*100,price:12-k}))}))
+  const props={quote,items,includeTotal:true}
+  const output=texts(QuotePDF(props))
+  assert.ok(output.includes('Z'))
+  assert.ok(output.includes('AA'))
+  assert.ok(output.includes('700 pcs'))
+  assert.equal(output.filter(t=>t==='1,200.00').length,28)
+  assert.ok((await renderToBuffer(React.createElement(QuotePDF,props))).length>1000)
 })

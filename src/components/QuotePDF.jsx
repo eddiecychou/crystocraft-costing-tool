@@ -1,4 +1,4 @@
-import { quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
+import { isAlternative, optionFields, quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
 import { asOcDate, formatOcDate } from '../ocTime.js'
 // On-brand quotation PDF (react-pdf). Embeds the real brand fonts (Questrial +
 // Work Sans) and a Traditional-Chinese fallback (Noto Sans TC) so Chinese client
@@ -198,11 +198,145 @@ function pdfProduct(item) {
   }
 }
 
+// Alternatives share a product number and appear at the first occurrence.
+// Ordinary lines (including order-together variations) keep their own rows.
+function pdfRows(items) {
+  const groups = new Map()
+  const rows = []
+  for (const item of items) {
+    if (!isAlternative(item)) {
+      rows.push({ item })
+      continue
+    }
+    if (!groups.has(item.product_id)) {
+      const options = []
+      groups.set(item.product_id, options)
+      rows.push({ options })
+    }
+    groups.get(item.product_id).push(item)
+  }
+  return rows
+}
+
+function optionLetter(index) {
+  let label = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    label = String.fromCharCode(65 + ((n - 1) % 26)) + label
+  }
+  return label
+}
+
+const green = '#176245'
+const priceWidths = [60, 89, 78]
+
+// Allow long option codes to wrap in the narrower comparison columns.
+// Tiny break opportunities preserve the printed code without hyphens.
+function optionText(value) {
+  if (!/\S{14}/u.test(value)) return wrapTableText(value)
+  return value.split(/(\S{14,})/u).map((part, i) => {
+    if (i % 2 === 0 || CJK.test(part)) return wrapTableText(part)
+    return part.match(/.{1,8}/gu).map((piece, j) => (
+      <Text key={i+'-'+j}>{piece}<Text style={{fontSize:0.01}}>{' '}</Text></Text>
+    ))
+  })
+}
+
+const quantityLabel = (item, tier) => `${tier.quantity ?? ''} ${item.product_unit || 'pcs'}`
+
+function comparison(options, number, cur, includeTotal) {
+  const first = options[0]
+  const common = key => options.every(o => o[key] === first[key])
+  const sharedPhoto = common('_imageData') && first._imageData
+  const sharedSpec = common('product_description') && first.product_description
+  const sharedRemark = common('item_remarks') && first.item_remarks
+  const fields = optionFields.filter(key => options.some(o => o.gift_options?.[key]?.label))
+  const columns = fields.length ? fields : ['variation']
+  const chosen = selectionIssue(options) ? null : options.find(includedInPI)
+  const hasTiers = options.some(o => o.tiers?.length > 1)
+  const label = chosen ? 'Option ' + optionLetter(options.indexOf(chosen)) + ' selected' : 'Please choose one option'
+  const intro = (
+    <View style={{ marginTop: 10 }}>
+      <View style={{flexDirection:'row',alignItems:'center',marginBottom:10}}>
+        {sharedPhoto && <Image src={sharedPhoto} style={[s.img,{marginRight:14}]} />}
+        <View style={{flex:1}}>
+          <Text style={[s.th,{color:C.grayLabel,marginBottom:4}]}>PRODUCT {number}   /   OPTIONS</Text>
+          <Text style={{fontSize:14,fontFamily:contentFont(first.product_name)}}>{wrapTableText(first.product_name)}</Text>
+          {sharedSpec && <Text style={[s.descText,{marginTop:4,fontFamily:contentFont(sharedSpec)}]}>{wrapTableText(sharedSpec)}</Text>}
+          {sharedRemark && <Text style={[s.descText,{fontFamily:contentFont(sharedRemark)}]}>{wrapTableText(sharedRemark)}</Text>}
+        </View>
+      </View>
+      <Text style={{fontFamily:'Work Sans',fontWeight:500,fontSize:9,color:chosen ? green : C.grayDark,marginBottom:6}}>
+        {label}{hasTiers ? '   ·   Each quantity is priced separately.' : '   ·   Prices are per option.'}
+      </Text>
+      <View style={[s.thead,{paddingHorizontal:7}]}>
+        <Text style={[s.th,{width:52}]}>OPTION</Text>
+        {columns.map(key => <Text key={key} style={[s.th,{flex:1}]}>{key.toUpperCase()}</Text>)}
+        {['QTY','UNIT PRICE','AMOUNT'].map((name,i) =>
+          <Text key={name} style={[s.th,{width:priceWidths[i],letterSpacing:0.55,textAlign:'right'}]}>{i ? name+' ('+cur+')' : name}</Text>)}
+      </View>
+    </View>
+  )
+  return options.flatMap((item,index) => {
+    const selected = chosen === item
+    const tiers = item.tiers?.length ? item.tiers : [firstTier(item)]
+    const notes = [
+      item.product_name !== first.product_name && item.product_name,
+      fields.length && item.gift_variation,
+      !sharedSpec && item.product_description,
+      !sharedRemark && item.item_remarks,
+    ].filter(Boolean).join('\n')
+    // Keep the heading with the first option. Split large tier lists into
+    // smaller blocks, repeating the option identifiers on continuation rows.
+    const blocks = []
+    for (let start = 0; start < tiers.length; start += 5) {
+      blocks.push(
+        <View key={number+'-'+index+'-'+start} wrap={false}>
+          {!index && !start ? intro : null}
+          <View style={[s.row,{paddingHorizontal:7,paddingVertical:10,alignItems:'flex-start',
+            backgroundColor:selected ? '#e6f5ed' : index % 2 ? C.rowAlt : '#ffffff'}]}>
+            <View style={{width:52}}>
+              <Text style={{fontFamily:'Work Sans',fontWeight:600,fontSize:11,color:selected ? green : C.black}}>{optionLetter(index)}</Text>
+              {selected && <Text style={{fontFamily:'Work Sans',fontWeight:600,fontSize:7.5,color:green,marginTop:2}}>Selected</Text>}
+              {!sharedPhoto && item._imageData && !start ? <Image src={item._imageData} style={{width:42,height:42,objectFit:'contain',marginTop:4}}/> : null}
+            </View>
+            <View style={{flex:1}}>
+              <View style={{flexDirection:'row'}}>
+                {columns.map(key => {
+                  const value = key === 'variation' ? item.gift_variation : item.gift_options?.[key]?.label
+                  return <Text key={key} style={{flex:1,paddingRight:5,fontFamily:contentFont(value)}}>{optionText(value || '—')}</Text>
+                })}
+              </View>
+              {notes && !start ? <Text style={[s.descText,{marginTop:4,fontFamily:contentFont(notes)}]}>{optionText(notes)}</Text> : null}
+            </View>
+            <View style={{width:priceWidths.reduce((a,b)=>a+b)}}>
+              {tiers.slice(start,start+5).map((tier,k) => {
+                const counted = includeTotal && selected && !start && !k
+                return <View key={k} style={{marginTop:k ? 6 : 0}}>
+                  <View style={{flexDirection:'row'}}>
+                    {[quantityLabel(item,tier),fmtMoney(tier.price ?? tier.price_hkd),fmtMoney(tierAmount(tier))].map((value,i) =>
+                      <Text key={i} style={{width:priceWidths[i],textAlign:'right',fontFamily:counted?'Work Sans':'Questrial',
+                        fontWeight:counted?600:400,color:counted?green:C.black}}>{value}</Text>)}
+                  </View>
+                  {tier.remarks?.trim() ? <Text style={[s.tierRemark,{textAlign:'right',fontFamily:contentFont(tier.remarks)}]}>{optionText(tier.remarks)}</Text> : null}
+                </View>
+              })}
+            </View>
+          </View>
+        </View>
+      )
+    }
+    return blocks
+  })
+}
+
 export default function QuotePDF({ quote, items, includeTotal = false }) {
   const cur = quote.quote_currency || 'HKD'
   const clientName  = quote.client_name || '—'
   const contactLine = [quote.contact_name, quote.contact_email].filter(Boolean).join('   ·   ') || '—'
   includeTotal = includeTotal && !selectionIssue(items)
+  const rows = pdfRows(items)
+  const singleGroup = rows.length === 1 ? rows[0].options : null
+  const selectedItem = singleGroup?.find(includedInPI)
   const grandTotal = includeTotal ? items.filter(includedInPI).reduce((sum, item) => sum + tierAmount(firstTier(item)), 0) : 0
 
   return (
@@ -259,60 +393,63 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
           </View>
         </View>
 
-        {/* Table header */}
-        <View style={s.thead}>
-          <Text style={[s.th, { width: W.num }]}> </Text>
-          <Text style={[s.th, { width: W.photo }]}> </Text>
-          <Text style={[s.th, s.photoGap]}> </Text>
-          <Text style={[s.th, { width: W.product }]}>PRODUCT</Text>
-          <Text style={[s.th, { width: W.desc }]}>DESCRIPTION</Text>
-          <Text style={[s.th, { width: W.qty, textAlign: 'center' }]}>QTY</Text>
-          <Text style={[s.th, { width: W.price, textAlign: 'right' }]}>{`UNIT PRICE (${cur})`}</Text>
-          <Text style={[s.th, { width: W.amount, textAlign: 'right' }]}>{`AMOUNT (${cur})`}</Text>
-        </View>
-
-        {/* Item rows */}
-        {items.map((item, i) => {
+        {rows.map(({item,options}, i) => {
+          if (options) return comparison(options, i+1, cur, includeTotal)
+          const startTable = !i || rows[i-1].options
           const tiers = item.tiers?.length ? item.tiers : [{ quantity: item.quantity ?? '', price: item.price ?? item.price_hkd ?? '' }]
           const singleTierRemark = tiers.length === 1 ? tiers[0].remarks?.trim() : ''
           const { title, description } = pdfProduct(item)
           const img   = item._imageData || null
           return (
-            <View key={i} style={[s.row, i % 2 === 1 ? { backgroundColor: C.rowAlt } : null]} wrap={false}>
-              <Text style={s.num}>{i + 1}</Text>
-              <View style={s.photoCell}>{img ? <Image src={img} style={s.img} /> : null}</View>
-              <View style={s.photoGap} />
-              <View style={s.productCell}>
-                <Text style={[s.productName, { fontFamily: contentFont(title) }]}>{wrapTableText(title)}</Text>
-              </View>
-              <View style={s.descCell}>
-                <Text style={[s.descText, { fontFamily: contentFont(description) }]}>{wrapTableText(description)}</Text>
-                {item.item_remarks ? (
-                  <Text style={[s.itemRemark, { fontFamily: contentFont(item.item_remarks) }]}>{wrapTableText(item.item_remarks)}</Text>
-                ) : null}
-                {singleTierRemark ? (
-                  <Text style={[s.itemRemark, { fontFamily: contentFont(singleTierRemark) }]}>{wrapTableText(singleTierRemark)}</Text>
-                ) : null}
-              </View>
-              <View style={s.tiersCell}>
-                {tiers.map((t, k) => (
-                  <View key={k} wrap={false}>
-                    <View style={s.tierValues}>
-                      <View style={{ flex: W.qty, alignItems: 'center' }}>
-                        <Text style={[s.qtyText, s.tierLine]}>{`${t.quantity ?? ''} ${item.product_unit || 'pcs'}`.trim()}</Text>
+            <View key={i} wrap={false}>
+              {startTable ? (
+                <View style={[s.thead, i > 0 ? {marginTop:14} : null]}>
+                  <Text style={[s.th, { width: W.num }]}> </Text>
+                  <Text style={[s.th, { width: W.photo }]}> </Text>
+                  <Text style={[s.th, s.photoGap]}> </Text>
+                  <Text style={[s.th, { width: W.product }]}>PRODUCT</Text>
+                  <Text style={[s.th, { width: W.desc }]}>DESCRIPTION</Text>
+                  <Text style={[s.th, { width: W.qty, textAlign: 'center' }]}>QTY</Text>
+                  <Text style={[s.th, { width: W.price, textAlign: 'right' }]}>{`UNIT PRICE (${cur})`}</Text>
+                  <Text style={[s.th, { width: W.amount, textAlign: 'right' }]}>{`AMOUNT (${cur})`}</Text>
+                </View>
+              ) : null}
+              <View style={[s.row, i % 2 === 1 ? { backgroundColor: C.rowAlt } : null]} wrap={false}>
+                <Text style={s.num}>{i + 1}</Text>
+                <View style={s.photoCell}>{img ? <Image src={img} style={s.img} /> : null}</View>
+                <View style={s.photoGap} />
+                <View style={s.productCell}>
+                  <Text style={[s.productName, { fontFamily: contentFont(title) }]}>{wrapTableText(title)}</Text>
+                </View>
+                <View style={s.descCell}>
+                  <Text style={[s.descText, { fontFamily: contentFont(description) }]}>{wrapTableText(description)}</Text>
+                  {item.item_remarks ? (
+                    <Text style={[s.itemRemark, { fontFamily: contentFont(item.item_remarks) }]}>{wrapTableText(item.item_remarks)}</Text>
+                  ) : null}
+                  {singleTierRemark ? (
+                    <Text style={[s.itemRemark, { fontFamily: contentFont(singleTierRemark) }]}>{wrapTableText(singleTierRemark)}</Text>
+                  ) : null}
+                </View>
+                <View style={s.tiersCell}>
+                  {tiers.map((t, k) => (
+                    <View key={k} wrap={false}>
+                      <View style={s.tierValues}>
+                        <View style={{ flex: W.qty, alignItems: 'center' }}>
+                          <Text style={[s.qtyText, s.tierLine]}>{`${t.quantity ?? ''} ${item.product_unit || 'pcs'}`.trim()}</Text>
+                        </View>
+                        <View style={{ flex: W.price, alignItems: 'flex-end' }}>
+                          <Text style={[s.priceText, s.tierLine]}>{fmtMoney(t.price ?? t.price_hkd)}</Text>
+                        </View>
+                        <View style={{ flex: W.amount, alignItems: 'flex-end' }}>
+                          <Text style={[s.amountText, s.tierLine]}>{fmtMoney(tierAmount(t))}</Text>
+                        </View>
                       </View>
-                      <View style={{ flex: W.price, alignItems: 'flex-end' }}>
-                        <Text style={[s.priceText, s.tierLine]}>{fmtMoney(t.price ?? t.price_hkd)}</Text>
-                      </View>
-                      <View style={{ flex: W.amount, alignItems: 'flex-end' }}>
-                        <Text style={[s.amountText, s.tierLine]}>{fmtMoney(tierAmount(t))}</Text>
-                      </View>
+                      {tiers.length > 1 && t.remarks?.trim() ? (
+                        <Text style={[s.tierRemark, { fontFamily: contentFont(t.remarks) }]}>{wrapTableText(t.remarks)}</Text>
+                      ) : null}
                     </View>
-                    {tiers.length > 1 && t.remarks?.trim() ? (
-                      <Text style={[s.tierRemark, { fontFamily: contentFont(t.remarks) }]}>{wrapTableText(t.remarks)}</Text>
-                    ) : null}
-                  </View>
-                ))}
+                  ))}
+                </View>
               </View>
             </View>
           )
@@ -320,7 +457,14 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
 
         {/* Grand total — opt-in, see includeTotal comment above. */}
         {includeTotal && grandTotal > 0 ? (
-          <View style={s.totalRow}>
+          <View style={s.totalRow} wrap={false}>
+            {singleGroup ? (
+              <Text style={[s.totalLabel,{color:green}]}>
+                {`OPTION ${optionLetter(singleGroup.indexOf(selectedItem))}   ·   ${quantityLabel(selectedItem, firstTier(selectedItem))}`}
+              </Text>
+            ) : rows.some(row => row.options) && items.some(item => includedInPI(item) && item.tiers?.length > 1) ? (
+              <Text style={s.totalLabel}>Based on the first quantity shown for each included item</Text>
+            ) : null}
             <Text style={s.totalLabel}>{`TOTAL (${cur})`}</Text>
             <Text style={s.totalValue}>{fmtMoney(grandTotal)}</Text>
           </View>
