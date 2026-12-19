@@ -10,6 +10,7 @@ import {
   conversionCanonical,
   quoteSourceCanonical
 } from '../../../src/quoteConversionModel.js'
+import { selectionIssue, isAlternative, includedInPI, quoteLineName } from '../../../src/giftVariations.js'
 import { hasIncompleteRangeLine } from '../../../src/rangeQuote.js'
 
 export class QuoteConversionError extends Error {
@@ -21,7 +22,17 @@ export class QuoteConversionError extends Error {
 export const digest = (value) => createHash('sha256').update(value).digest('hex')
 export const sourceToken = (quote, items) => digest(quoteSourceCanonical(quote, items))
 export const valueToken = (value) => digest(conversionCanonical(value))
-export function checkQuote(quote, items) {
+export function checkQuote(quote, items, lines = []) {
+  const issue = selectionIssue(items)
+  if (issue) throw new QuoteConversionError(issue)
+  // Older tabs may still post every option. Reject the entire conversion
+  // instead of silently dropping lines after the user has reviewed totals.
+  for (const row of items.filter(isAlternative)) {
+    const linked = lines.filter(l => l.matched_product_ref?.collection === 'products' &&
+      l.matched_product_ref.id === row.product_id)
+    if (linked.length > 1 || (!includedInPI(row) && linked.some(l => l.description === quoteLineName(row))))
+      throw new QuoteConversionError('Reload the quotation and convert only the selected option for ' + row.product_name + '.')
+  }
   if (quote.quote_type === 'uploaded')
     throw new QuoteConversionError('This uploaded quote has no product lines to convert.')
   if (items.some(hasIncompleteRangeLine))

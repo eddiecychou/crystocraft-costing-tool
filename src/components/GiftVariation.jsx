@@ -75,7 +75,7 @@ function VariationDialog({ source, invoice, adding, requestId, onSave, onClose }
               placeholder={invoice ? 'Bottle — White' : 'e.g. White'} value={next}
               onChange={e => { setNext(e.target.value); setError('') }} />
           </label>
-          <p className="text-xs text-ink-70">Both lines will appear on the {invoice ? 'PI' : 'quotation and PI'}. The new line copies the original details. Check its quantity, price, photo and remarks.</p>
+          <p className="text-xs text-ink-70">Both lines will appear on the {invoice ? 'PI' : source.gift_choice ? 'quotation. Only the selected option goes to the PI' : 'quotation and PI'}. The new line copies the original details. Check its quantity, price, photo and remarks.</p>
         </>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <div className="flex justify-end flex-wrap gap-2">

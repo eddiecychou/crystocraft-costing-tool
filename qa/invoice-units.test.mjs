@@ -618,3 +618,24 @@ test('PI print and Excel keep same-product colour rows and amounts separate',asy
   })
  }finally{fixture.lines=saved}
 })
+
+test('PI print and Excel show only the chosen gift configuration and its final unit price', async()=>{
+ const {configureGift,setGiftMode,includedInPI}=await import('../src/giftVariations.js')
+ const saved=fixture.lines
+ const gift={id:'plain',product_id:'gift',product_name:'Pouch',product_collection:'products',tiers:[{quantity:100,price:84}]}
+ const choices=configureGift([gift],gift,{alternatives:true,newId:'printed',options:{
+  pattern:{label:'Stars',price:6,cost:3.71},packaging:{label:'Gift box',price:8,cost:4.21}
+ }})
+ fixture.lines=setGiftMode(choices,gift,true,'printed').filter(includedInPI).map(quoteItemToOrderLine)
+ try {
+  await withPage('pi',async host=>{
+   const rows=[...host.querySelectorAll('table.pi-lines tbody tr')]
+   assert.equal(rows.length,1)
+   assert.match(rows[0].textContent,/Pouch — Stars · Gift box.*100 pcs.*9,800\.00/)
+   assert.doesNotMatch(rows[0].textContent,/3\.71|4\.21|Selected|Alternative/)
+   const {ws}=await workbook(host)
+   assert.deepEqual(['B7','C7','E7','F7'].map(cell=>ws.getCell(cell).value),['Pouch — Stars · Gift box',100,98,9800])
+   assert.notEqual(ws.getCell('B8').value,'Pouch')
+  })
+ }finally{fixture.lines=saved}
+})

@@ -224,7 +224,8 @@ export function editGiftLines(items, source, {current, next, requestId}) {
   const changed = items.map(item => item === row ? { ...row, gift_variation: label } : item)
   if (next == null) return changed
   const { createdAt, updatedAt, ...copy } = row
-  return [...changed, { ...copy, id: requestId, gift_variation: next.trim() }]
+  return [...changed, { ...copy, id: requestId, gift_variation: next.trim(),
+    ...(row.gift_choice ? {gift_choice:'option'} : {}) }]
 }
 
 export function addCustomQuoteItem(quoteId) {

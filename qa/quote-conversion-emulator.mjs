@@ -933,3 +933,27 @@ test('legacy equal positions follow creation time and ID, oversized or uploaded 
   assert.equal(await count('client_quotes'), 3)
   assert.equal((await source.collection('copy_requests').get()).size, 1)
 })
+
+test('a PI can only convert the selected gift option and stale requests cannot create a second order',async()=>{
+  const lines=db.collection('client_quotes/'+qid+'/items')
+  const plain={product_id:'pouch',product_name:'Pouch',product_collection:'products',gift_choice:'option',
+    gift_options:{pattern:{label:'Plain'}},tiers:[{quantity:100,price:25}]}
+  const stars={...plain,gift_options:{pattern:{label:'Stars',cost:12345},packaging:{label:'Box'}},tiers:[{quantity:100,price:32}]}
+  await lines.doc('item').set(plain)
+  await lines.doc('stars').set(stars)
+  const convert=async rows=>request('prepare',await input({draft:{order:{...order,accounting_total:null},lines:rows.map(quoteItemToOrderLine)}}))
+  assert.equal((await convert([plain])).status,409)
+  await lines.doc('stars').update({gift_choice:'selected'})
+  assert.equal((await convert([plain,stars])).status,409)
+  assert.equal((await convert([plain])).status,409)
+  assert.equal(await count('orders'),0)
+  const op=await prepare({draft:{order:{...order,accounting_total:null},lines:[quoteItemToOrderLine(stars,0)]}})
+  const result=await commit(op)
+  assert.equal((await commit(op)).order_id,result.order_id)
+  const saved=await db.collection('orders/'+result.order_id+'/lines').get()
+  assert.equal(saved.size,1)
+  assert.equal(saved.docs[0].get('description'),'Pouch — Stars · Box')
+  assert.equal(saved.docs[0].get('unit_price'),32)
+  assert.equal((await read('orders/'+result.order_id)).total_amount,3200)
+  assert.doesNotMatch(JSON.stringify(saved.docs[0].data()),/12345|gift_options|Plain/)
+})

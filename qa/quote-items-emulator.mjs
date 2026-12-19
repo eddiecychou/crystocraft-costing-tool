@@ -418,3 +418,24 @@ test('initial upload serializes competing submissions and permits deliberate sep
   await submit(writerB, first.client_name, 'another')
   assert.ok((await getDocFromServer(doc(dbA, 'client_quotes', 'another'))).exists())
 })
+
+test('configured gift costs and alternative selection survive draft recovery and cross-client reload', async () => {
+  const {configureGift,setGiftMode} = await import('../src/giftVariations.js')
+  const base = await writerA.loadQuoteDocument('fixture-quote')
+  const [gift] = await writerA.prepareQuoteDraftProducts(base.quote, base.items, [corporate])
+  const first = {...base,items:[gift]}
+  await writerA.commitQuoteDocument(base, first)
+  const saved = await writerB.loadQuoteDocument('fixture-quote')
+  const plain = configureGift(saved.items,gift,{options:{packaging:{label:'No box'}},alternatives:true})
+  const pair = configureGift(plain,gift,{options:{pattern:{label:'Stars',price:3,cost:1},
+    packaging:{label:'Box',price:2,cost:0.5}},newId:'boxed',alternatives:true})
+  const draft = {...saved,items:setGiftMode(pair,gift,true,'boxed')}
+  const restored = writerB.restoreDocument(saved,JSON.parse(JSON.stringify(writerB.recoveryData(draft,saved))))
+  await writerB.commitQuoteDocument(saved,restored)
+  const {items} = await writerA.loadQuoteDocument('fixture-quote')
+  assert.deepEqual(items.map(r=>r.gift_choice),['option','selected'])
+  assert.deepEqual(items.map(r=>r.gift_options.packaging.label),['No box','Box'])
+  assert.equal(items[1].gift_options.pattern.cost,1)
+  assert.equal(items[1].tiers[0].price,items[0].tiers[0].price+5)
+  assert.equal(items[0].unit_cost_hkd,items[1].unit_cost_hkd)
+})

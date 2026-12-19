@@ -37,3 +37,23 @@ test('legacy prices and untiered lines match the primary PDF total without chang
   assert.deepEqual(quoteTierTotals([]), [])
   assert.deepEqual(quoteTierTotals([gift('', 5), gift(5, 0)]), [])
 })
+
+test('gift options apply only the price difference and separate alternative totals from combined orders',async()=>{
+  const {configureGift,setGiftMode,selectionIssue,optionAdjustment} = await import('../src/giftVariations.js')
+  const gift = {id:'original', product_id:'gift', product_name:'Case', unit_cost_hkd:35, tiers:[
+    {quantity:100,price:84},{quantity:200,price:75,remarks:'Bulk'}]}
+  const options = {pattern:{label:'Printed',price:6,cost:3},packaging:{label:'Box',price:8,cost:4}}
+  const pair = configureGift([gift],gift,{alternatives:true,newId:'second',options})
+  assert.deepEqual(pair[1].tiers,[{quantity:100,price:98},{quantity:200,price:89,remarks:'Bulk'}])
+  assert.equal(optionAdjustment(pair[1].gift_options,'cost'),7)
+  assert.match(selectionIssue(pair),/Choose one/)
+  assert.deepEqual(quoteTierTotals(pair),[])
+  assert.deepEqual(quoteTierTotals(setGiftMode(pair,gift,true,'second')).map(r=>r.total),[9800,17800])
+  assert.equal(quoteTierTotals(setGiftMode(pair,gift,false))[0].total,18200)
+  pair[1].tiers[0].price=97.125
+  const changed=configureGift(pair,pair[1],{options:{pattern:options.pattern},alternatives:true})
+  assert.deepEqual(changed[1].tiers.map(t=>t.price),[89.125,81])
+  assert.equal(gift.tiers[0].price,84)
+  assert.throws(()=>configureGift(pair,gift,{options,newId:'third'}),/already/)
+  assert.throws(()=>configureGift(pair,gift,{options:{pattern:{price:6}}}),/option name/)
+})

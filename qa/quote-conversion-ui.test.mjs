@@ -824,3 +824,41 @@ test('new upload retries URL lookup and lost save response without resending com
   assert.equal(urls, 3)
   assert.equal(f.closed, 1)
 })
+
+test('Configure keeps the original and selects just one packaging and pattern option', async()=>{
+  f.visibleItems=[{product_id:'bag',product_name:'Bag',product_unit:'pcs',unit_cost_hkd:30,tiers:[{quantity:100,price:84}]}]
+  const proto=dom.window.HTMLDialogElement.prototype
+  proto.showModal=function(){this.open=true}
+  proto.close=function(){this.open=false}
+  await mount('/quotes/qa-quote')
+  await click(button('Configure'))
+  const dialog=active.host.querySelector('dialog')
+  await fill(dialog.querySelector('[placeholder="Plain or printed"]'),'Printed')
+  await fill(dialog.querySelector('[aria-label="Pattern price"]'),'6')
+  await fill(dialog.querySelector('[placeholder="No box or gift box"]'),'Box')
+  await fill(dialog.querySelector('[aria-label="Packaging price"]'),'8')
+  await fill(dialog.querySelector('select'),'one')
+  await click(button('+ Add as variation'))
+  assert.match(active.host.textContent,/Choose one option/)
+  const radios=active.host.querySelectorAll('input[type=radio]')
+  assert.equal(radios.length,2)
+  await click(radios[1])
+  assert.doesNotMatch(active.host.textContent,/Choose one option/)
+  assert.match(active.host.textContent,/Printed · Box/)
+  assert.ok(radios[1].checked)
+})
+
+test('PI starts with just the chosen pattern and packaging plus ordinary items',async()=>{
+  const gift={product_id:'bag',product_name:'Bag',product_collection:'products',product_unit:'pcs'}
+  f.quoteItems=[
+    {...gift,gift_choice:'option',gift_options:{pattern:{label:'Plain'}},tiers:[{quantity:100,price:84}]},
+    {...gift,gift_choice:'selected',gift_options:{pattern:{label:'Printed'},packaging:{label:'Box',cost:98765}},tiers:[{quantity:100,price:98}]},
+    {is_custom:true,product_name:'Shipping',tiers:[{quantity:1,price:20}]},
+  ]
+  await prepare()
+  await click(submit())
+  const {lines,order}=f.quoteLatest.payload
+  assert.deepEqual(lines.map(l=>[l.line_no,l.description,l.unit_price]),[[1,'Bag — Printed · Box',98],[2,'Shipping',20]])
+  assert.equal(order.total_amount,9820)
+  assert.doesNotMatch(JSON.stringify(lines),/98765|Plain|gift_options/)
+})

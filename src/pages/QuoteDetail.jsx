@@ -1,3 +1,4 @@
+import { selectionIssue, configureGift, setGiftMode } from '../giftVariations.js'
 import { quoteTierTotals, QUOTE_STATUS_OPTIONS } from '../quotes.js'
 import { formatOcDateTime } from '../ocTime.js'
 import { galleryReference } from '../brandGalleryUrls'
@@ -126,6 +127,7 @@ function QuoteEditor({ id, uid }) {
 
   const quoteCurrency = quote.quote_currency || 'HKD'
   const quoteRates = { HKD: 1, RMB: quote.rmb_to_hkd || 1.09, USD: quote.usd_to_hkd || 7.78, EUR: quote.eur_to_hkd || 8.60 }
+  const pendingChoice = selectionIssue(items)
   const incompleteRangeCount = items.filter(hasIncompleteRangeLine).length
 
   const tierTotals = quote.show_total ? quoteTierTotals(items) : []
@@ -234,8 +236,9 @@ function QuoteEditor({ id, uid }) {
         )}
         {actionError&&<p role="alert" className="text-sm text-brand-700 mt-3">{actionError}</p>}
         {Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<p className="text-sm text-ink-60 mt-3">Saved conversion history is retained. This quote cannot be deleted.</p>}
+        {pendingChoice && <p className="mt-3 text-sm text-amber-800">{pendingChoice} The quotation can still be exported without a total.</p>}
         {incompleteRangeCount > 0 && <p className="text-xs text-amber-700 mt-2">{incompleteRangeCount} Crystocraft Range line{incompleteRangeCount === 1 ? '' : 's'} need a quantity and a positive price before export or conversion to PI.</p>}
-        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory key={editor.version} quoteId={id} disabled={incompleteRangeCount>0} unsaved={dirty} /></div>}
+        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory key={editor.version} quoteId={id} disabled={incompleteRangeCount>0 || !!pendingChoice} unsaved={dirty} /></div>}
       </div>
 
       {/* Items */}
@@ -271,6 +274,11 @@ function QuoteEditor({ id, uid }) {
                     onItemRemarksChange={r => patchItem(item.id, { item_remarks: r })}
                     onNameChange={name => patchItem(item.id, { product_name: name })}
                     onVariation={handleVariation}
+                    onConfigure={config => {
+                      const updated = configureGift(items, item, config)
+                      changeItems(() => updated)
+                    }}
+                    onSelectOption={() => changeItems(rows => setGiftMode(rows, item, true, item.id))}
                     onRangeVariation={() => setShowProductPicker(item.product_id)}
                     onRemove={() => changeItems(rows => rows.filter(row => row.id !== item.id))}
                   />
@@ -286,11 +294,11 @@ function QuoteEditor({ id, uid }) {
             <label className="flex items-center gap-2 text-xs text-ink-70 cursor-pointer select-none mb-2">
               <input
                 type="checkbox"
-                checked={!!quote.show_total}
+                disabled={!!pendingChoice} checked={!!quote.show_total && !pendingChoice}
                 onChange={e => patchQuote({ show_total: e.target.checked })}
                 className="rounded-none border-warm-grey"
               />
-              <span>Show total <span className="text-ink-60">· PDF total uses the first tier only</span></span>
+              <span>Show total <span className="text-ink-60">· {pendingChoice ? "Select one option per product first" : "First tier of included lines only"}</span></span>
             </label>
             {quote.show_total && tierTotals.length > 0 && (
               <div className="space-y-2 sm:space-y-1">

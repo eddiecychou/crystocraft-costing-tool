@@ -1,4 +1,4 @@
-import { quoteLineName } from '../giftVariations.js'
+import { quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
 import { asOcDate, formatOcDate } from '../ocTime.js'
 // On-brand quotation PDF (react-pdf). Embeds the real brand fonts (Questrial +
 // Work Sans) and a Traditional-Chinese fallback (Noto Sans TC) so Chinese client
@@ -181,7 +181,7 @@ const tierAmount = t => (Number(t?.quantity) || 0) * (Number(t?.price ?? t?.pric
 // Range variations append the finish and crystal after the SKU for the PI.
 // In the PDF keep those labels in Description when both are already there.
 function pdfProduct(item) {
-  const title = quoteLineName(item)
+  const title = quoteOptionName(item)
   const description = item.product_description || ''
   const sku = item.product_variant_sku
   if (item.product_collection !== 'range_products' || !sku) return { title, description }
@@ -202,7 +202,8 @@ export default function QuotePDF({ quote, items, includeTotal = false }) {
   const cur = quote.quote_currency || 'HKD'
   const clientName  = quote.client_name || '—'
   const contactLine = [quote.contact_name, quote.contact_email].filter(Boolean).join('   ·   ') || '—'
-  const grandTotal = includeTotal ? items.reduce((sum, item) => sum + tierAmount(firstTier(item)), 0) : 0
+  includeTotal = includeTotal && !selectionIssue(items)
+  const grandTotal = includeTotal ? items.filter(includedInPI).reduce((sum, item) => sum + tierAmount(firstTier(item)), 0) : 0
 
   return (
     <Document

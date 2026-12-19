@@ -144,3 +144,12 @@ test('separate gift colours keep their own quote workbook rows',async()=>{
     ['Bottle — Navy',100,4,'Bottle — White',50,5])
   if(process.env.GIFT_QA)await writeFile(join(process.env.GIFT_QA,'quote.xlsx'),bytes)
 })
+
+test('alternative workbook labels configurations without internal cost adjustments',async()=>{
+  const gift={product_id:'gift',product_name:'Bottle',tiers:[{quantity:100,price:4}]}
+  const {ws}=await exportWorkbook([{...gift,gift_choice:'option',gift_options:{packaging:{label:'No box'}}},
+    {...gift,gift_choice:'selected',gift_options:{pattern:{label:'Stripes',cost:98765},packaging:{label:'Gift box'}},tiers:[{quantity:100,price:7}]}])
+  assert.deepEqual(['C9','F9','C10','F10'].map(c=>ws.getCell(c).value),
+    ['Bottle — No box (Alternative)',4,'Bottle — Stripes · Gift box (Selected)',7])
+  assert.doesNotMatch(JSON.stringify(ws.getSheetValues()),/98765/)
+})

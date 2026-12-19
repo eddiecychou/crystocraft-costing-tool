@@ -82,12 +82,12 @@ export function createQuoteConversionRepository(db, stamp, clock = () => new Dat
         'Another conversion changed this quote. Reload its saved requests before creating an additional order.'
       )
   }
-  const checkSource = (q, rows, token) => {
+  const checkSource = (q, rows, token, lines) => {
     if (sourceToken(q, rows) !== token)
       throw new QuoteConversionError(
         'The quote or its items changed. Review the updated source before creating this order.'
       )
-    checkQuote(q, rows)
+    checkQuote(q, rows, lines)
   }
   return {
     async state(id, cursor = null) {
@@ -176,7 +176,7 @@ export function createQuoteConversionRepository(db, stamp, clock = () => new Dat
           )
         const rows = await items(tx, id),
           legacy = await readLegacy(tx, q)
-        checkSource(q, rows, input.expected_source)
+        checkSource(q, rows, input.expected_source, payload.lines)
         checkLegacy(legacy, input)
         if (q.customer_id && payload.order.customer_id !== q.customer_id)
           throw new QuoteConversionError(
@@ -245,7 +245,7 @@ export function createQuoteConversionRepository(db, stamp, clock = () => new Dat
             'The conversion revision changed. Review the saved request.'
           )
         const rows = await items(tx, id)
-        checkSource(q, rows, op.source_token)
+        checkSource(q, rows, op.source_token, op.payload.lines)
         const legacy = await readLegacy(tx, q)
         if ((legacy?.review_token || null) !== (op.legacy_review?.review_token || null))
           throw new QuoteConversionError(

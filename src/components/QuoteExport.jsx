@@ -1,5 +1,5 @@
 import { pdfImageDataUrl } from '../exportImage.js'
-import { quoteLineName } from '../giftVariations.js'
+import { quoteOptionName, selectionIssue } from '../giftVariations.js'
 import { ocDateOnly, formatOcDate } from '../ocTime.js'
 import { useState } from 'react'
 import ExcelJS from 'exceljs'
@@ -54,7 +54,8 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
   // actual complaint). Off by default still suits a customer comparing
   // prices across items/tiers, who'd find one summed number confusing; a
   // customer who already knows their selection wants to see it.
-  const includeTotal = !!quote.show_total
+  const pendingChoice = selectionIssue(items)
+  const includeTotal = !!quote.show_total && !pendingChoice
   function setIncludeTotal(v) {
     onQuoteChange?.({ show_total: v })
   }
@@ -284,7 +285,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         const descPt   = lines * LINE_PT + PAD_PT
         // Image needs ~66pt (88px × 0.75pt/px) minimum
         const imgMinPt = Math.ceil(IMG_SIZE * 0.75) + PAD_PT
-        const title = quoteLineName(item)
+        const title = quoteOptionName(item)
         const titlePt = descLineCount(title.replace(/[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/g, 'XX'), 22) * 14 + 12
         const totalPt  = Math.max(imgMinPt, descPt, titlePt)
         // Distribute evenly — minimum 18pt per tier row
@@ -498,9 +499,9 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
         </div>
 
         <label className="flex items-center gap-2 mb-4 text-xs text-ink-70 cursor-pointer select-none">
-          <input type="checkbox" checked={includeTotal} onChange={e => setIncludeTotal(e.target.checked)}
+          <input type="checkbox" disabled={!!pendingChoice} checked={includeTotal} onChange={e => setIncludeTotal(e.target.checked)}
             className="rounded-none border-warm-grey" />
-          Include total on PDF <span className="text-ink-60">(changing this returns you to the quotation to save)</span>
+          {pendingChoice ? 'Choose an alternative before showing a total' : 'Include total on PDF'} <span className="text-ink-60">(changing this returns you to the quotation to save)</span>
           <span className="text-ink-60">— best for a customer who already knows what they're ordering</span>
         </label>
 

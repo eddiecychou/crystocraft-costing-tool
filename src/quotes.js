@@ -1,3 +1,4 @@
+import { selectionIssue, includedInPI } from './giftVariations.js'
 export const QUOTE_STATUS_OPTIONS = ['draft', 'sent', 'confirmed', 'lost']
 
 // 'confirmed' is canonical. Existing quotes can still carry 'won'.
@@ -6,6 +7,8 @@ export const quoteIsConfirmed = status => status === 'confirmed' || status === '
 // Compare the same tier position on each line. Only the first tier is included
 // in the optional PDF total. Keep quantities separate when units differ.
 export function quoteTierTotals(items) {
+  if (selectionIssue(items)) return []
+  items = items.filter(includedInPI)
   const tiers = items.map(item => item.tiers?.length ? item.tiers : [item])
   const count = Math.max(0, ...tiers.map(row => row.length))
   return Array.from({ length: count }, (_, index) => {

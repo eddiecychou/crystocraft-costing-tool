@@ -166,3 +166,16 @@ test('Range PDF keeps the SKU, prints plating and crystal once and preserves uni
   assert.ok(output({...item, product_description:'Gift box'}).includes(item.product_name))
   assert.ok(output({...item, product_collection:'products'}).includes(item.product_name))
 })
+
+test('alternative PDF shows both designs, omits pending totals and counts only the chosen price',async()=>{
+  const base={product_name:'Bag',product_id:'bag',gift_choice:'option',tiers:[{quantity:100,price:84}]}
+  const print={...base,gift_options:{pattern:{label:'Printed',cost:98765},packaging:{label:'Box'}},tiers:[{quantity:100,price:98}]}
+  const output=choice=>texts(QuotePDF({quote,items:[base,{...print,gift_choice:choice}],includeTotal:true}))
+  assert.equal(output('option').filter(x=>x==='9,800.00').length,1)
+  const selected=output('selected')
+  assert.equal(selected.filter(x=>x==='9,800.00').length,2)
+  assert.match(selected.join(' '),/Printed.*Box.*Selected/)
+  assert.doesNotMatch(selected.join(' '),/98765|18,200/)
+  const buffer=await renderToBuffer(React.createElement(QuotePDF,{quote,items:[base,{...print,gift_choice:'selected'}],includeTotal:true}))
+  assert.equal(buffer.subarray(0,5).toString(),'%PDF-')
+})

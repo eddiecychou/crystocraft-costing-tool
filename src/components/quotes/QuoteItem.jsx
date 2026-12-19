@@ -4,7 +4,8 @@ import { CSS } from '@dnd-kit/utilities'
 import { Package, X } from 'lucide-react'
 import { rangeQuoteSubtitle } from '../../rangeQuote'
 import GiftVariation from '../GiftVariation'
-import { isGiftItem } from '../../giftVariations.js'
+import GiftConfiguration from './GiftConfiguration'
+import { isGiftItem, optionAdjustment } from '../../giftVariations.js'
 import ProductImagePicker from './ProductImagePicker'
 
 const UNIT_OPTIONS = ['pcs', 'set', 'pair', 'box', 'kg', 'g', 'm']
@@ -16,7 +17,7 @@ function marginColor(m) {
   return 'text-red-500'
 }
 
-export default function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onRangeVariation, onRemove }) {
+export default function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onConfigure, onSelectOption, onRangeVariation, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const currency = quoteCurrency || 'HKD'
   const baseTiers = (item.tiers || [{ quantity: item.quantity || 200, price: item.price_hkd || 0, currency }])
@@ -28,7 +29,8 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
 
   // Recurring unit cost in quote currency (excludes tooling)
   const rate = rates[currency] || 1
-  const recurringCost = item.unit_cost_hkd ? item.unit_cost_hkd / (currency === 'HKD' ? 1 : rate) : null
+  const baseCost = item.unit_cost_hkd ? item.unit_cost_hkd / (currency === 'HKD' ? 1 : rate) : null
+  const recurringCost = baseCost == null ? null : baseCost + optionAdjustment(item.gift_options, 'cost')
   const toolingHKD = item.tooling_cost_hkd || 0
   const hasTooling = toolingHKD > 0
 
@@ -131,7 +133,10 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                 + Add plating / crystal variation
               </button>
             )}
-            {isGiftItem(item) && <GiftVariation item={item} onSave={onVariation} />}
+            {isGiftItem(item) && <>
+              <GiftVariation item={item} onSave={onVariation} />
+              {onConfigure && <GiftConfiguration {...{item, currency, baseCost, onConfigure, onSelectOption}} />}
+            </>}
             {item.product_collection === 'range_products' && (!tiers[0]?.quantity || !tiers[0]?.price) && (
               <p className="text-xs text-amber-700 mt-1">Enter and review the quantity and price before export.</p>
             )}
