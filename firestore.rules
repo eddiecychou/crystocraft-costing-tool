@@ -4,7 +4,7 @@ service cloud.firestore {
 
     // Corporate Gifts store optional publication fields on products:
     // prices_signature (JSON string), prices_published_at (server timestamp),
-    // pricing_summary (list). Only a pricing-enabled product editor publishes.
+    // pricing_summary (list). Published by the authorized server transaction only.
     // Internal file model: customers/{customerId}/files/{fileId} records the
     // original filename/MIME/size/SHA256, immutable storage customer, status,
     // category/front-back/set, saved contact IDs, title/notes/source/referrer,
@@ -440,10 +440,10 @@ service cloud.firestore {
         let options = data.get('corporate_options', []);
         return (!changed.hasAny(['portal_group']) || validPortalGroup(data))
           && (!changed.hasAny(['corporate_options']) ||
-            (can('pricing') && options is list && options.size() <= 30))
-          && (!changed.hasAny(['prices_signature', 'prices_published_at', 'pricing_summary'])
-          || (can('pricing') && data.prices_signature is string && data.prices_signature.size() > 0
-            && data.prices_published_at == request.time && data.get('pricing_summary', []) is list));
+            (can('pricing') && options is list && options.size() <= 30 &&
+              (options.size() == 0 || !data.get('prices_signature', '').matches('.*"fixed-hkd-v1".*'))))
+          // The server checks the reviewed revision inside one transaction.
+          && !changed.hasAny(['prices_signature', 'prices_published_at', 'pricing_summary']);
       }
       allow create: if can('products') && validCorporatePublication(request.resource.data.keys());
       allow update: if can('products') &&
@@ -458,11 +458,14 @@ service cloud.firestore {
       // editor writes behind `pricing`.
       match /pricing_tiers/{tierId} {
         allow read: if can('products') || can('pricing') || can('quotes');
-        allow write: if can('pricing');
+        allow create, delete: if can('pricing');
+        allow update: if can('pricing') && !request.resource.data.diff(resource.data)
+          .affectedKeys().hasAny(['price_hkd','sell_price','sell_currency']);
       }
       match /customer_prices/{priceUid} {
         allow read: if can('pricing') || can('quotes') || can('customers');
-        allow write: if can('pricing');
+        // Legacy browser publishers must never replace saved buyer agreements.
+        allow write: if false;
       }
       // Product bill-of-materials + supplier quotes — supply data.
       match /components/{componentId} {

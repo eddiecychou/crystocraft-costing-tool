@@ -3,6 +3,9 @@ import { createRequire } from 'node:module'
 import { after, afterEach, test } from 'node:test'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
+import { totalUnitCostAtQty, DEFAULT_MARKUP } from '../src/pricingCore.js'
+import { fixedPublicationFields } from '../src/domain/corporatePublication.js'
+import { publishRequest } from '../src/domain/corporatePublishPreview.js'
 import React, { act } from 'react'
 
 
@@ -15,7 +18,7 @@ const { MemoryRouter, Route, Routes } = await import('react-router-dom')
 
 // Render the actual OC editor. Fake the Firestore boundary only.
 const substitutes = {
-  '../firebase': 'export const db = {}',
+  '../firebase': 'export const db = {}, authHeader = async () => ({ Authorization: "Bearer fictional" })',
   './firebase': 'export const db = {}',
   '../accountPricing': 'export const loadAccountPricing = async () => ({})',
   'firebase/firestore': 'export const { doc, collection, query, orderBy, where, getDoc, getDocFromServer, getDocsFromServer, getDocs, onSnapshot, runTransaction, updateDoc, setDoc, writeBatch, addDoc, deleteDoc, serverTimestamp, deleteField } = globalThis.corporatePricingFixture',
@@ -37,14 +40,14 @@ const buyerPricePath = `${productPath}/customer_prices/fictional-buyer`
 const agreedQuotePath = 'client_quotes/fictional-existing-quote'
 const originalProduct = {
   name: 'Fictional gift', prices_published_at: { seconds: 1760000000 },
-  prices_signature: 'original signature', pricing_summary: [{ quantity: 100, price_hkd: 1499 }],
+  prices_signature: '{}', pricing_summary: [{ quantity: 100, price_hkd: 1499 }],
 }
 const originalTier = { quantity: 100, price_hkd: 1499, production_lead_time_days: 21 }
 const originalBuyerPrice = { tiers: [{ quantity: 100, price_hkd: 1399, lead_time_days: 21 }] }
 const agreedQuote = { status: 'sent', quote_currency: 'HKD', rmb_to_hkd: 1.23, usd_to_hkd: 8.25, eur_to_hkd: 9.45 }
 const priorPrices = [originalProduct, originalTier, originalBuyerPrice, agreedQuote]
 
-let root, records, writes, userReads, readRates
+let root, records, writes, userReads, readRates, delayProduct, failGroupRead
 const host = document.getElementById('root')
 const snapshot = (path, data) => ({
   id: path.split('/').at(-1), exists: () => data != null, data: () => structuredClone(data),
@@ -66,14 +69,18 @@ globalThis.corporatePricingFixture = {
     return snapshot(path, records.get(path))
   },
   getDocFromServer: async path => {
+    if (path === productPath && delayProduct) await delayProduct
     if (path !== 'settings/exchange_rates') return snapshot(path, records.get(path))
-    return snapshot(path, await readRates())
+    const rates = await readRates()
+    records.set(path, rates)
+    return snapshot(path, rates)
   },
   getDocs: async path => {
     if (path === 'users') userReads++
     return list(path)
   },
-  onSnapshot(path, next) {
+  onSnapshot(path, next, failed) {
+    if (path === 'settings/pricing_groups' && failGroupRead) { failed(); return () => {} }
     next(path === 'settings/pricing_groups' ? snapshot(path, null) : list(path))
     return () => {}
   },
@@ -95,6 +102,31 @@ const bundled = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(createRequire(import.meta.url), bundled, bundled.exports)
 const PricingTiers = bundled.exports.default
 
+// Exercise the browser request and reload here. Real transactions run in the emulator suite.
+const originalFetch = globalThis.fetch
+after(() => { globalThis.fetch = originalFetch })
+globalThis.fetch = async (url, init) => {
+  assert.equal(url, '/api/publish-corporate-price')
+  assert.equal(init.headers.Authorization, 'Bearer fictional')
+  const { id, mode, expected } = JSON.parse(init.body)
+  const product = { ...records.get(productPath), id }
+  const tier = { ...records.get(tierPath), id: tierPath.split('/').at(-1) }
+  const source = records.get(productPath + '/components/part/supplier_quotes/source')
+  const components = [{ id: 'part', preferred_quote: { ...source, id: 'source' } }]
+  const rates = { ...records.get('settings/exchange_rates'), HKD: 1 }
+  if (expected !== publishRequest(mode, product, [tier], components, [], rates).expected)
+    return Response.json({error: 'The product or price changed.'}, {status: 409})
+  let fields
+  if (mode === 'fixed') fields = fixedPublicationFields(product, tier)
+  else {
+    const price_hkd = Math.ceil(totalUnitCostAtQty(components, rates, tier.quantity) * DEFAULT_MARKUP)
+    await save(tierPath, { price_hkd })
+    fields = { prices_signature: JSON.parse(expected).signature, pricing_summary: [{ quantity: tier.quantity, price_hkd }] }
+  }
+  await save(productPath, { ...fields, prices_published_at: {seconds: 1800000000} })
+  return Response.json({ published: true })
+}
+
 async function open(rates, quoteFields = {}, overrides = []) {
   readRates = rates
   writes = []
@@ -113,7 +145,7 @@ async function open(rates, quoteFields = {}, overrides = []) {
     path: '/products/:id/pricing', element: React.createElement(PricingTiers),
   })))))
 }
-afterEach(async () => { await act(async () => root?.unmount()); root = null })
+afterEach(async () => { await act(async () => root?.unmount()); root = null; delayProduct = null; failGroupRead = false })
 after(() => dom.window.close())
 
 const button = (label = /^(Publish prices|Re-publish)$/) => [...host.querySelectorAll('button')].find(b => label.test(b.textContent))
@@ -185,9 +217,10 @@ async function expectBlocked(message) {
 async function expectPublished(price) {
   assert.equal(button().disabled, false)
   await act(async () => button().click())
-  assert.match(host.textContent, /Published prices to 1 customer/)
-  assert.deepEqual(writes, [buyerPricePath, tierPath, productPath])
-  assert.equal(records.get(buyerPricePath).tiers[0].price_hkd, price)
+  assert.match(host.textContent, /All saved buyer prices were preserved/)
+  assert.deepEqual(writes, [tierPath, productPath])
+  assert.deepEqual(records.get(buyerPricePath), originalBuyerPrice)
+  assert.equal(userReads, 0)
   assert.equal(records.get(tierPath).price_hkd, price)
   assert.equal(records.get(productPath).pricing_summary[0].price_hkd, price)
   assert.deepEqual(records.get(agreedQuotePath), agreedQuote)
@@ -288,4 +321,27 @@ test('save patterns independently, reload and prevent stale edits without replac
   assert.equal(host.querySelector('input[aria-label="Pattern 1"]').value,'Stripes')
   assert.deepEqual(writes,[productPath])
   assert.deepEqual(records.get(agreedQuotePath),agreedQuote)
+})
+
+test('a delayed fixed publication cannot be overwritten by ordinary Publish, and Cancel keeps it fixed', async () => {
+  const pending = Promise.withResolvers()
+  delayProduct = pending.promise
+  const product = {name:'Fictional glass set', id:'fictional-product'}
+  const fields = fixedPublicationFields(product, {...fixedTier,id:'fictional-tier'})
+  await open(() => ({USD:8}), {}, [...fixedRecords, [productPath, {...product,...fields,prices_published_at:{seconds:1760000000}}]])
+  assert.equal(button().disabled, true)
+  await act(async () => button().click())
+  await act(async () => pending.resolve())
+  let prompt
+  window.confirm = message => { prompt = message; return false }
+  await act(async () => button(/^Replace with cost/).click())
+  assert.match(prompt,/Fictional glass set.*550 at 300/)
+  assert.deepEqual(writes, [])
+  assert.match(host.textContent,/Fixed price active/)
+})
+
+test('failed pricing groups read blocks publishing', async () => {
+  failGroupRead = true
+  await open(() => ({USD:8}))
+  await expectBlocked(/Could not load pricing groups/)
 })

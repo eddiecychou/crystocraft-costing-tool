@@ -9,12 +9,13 @@ import { DEFAULT_MARKUP } from './pricingCore.js'
 // Shape: { groups: [{ id, name, markup }], updatedAt }
 
 export function usePricingGroups() {
+  const [error, setError] = useState(false)
   const [groups, setGroups] = useState([])
   const [loading, setLoading] = useState(true)
   useEffect(() => onSnapshot(doc(db, 'settings', 'pricing_groups'),
     s => { const d = s.exists() ? s.data() : {}; setGroups(Array.isArray(d.groups) ? d.groups : []); setLoading(false) },
-    () => { setGroups([]); setLoading(false) }), [])
-  return { groups, loading }
+    () => { setError(true); setGroups([]); setLoading(false) }), [])
+  return { groups, loading, error }
 }
 
 export async function loadPricingGroups() {

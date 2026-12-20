@@ -15,7 +15,8 @@ import { customerDependencies } from '../netlify/functions/lib/customerAccess.js
 import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
 import { productFormFields, productFormPatch } from '../src/productFormFields.js'
-import { publishFixedPrice } from '../src/publishFixedPrice.js'
+import { publishCorporatePrice } from '../netlify/functions/lib/corporatePublish.js'
+import { publishRequest } from '../src/domain/corporatePublishPreview.js'
 import { versionCards } from '../src/domain/corporateGroup.js'
 import { corporateCardRange } from '../src/customer/corporateCardRange.js'
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '',/^(127\.0\.0\.1|localhost):\d+$/,'Loopback emulator required; live writes forbidden')
@@ -251,7 +252,7 @@ test('multiple batches match prices by path across missing documents and out-of-
 test('fixed grouped prices appear on approval without copying buyer terms, costs or draft prices', async () => {
  const uid='qa-fixed-new', previous='qa-fixed-previous'
  const group={title:'Fictional gift set',ids:['fixture-a','fixture-b'],labels:['Turquoise','Clear']}
- const admin=env.authenticatedContext(id+'-admin').firestore()
+ const admin=id+'-admin'
  const products=group.ids.map(key=>db.doc('products/'+key))
  const buyer=db.doc('users/'+uid), invite=db.doc('portal_invitations/'+uid)
  const existing=[{tiers:[{quantity:120,price_hkd:435}],notes:'PRIVATE'},{tiers:[]}]
@@ -267,8 +268,8 @@ test('fixed grouped prices appear on approval without copying buyer terms, costs
   await source.set(tier)
   await ref.collection('customer_prices').doc(previous).set(existing[i])
   await ref.collection('images').doc('hero').set({file_url:'fixture.jpg',visibility:'public'})
-  const publish=ctx=>publishFixedPrice(ctx,{...p,id:ref.id},{...tier,id:source.id})
-  await assert.rejects(publish(env.authenticatedContext(previous).firestore()),{code:'permission-denied'})
+  const publish=uid=>publishCorporatePrice(db,uid,publishRequest('fixed',{...p,id:ref.id},[{...tier,id:source.id}]))
+  await assert.rejects(publish(previous),{status:403})
   await publish(admin)
   await assert.rejects(publish(admin),/changed/)
   await source.update({price_hkd:9999})
@@ -394,4 +395,111 @@ test('configured gifts keep buyer prices private and validate distinct selection
  assert.equal((await saveCustomerEnquiry(db,uid,request)).created,false)
  await assert.rejects(saveCustomerEnquiry(db,uid,{...request,enquiryId:'stale-options'}),/no longer available/)
  assert.equal((await db.doc('enquiries/stale-options').get()).exists,false)
+})
+test('protected publication preserves every saved ladder, blocks stale tabs and commits once', async () => {
+  const ref = db.doc('products/fictional-protected')
+  const admin = id + '-admin'
+  const group = { id: 'qa-group', markup: 1.5 }
+  const groups = db.doc('settings/pricing_groups')
+  const part = ref.collection('components').doc('part')
+  const source = part.collection('supplier_quotes').doc('quote')
+  const tier = ref.collection('pricing_tiers').doc('first')
+  const extra = ref.collection('pricing_tiers').doc('second')
+  const price = key => ref.collection('customer_prices').doc(key)
+  const incoming = 'fictional-auto'
+  const customers = ['deal','blank','partial', incoming]
+  const terms = [
+    { tiers: [{quantity:100,price_hkd:73},{quantity:200,price_hkd:68}], markup:1.33, note:'private' },
+    { tiers:[] }, { tiers:[{quantity:200,price_hkd:80}] },
+  ]
+  const original = (await groups.get()).data()
+  await groups.set({groups:[group]})
+  await ref.set({name:'Fictional box',active:true})
+  await part.set({sort_order:0,qty_per_product:1})
+  await source.set({is_preferred:true,unit_cost:60,unit_cost_currency:'HKD'})
+  await tier.set({quantity:100,price_hkd:150,sell_price:150,sell_currency:'HKD'})
+  for (const [i, uid] of customers.entries()) {
+    await db.doc('users/'+uid).set({role:'customer',status:'approved'})
+    if (terms[i]) await price(uid).set(terms[i])
+  }
+  await db.doc('account_pricing/'+incoming).set({corp_markup_override:1.25})
+  const saved = await Promise.all(customers.slice(0,3).map(uid => price(uid).get()))
+  const verify = async () => {
+    for (const [i, snap] of saved.entries()) {
+      const current = await snap.ref.get()
+      assert.ok(current.updateTime.isEqual(snap.updateTime))
+      assert.deepEqual(current.data(), terms[i])
+      assert.deepEqual((await loadCorporateCatalogue(db,ref.id,snap.id))[0].price.tiers,terms[i].tiers)
+    }
+  }
+  const automatic = async () => (await loadCorporateCatalogue(db,ref.id,incoming))[0].price.tiers.map(t=>t.price_hkd)
+  const snapRow = snap => ({...snap.data(),id:snap.id})
+  const preview = async mode => publishRequest(mode,snapRow(await ref.get()),
+    (await ref.collection('pricing_tiers').orderBy('quantity').get()).docs.map(snapRow),
+    [{...snapRow(await part.get()),preferred_quote:snapRow(await source.get())}], [group], {HKD:1})
+  const submit = input => publishCorporatePrice(db,admin,input)
+  const fixed = await preview('fixed')
+  const staleCost = await preview('cost')
+  await extra.set({quantity:200,price_hkd:135})
+  await assert.rejects(submit(fixed),{status:409})
+  await extra.delete()
+  await submit(fixed)
+  assert.deepEqual(await automatic(),[150])
+  const oldTab = env.authenticatedContext(admin).firestore()
+  await assertFails(updateDoc(doc(oldTab,ref.path), {corporate_options:[{pattern:'Stale',without:0,with:2}]}))
+  await assert.rejects(submit(staleCost),{status:409})
+  await assert.rejects(submit(await preview('cost')),{status:409})
+  await assert.rejects(submit(fixed),{status:409})
+  await verify()
+
+  await extra.set({quantity:200,price_hkd:135})
+  const change = await preview('switch')
+  const staff = db.doc('users/test-publisher')
+  await staff.set({role:'staff',modules:['pricing','portal','supply','products']})
+  await assert.rejects(publishCorporatePrice(db,staff.id,change),{status:403})
+  await source.update({unit_cost:80})
+  await assert.rejects(submit(change),{status:409})
+  await source.update({unit_cost:60})
+  await groups.update({groups:[{...group,markup:1.75}]})
+  await assert.rejects(submit(change),{status:409})
+  await groups.update({groups:[group]})
+  await extra.update({quantity:100})
+  await assert.rejects(submit(await preview('switch')),{status:409})
+  await extra.update({quantity:200})
+  // Abort after staging every write and before Firestore commits.
+  const aborted = {doc:path=>db.doc(path),runTransaction:work=>db.runTransaction(async tx=>{
+    await work(tx)
+    throw Error('simulated interruption')
+  })}
+  await assert.rejects(publishCorporatePrice(aborted,admin,change),/interruption/)
+  assert.deepEqual(await automatic(),[150])
+  assert.equal((await extra.get()).get('price_hkd'),135)
+  assert.equal((await tier.get()).get('price_hkd'),150)
+  await verify()
+  const both = await Promise.allSettled([submit(change),submit(change)])
+  assert.equal(both.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(both.find(r=>r.status==='rejected').reason.status,409)
+  assert.deepEqual(await automatic(),[75,75])
+  assert.equal((await price(incoming).get()).exists,false)
+  assert.equal((await tier.get()).get('price_hkd'),120)
+  assert.equal((await extra.get()).get('price_hkd'),120)
+  await verify()
+
+  await source.update({unit_cost:80})
+  const next = await preview('cost')
+  await publishCorporatePrice(db,staff.id,next)
+  assert.deepEqual(await automatic(),[100,100])
+  const revision = (await ref.get()).updateTime
+  const later = {tiers:[{quantity:100,price_hkd:71}], note:'new agreement'}
+  await price(incoming).set(later)
+  await assert.rejects(submit(next),{status:409})
+  assert.ok((await ref.get()).updateTime.isEqual(revision))
+  assert.deepEqual((await price(incoming).get()).data(),later)
+  assert.deepEqual(await automatic(),[71])
+  await ref.update({corporate_options:[{pattern:'Stars',with:3.5,without:0}]})
+  await source.update({unit_cost:80.2})
+  await assert.rejects(submit(await preview('cost')), /adjustments/)
+  await verify()
+  if (original) await groups.set(original)
+  else await groups.delete()
 })

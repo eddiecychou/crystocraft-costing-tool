@@ -4,29 +4,24 @@ import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
 import { checkCorporateCoverage } from '../corporateCoverage'
 import { fixedPriceFromPublication, fixedPublicationFields } from '../domain/corporatePublication'
-import { publishFixedPrice } from '../publishFixedPrice'
-import { loadAccountPricing } from '../accountPricing'
+import { costCurrencies, costSignature, pricingSignature, publishRequest } from '../domain/corporatePublishPreview'
 import { formatOcDateTime } from '../ocTime.js'
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
-  doc, getDoc, collection, getDocs, onSnapshot,
-  addDoc, updateDoc, deleteDoc, setDoc, writeBatch, orderBy, query, serverTimestamp, deleteField,
+  doc, getDocFromServer, collection, getDocs, onSnapshot,
+  addDoc, updateDoc, deleteDoc, orderBy, query, serverTimestamp,
 } from 'firebase/firestore'
-import { db } from '../firebase'
+import { db, authHeader } from '../firebase'
 import { AlertTriangle, X, BadgeCheck } from 'lucide-react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import LoadingBar from '../components/LoadingBar'
 import {
-  usePricingGroups, effectiveMarkup, DEFAULT_MARKUP,
-  componentUnitCostAtQty, unitCostHKDAtQty, toolingCostHKD, totalUnitCostAtQty,
+  usePricingGroups, DEFAULT_MARKUP,
+  unitCostHKDAtQty, toolingCostHKD, totalUnitCostAtQty,
 } from '../pricing'
 import { costToHKD, hkdRateForCostCurrency, normalizeCostCurrency } from '../costCurrency'
 import useConfiguredExchangeRates from '../hooks/useConfiguredExchangeRates'
-
-function pricingSignature({ rates, ...inputs }, currencies) {
-  return JSON.stringify({ ...inputs, rates: Object.fromEntries(currencies.map(code => [code, rates?.[code]])) })
-}
 
 export default function PricingTiers() {
   const { id } = useParams()
@@ -70,7 +65,9 @@ function PricingTiersEditor({ id }) {
   const { status: rateStatus, rates, retry: retryRates } = useConfiguredExchangeRates()
   const [loading, setLoading]       = useState(true)
   const [confirmDelete, setConfirmDelete] = useState(null)
-  const { groups }                  = usePricingGroups()
+  const { groups, loading: groupsLoading, error: groupError } = usePricingGroups()
+  const [tiersReady, setTiersReady] = useState(false)
+  const [loadFailure, setLoadFailure] = useState(false)
 
   // New tier form state
   const [newQty, setNewQty]         = useState('')
@@ -84,9 +81,10 @@ function PricingTiersEditor({ id }) {
   const [publishMsg, setPublishMsg] = useState(null)
 
   useEffect(() => {
-    getDoc(doc(db, 'products', id)).then(s => {
+    getDocFromServer(doc(db, 'products', id)).then(s => {
       if (s.exists()) setProduct({ ...s.data(), id: s.id })
-    })
+      else setLoadFailure(true)
+    }).catch(() => setLoadFailure(true))
   }, [id])
 
   useEffect(() => {
@@ -95,20 +93,23 @@ function PricingTiersEditor({ id }) {
       const comps = await Promise.all(
         cSnap.docs.map(async cDoc => {
           const qSnap = await getDocs(collection(db, 'products', id, 'components', cDoc.id, 'supplier_quotes'))
-          const quotes = qSnap.docs.map(q => ({ id: q.id, ...q.data() }))
+          const quotes = qSnap.docs.map(q => ({ ...q.data(), id: q.id }))
           const preferred = quotes.find(q => q.is_preferred) || null
-          return { id: cDoc.id, ...cDoc.data(), preferred_quote: preferred, has_quotes: quotes.length > 0 }
+          return { ...cDoc.data(), id: cDoc.id, preferred_quote: preferred, has_quotes: quotes.length > 0 }
         })
       )
       setComponents(comps)
       setLoading(false)
     }
-    fetchComponents()
+    fetchComponents().catch(() => { setLoadFailure(true); setLoading(false) })
   }, [id])
 
   useEffect(() => {
     const q = query(collection(db, 'products', id, 'pricing_tiers'), orderBy('quantity'))
-    return onSnapshot(q, snap => setTiers(snap.docs.map(d => ({ ...d.data(), id: d.id }))))
+    return onSnapshot(q, snap => {
+      setTiers(snap.docs.map(d => ({ ...d.data(), id: d.id })))
+      setTiersReady(true)
+    }, () => setLoadFailure(true))
   }, [id])
 
   const referenceQty = tiers[0]?.quantity || 200
@@ -116,14 +117,7 @@ function PricingTiersEditor({ id }) {
   const hasVolumeTiers = components.some(c => c.preferred_quote?.volume_tiers?.length > 0)
   const toolingHKD = toolingCostHKD(components, rates)
   const missingPreferred = components.some(c => !c.preferred_quote)
-  const requiredCurrencies = useMemo(() => [...new Set(components.flatMap(c => {
-    const q = c.preferred_quote
-    if (!q) return []
-    const currencies = []
-    if (componentUnitCostAtQty(q, referenceQty) != null) currencies.push(q.unit_cost_currency)
-    if (q.tooling_sample_cost) currencies.push(q.tooling_sample_cost_currency)
-    return currencies.map(normalizeCostCurrency)
-  }))].sort(), [components, referenceQty])
+  const requiredCurrencies = useMemo(() => costCurrencies(components, referenceQty), [components, referenceQty])
   const unavailableCurrencies = requiredCurrencies.filter(code => hkdRateForCostCurrency(code, rates) == null)
   let rateBlock = ''
   if (unavailableCurrencies.length) {
@@ -139,22 +133,14 @@ function PricingTiersEditor({ id }) {
   try { validateOptions(product?.corporate_options ?? [], pricedTiers) }
   catch (e) { optionBlock = e.message }
   if (optionsDirty || savingOptions) optionBlock = 'Save or cancel your options before publishing base prices.'
-  const publishBlock = optionBlock || rateBlock || (invalidCost ? 'Check the preferred supplier costs and currencies before publishing.' : '')
-
-  // Signature of everything that feeds published prices (cost inputs, the qty
-  // ladder, and the group markups). Compared to what was stored at last publish
-  // so we can flag when the live prices are stale.
-  const signature = useMemo(() => pricingSignature({
-    tiers: tiers.map(t => [t.quantity, t.production_lead_time_days ?? null]),
-    cost: components.map(c => {
-      const q = c.preferred_quote
-      return q
-        ? [Number(c.qty_per_product) || 1, q.unit_cost, q.unit_cost_currency, q.volume_tiers || [], q.tooling_sample_cost || 0, q.tooling_sample_cost_currency || '']
-        : [Number(c.qty_per_product) || 1, null]
-    }),
-    groups: groups.map(g => [g.id, g.markup]),
-    rates,
-  }, requiredCurrencies), [tiers, components, groups, rates, requiredCurrencies])
+  const badTiers = tiers.some(t => !Number.isSafeInteger(t.quantity) || t.quantity < 1 ||
+    (t.production_lead_time_days != null && (!Number.isSafeInteger(t.production_lead_time_days) || t.production_lead_time_days < 0))) ||
+    new Set(tiers.map(t => t.quantity)).size !== tiers.length
+  const publishBlock = !product || !tiersReady || groupsLoading ? 'Loading price details…'
+    : groupError ? 'Could not load pricing groups. Reload to retry.'
+    : badTiers ? 'Check quantities and lead times. Use one tier per quantity.'
+    : optionBlock || rateBlock || (invalidCost ? 'Check the preferred supplier costs and currencies before publishing.' : '')
+  const signature = useMemo(() => costSignature(tiers, components, groups, rates), [tiers, components, groups, rates])
 
   const published = product?.prices_published_at != null
   const fixed = fixedPriceFromPublication(product)?.tiers[0]
@@ -167,13 +153,7 @@ function PricingTiersEditor({ id }) {
     if (!canFix || publishing || optionsDirty || savingOptions) return
     const tier = tiers[0]
     if (!window.confirm(`Use HKD ${tier.price_hkd} at ${tier.quantity} for ${title}? Approved buyers without a saved price will see this amount in their currency, including future approvals. Account markups will not apply.`)) return
-    setPublishing(true)
-    setPublishMsg(null)
-    try {
-      const fields = await publishFixedPrice(db, product, tier)
-      setProduct(p => ({ ...p, ...fields, prices_published_at: new Date() }))
-    } catch (e) { setPublishMsg('Error: ' + e.message) }
-    finally { setPublishing(false) }
+    await submitPublication('fixed')
   }
   const stale = useMemo(() => {
     if (!published || !product.prices_signature) return true
@@ -213,75 +193,37 @@ function PricingTiersEditor({ id }) {
     setConfirmDelete(null)
   }
 
-  // Compute each customer's price list (cost × their markup) and write one
-  // customer_prices doc each. Raw cost never leaves the admin tool this way.
-  async function publish() {
-    if (publishing || !tiers.length) return
-    if (publishBlock) {
-      setPublishMsg(`Error: ${publishBlock}`)
-      return
-    }
-    if (fixed && !window.confirm('Replace the fixed price and all saved buyer prices with cost-based prices?')) return
-    setPublishing(true); setPublishMsg(null)
+  async function submitPublication(mode) {
+    setPublishing(true)
+    setPublishMsg(null)
     try {
-      const usersSnap = await getDocs(collection(db, 'users'))
-      const customerRows = usersSnap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter(u => u.role === 'customer' && u.status === 'approved')
-      const customers = await Promise.all(customerRows.map(async u => ({ ...u, ...await loadAccountPricing(u.id) })))
-
-      // Chunk writes so we stay well under the 500-op batch limit.
-      const chunkSize = 400
-      for (let i = 0; i < customers.length; i += chunkSize) {
-        const batch = writeBatch(db)
-        for (const u of customers.slice(i, i + chunkSize)) {
-          const mk = effectiveMarkup(u, groups)
-          const priced = pricedTiers.map(t => ({
-            quantity: t.quantity,
-            price_hkd: Math.ceil(t.costHKD * mk),
-            lead_time_days: t.production_lead_time_days ?? null,
-          }))
-          batch.set(doc(db, 'products', id, 'customer_prices', u.id), {
-            tiers: priced, markup: mk, computedAt: serverTimestamp(),
-          })
-        }
-        await batch.commit()
+      const response = await fetch('/api/publish-corporate-price', {
+        method: 'POST', headers: { ...await authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(publishRequest(mode, product, tiers, components, groups, rates)),
+      })
+      const result = await response.json()
+      if (!response.ok || !result.published) {
+        setPublishMsg('Error: ' + (result.error || 'Reload and check prices before retrying.'))
+        return
       }
-
-      // Stamp a representative price (at the default markup) back onto each tier
-      // doc so the admin Products grid has a figure to show. Customer-specific
-      // prices still live in customer_prices.
-      await Promise.all(pricedTiers.map(t =>
-        updateDoc(doc(db, 'products', id, 'pricing_tiers', t.id), {
-          price_hkd: Math.ceil(t.costHKD * DEFAULT_MARKUP),
-          sell_currency: 'HKD',
-          // Clear legacy fields from the old USD schema so stale values can't resurface.
-          sell_price: deleteField(),
-        })
-      ))
-
-      await setDoc(doc(db, 'products', id), {
-        prices_published_at: serverTimestamp(),
-        prices_signature: signature,
-        // Card-ready public/admin reference prices. Keeping this bounded copy
-        // on the parent avoids one pricing_tiers query per catalogue card.
-        pricing_summary: pricedTiers.map(t => ({
-          quantity: Number(t.quantity),
-          price_hkd: Math.ceil(t.costHKD * DEFAULT_MARKUP),
-        })),
-      }, { merge: true })
-      setProduct(p => ({ ...p, prices_published_at: new Date(), prices_signature: signature,
-        pricing_summary: pricedTiers.map(t => ({ quantity: Number(t.quantity), price_hkd: Math.ceil(t.costHKD * DEFAULT_MARKUP) })),
-      }))
-      setPublishMsg(`Published prices to ${customers.length} customer${customers.length === 1 ? '' : 's'}.`)
-      setTimeout(() => setPublishMsg(null), 4000)
-    } catch (e) {
-      setPublishMsg('Error: ' + e.message)
+      const saved = await getDocFromServer(doc(db, 'products', id))
+      if (!saved.exists()) throw Error()
+      setProduct({ ...saved.data(), id })
+      setPublishMsg('Published. All saved buyer prices were preserved.')
+    } catch {
+      setPublishMsg('Error: Could not confirm the publication. Reload and check prices before retrying.')
     } finally {
       setPublishing(false)
     }
   }
 
+  async function publish() {
+    if (publishing || !tiers.length || publishBlock) return
+    if (fixed && (role !== 'admin' || !window.confirm(`Switch ${title} from fixed HKD ${fixed.price_hkd} at ${fixed.quantity} to the cost-based prices shown above? Only buyers without saved terms will use their account markups. Saved prices stay unchanged.`))) return
+    await submitPublication(fixed ? 'switch' : 'cost')
+  }
+
+  if (loadFailure) return <p className="p-5" role="alert">Could not load the product or its pricing. Reload to retry.</p>
   if (loading) return <LoadingBar />
 
   // Groups (plus an implicit Default) used for the price preview columns.
@@ -467,7 +409,7 @@ function PricingTiersEditor({ id }) {
         <div className="card p-5 mb-6">
           <h2 className="text-sm text-ink-80 mb-1">Customer Price Preview (HKD)</h2>
           <p className="text-xs text-ink-60 mb-4">
-            All-in cost × each group's markup, rounded-none up. Customers with a per-customer override are priced at their own markup on publish.
+            For buyers without saved prices, OC rounds up the cost multiplied by their current account or group markup. Account overrides take priority.
           </p>
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="text-sm border-separate border-spacing-0" style={{ minWidth: '420px' }}>
@@ -507,7 +449,7 @@ function PricingTiersEditor({ id }) {
           <div>
             <h2 className="text-sm text-ink-80">{fixed || canFix ? 'Cost-based pricing' : 'Publish to customers'}</h2>
             <p className="text-xs text-ink-60 mt-0.5">
-              {fixed ? 'Switching to cost-based pricing replaces the fixed price and saved buyer prices.'
+              {fixed ? 'Only an administrator can switch the fixed price to cost-based pricing.'
                 : !published ? 'No cost-based publication. Existing saved buyer prices still apply.'
                 : publishBlock ? `Last published prices are kept · ${formatOcDateTime(product.prices_published_at)}`
                 : stale ? 'Costs, rates, tiers or markups changed since the last publish.'
@@ -517,12 +459,12 @@ function PricingTiersEditor({ id }) {
           <div className="flex items-center gap-2 shrink-0">
             {published && !stale && !publishBlock && <span className="inline-flex items-center gap-1 text-xs text-green-600"><BadgeCheck size={14} /> Up to date</span>}
             {stale && published && !fixed && !publishBlock && <span className="text-xs text-amber-600">Out of date</span>}
-            <button onClick={publish} disabled={publishing || !tiers.length || !!publishBlock} className="btn-primary text-sm">
+            <button onClick={publish} disabled={publishing || !tiers.length || !!publishBlock || (!!fixed && role !== 'admin')} className="btn-primary text-sm">
               {publishing ? 'Publishing…' : fixed ? 'Replace with cost-based prices' : stale ? 'Publish prices' : 'Re-publish'}
             </button>
           </div>
         </div>
-        {product?.corporate_options?.length > 0 && <p className="text-xs mt-3 text-amber-800">Publishing base prices replaces saved buyer prices. Use Save options above for pattern or packaging changes only.</p>}
+        <p className="text-xs mt-3 text-ink-60">Publishing updates prices only for buyers without saved terms. Saved prices, including empty and partial lists, stay unchanged.</p>
         {publishMsg && <p className={`text-xs mt-3 ${publishMsg.startsWith('Error') ? 'text-red-500' : 'text-green-600'}`}>{publishMsg}</p>}
       </div>
 
