@@ -418,10 +418,28 @@ service cloud.firestore {
         || (isB0016Mcp() && productId == 'mcp_a844ebe21ba90961027c05752f5a8554c7a7d4bd');
       // The last publication can now supply missing buyer prices. A catalogue
       // editor without pricing rights must not forge or change that source.
+      // Each member has the same ordered IDs and labels. The portal verifies
+      // reciprocity and buyer visibility before exposing the group.
+      function validVersion(g, i) {
+        return i >= g.ids.size() || (g.ids[i] is string && g.ids[i].matches('[A-Za-z0-9_-]{1,200}')
+          && g.labels[i] is string && g.labels[i].size() > 0 && g.labels[i].size() <= 60);
+      }
+      function validPortalGroup(data) {
+        let g = data.get('portal_group', {});
+        return isAdmin() && (!('portal_group' in data) || (g is map &&
+          g.keys().hasOnly(['title','ids','labels']) &&
+          g.title is string && g.title.size() > 0 && g.title.size() <= 120 &&
+          g.ids is list && g.labels is list && g.ids.size() >= 2 && g.ids.size() <= 8 &&
+          g.labels.size() == g.ids.size() && productId in g.ids &&
+          g.ids.toSet().size() == g.ids.size() && g.labels.toSet().size() == g.ids.size() &&
+          validVersion(g,0) && validVersion(g,1) && validVersion(g,2) && validVersion(g,3) &&
+          validVersion(g,4) && validVersion(g,5) && validVersion(g,6) && validVersion(g,7)));
+      }
       function validCorporatePublication(changed) {
         let data = request.resource.data;
         let options = data.get('corporate_options', []);
-        return (!changed.hasAny(['corporate_options']) ||
+        return (!changed.hasAny(['portal_group']) || validPortalGroup(data))
+          && (!changed.hasAny(['corporate_options']) ||
             (can('pricing') && options is list && options.size() <= 30))
           && (!changed.hasAny(['prices_signature', 'prices_published_at', 'pricing_summary'])
           || (can('pricing') && data.prices_signature is string && data.prices_signature.size() > 0

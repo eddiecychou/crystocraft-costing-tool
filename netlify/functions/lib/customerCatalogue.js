@@ -1,4 +1,5 @@
 import { priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
 import { optionPrices } from '../../../src/domain/corporateOptions.js'
 import { effectiveMarkup } from '../../../src/pricingCore.js'
 import { customerContext, privateJson, validId } from './customerAccess.js'
@@ -92,9 +93,14 @@ export function createCustomerCatalogueHandler(deps) {
       if (url.searchParams.get('range') === '1')
         return privateJson({ products: await deps.loadRange(id, ctx.profile) })
       if (view === 'proposal' && !id) return privateJson({ error: 'Choose a product.' }, 400)
-      const records = await deps.load(id, ctx.uid, view !== 'proposal')
-      const products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
+      const records = await deps.load(id, ctx.uid, view !== 'proposal', { groupDetail: view === 'products', sensitive: viewer.sensitive })
+      let products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
         .filter(Boolean)
+      if (view === 'products') {
+        const groups = new Map(records.map(({ product }) => [product.id, product.portal_group]))
+        attachVersions(products, groups, viewer.sensitive)
+      }
+      if (id) products = products.filter(p => p.id === id)
       if (view === 'proposal') return privateJson({ products: products.map(
         ({ id, name, status, active, heroImage, images }) => ({ id, name, status, active, heroImage, images })
       ) })
@@ -105,8 +111,18 @@ export function createCustomerCatalogueHandler(deps) {
 }
 const imageFields = ['file_url', 'caption', 'visibility', 'is_hero', 'sort_order', 'branded_for_customer_id']
 
-export async function loadCorporateCatalogue(db, id, uid, priced = true) {
+export async function loadCorporateCatalogue(db, id, uid, priced = true, { groupDetail = true, sensitive = true } = {}) {
   const docs = id ? [await db.doc('products/' + id).get()] : (await db.collection('products').get()).docs
+  // Only a direct detail visit needs peers. Never follow chains or use another buyer's prices.
+  if (id && groupDetail && priced && docs[0].exists && visibleCorporate(docs[0].data())) {
+    const group = docs[0].data().portal_group
+    if (validGroup(group, id)) {
+      const refs = group.ids.filter(pid => pid !== id).map(pid => db.doc('products/' + pid))
+      const peers = await db.getAll(...refs)
+      if (peers.length === refs.length && peers.every(d => d.exists && visibleCorporate(d.data()) &&
+          sameGroup(group, d.data().portal_group))) docs.push(...peers)
+    }
+  }
   const results = []
   // Batch only this authenticated buyer's price paths. getAll reduces round trips,
   // not the number of documents billed. A missing price must stay with its product.
@@ -117,7 +133,10 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true) {
     const fieldMask = visible.some(d => d.data().corporate_options?.length) ? ['tiers', 'markup'] : ['tiers']
     const [prices, galleries] = await Promise.all([
       priced ? db.getAll(...refs, { fieldMask }) : [],
-      Promise.all(visible.map(d => d.ref.collection('images').select(...imageFields).get())),
+      // Ordinary detail visits show prices and labels for siblings, not their galleries.
+      // Sensitive accounts need each sibling's screened image availability.
+      Promise.all(visible.map(d => id && id !== d.id && !sensitive
+        ? { docs: [] } : d.ref.collection('images').select(...imageFields).get())),
     ])
     const byPath = new Map(prices.map(d => [d.ref.path, d.data()]))
     if (priced && refs.some(ref => !byPath.has(ref.path))) throw new Error('Incomplete price read')

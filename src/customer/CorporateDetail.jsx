@@ -1,3 +1,4 @@
+import CorporateVersions from './CorporateVersions'
 import CorporateOptionPicker from './CorporateOptionPicker'
 import { optionKey, optionName } from '../domain/corporateOptions'
 import { useState } from 'react'
@@ -22,6 +23,10 @@ const downloadUrl = (fileUrl, filename) => imageDownloadUrl(fileUrl, filename ||
 
 export default function CorporateDetail({ profile }) {
   const { id } = useParams()
+  return <VersionDetail key={id} profile={profile} id={id} />
+}
+
+function VersionDetail({ profile, id }) {
   const { data, loading, error, retry } = useCustomerCatalogue(profile, id)
   const p = loading ? undefined : data?.products[0] || null
   const images = p?.images || []
@@ -57,7 +62,9 @@ export default function CorporateDetail({ profile }) {
     ...gallery.map(im => ({ url: im.file_url, caption: im.caption || '' })),
   ]
 
-  const line = { type: 'corporate', id: p.id, name: selected ? optionName(p.name, selected) : p.name,
+  const label = p.versions?.find(v => v.id === p.id)?.label
+  const name = label && !p.name.toLowerCase().includes(label.toLowerCase()) ? p.name + ' · ' + label : p.name
+  const line = { type: 'corporate', id: p.id, name: selected ? optionName(name, selected) : name,
     ...(selected && { option_key: optionKey(selected) }) }
   const inCart = cart?.has(line)
   const tierQtys = tiers.map(t => Number(t.quantity) || 0).filter(q => q > 0)
@@ -74,7 +81,7 @@ export default function CorporateDetail({ profile }) {
             <img src={displayHero} alt={p.name} className="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
                  onClick={() => setLightboxIndex(0)} />
           ) : <Package size={56} className="text-platinum" />}
-          <FavHeart item={{ type: 'corporate', has_options: !!selected, id: p.id, name: p.name, code: '', image: displayHero || '' }} className="absolute top-3 right-3" />
+          <FavHeart item={{ type: 'corporate', has_options: !!selected || !!p.versions, id: p.id, name: p.name, code: '', image: displayHero || '' }} className="absolute top-3 right-3" />
         </div>
         {/* One vertical rhythm down the right column (UI-POLISH §4.1) — the
             header (eyebrow + title + copy) then space-y-5 for the rest,
@@ -83,6 +90,9 @@ export default function CorporateDetail({ profile }) {
           <div>
             {p.category && <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">{p.category}</p>}
             <h1 className="text-xl md:text-2xl text-ink">{p.name}</h1>
+            {p.versions && <div className="mt-3">
+              <CorporateVersions versions={p.versions} current={p.id} profile={profile} rates={rates} />
+            </div>}
             {p.marketing_description && <p className="text-sm text-ink-70 leading-relaxed mt-3">{p.marketing_description}</p>}
             {p.description && <p className="text-sm text-ink-60 mt-2">{p.description}</p>}
           </div>

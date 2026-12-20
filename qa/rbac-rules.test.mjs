@@ -18,7 +18,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing'
 import {
-  doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc, updateDoc, serverTimestamp, writeBatch,
+  doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc, deleteField, updateDoc, serverTimestamp, writeBatch,
 } from 'firebase/firestore'
 import { ref as storageRef, uploadString } from 'firebase/storage'
 import { publishRangeCosting, setRangeCostingHold } from '../src/rangePersistence.js'
@@ -212,6 +212,18 @@ await ok('catalogue editors cannot change a publication', assertFails(updateDoc(
 await ok('catalogue editor cannot change option costs', assertFails(updateDoc(doc(supply, 'products/p1'), { corporate_options: [] })))
 await ok('pricing can configure product options', assertSucceeds(updateDoc(doc(broad, 'products/p1'), {
   corporate_options: [{ pattern:'Stars', without:0, with:4 }] })))
+const portalGroup = {title:'Demo',ids:['p1','p2','p3'],labels:['Set','Single','Deluxe']}
+for (const [role, client] of [['supply',supply],['pricing',broad]]) {
+  await ok(role+' cannot link products', assertFails(updateDoc(doc(client,'products/p1'), { portal_group: portalGroup })))
+}
+await ok('admin cannot create unrelated link', assertFails(setDoc(doc(admin,'products/unrelated'), {portal_group:portalGroup})))
+for (const [kind,patch] of Object.entries({
+  self:{ids:['p1','p1','p2']}, path:{ids:['p1','p2','bad/id']}, invalid:{labels:['A','B',1]},
+  mismatch:{labels:['A','B']}, overflow:{ids:Array.from({length:9},(_,i)=>'p'+i),labels:Array.from({length:9},(_,i)=>'v'+i)}
+})) await ok('reject malformed group '+kind,assertFails(updateDoc(doc(admin,'products/p1'),{portal_group:{...portalGroup,...patch}})))
+await ok('admin can link', assertSucceeds(updateDoc(doc(admin,'products/p1'), {portal_group:portalGroup})))
+await ok('staff cannot unlink', assertFails(updateDoc(doc(broad,'products/p1'), {portal_group:deleteField()})))
+await ok('admin can unlink', assertSucceeds(updateDoc(doc(admin,'products/p1'), {portal_group:deleteField()})))
 await ok('pricing can publish', assertSucceeds(updateDoc(doc(broad, 'products/p1'), { prices_signature: 'sample', prices_published_at: serverTimestamp() })))
 await ok('catalogue editors can still edit ordinary fields', assertSucceeds(updateDoc(doc(supply, 'products/p1'), { name: 'Updated widget' })))
 await ok('catalogue editors cannot drop pricing on replacement', assertFails(setDoc(doc(supply, 'products/p1'), { name: 'Overwritten' })))

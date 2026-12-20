@@ -16,7 +16,7 @@ export default function FavouritesPage({ profile }) {
     setChecking(item.id)
     try {
       const gift = (await loadCustomerCatalogue(item.id)).products.find(p => p.id === item.id)
-      if (gift && !gift.options?.length) cart?.add(item)
+      if (gift && !gift.options?.length && !gift.versions?.length) cart?.add(item)
       else navigate(to)
     } catch { navigate(to) }
     finally { setChecking(null) }

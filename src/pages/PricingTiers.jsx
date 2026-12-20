@@ -1,3 +1,4 @@
+import CorporateGroupEditor from '../components/CorporateGroupEditor'
 import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
 import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
@@ -82,7 +83,7 @@ function PricingTiersEditor({ id }) {
 
   useEffect(() => {
     getDoc(doc(db, 'products', id)).then(s => {
-      if (s.exists()) setProduct({ id: s.id, ...s.data() })
+      if (s.exists()) setProduct({ ...s.data(), id: s.id })
     })
   }, [id])
 
@@ -424,6 +425,8 @@ function PricingTiersEditor({ id }) {
         </form>
       </div>
 
+      {role === 'admin' && product && <CorporateGroupEditor product={product}
+        onSaved={group => setProduct(p => ({ ...p, portal_group: group }))} />}
       {product && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
         onBusy={setSavingOptions} onDirty={setOptionsDirty}
         onSaved={options => setProduct(p => ({ ...p, corporate_options: options }))} />}

@@ -142,6 +142,7 @@ Each entry: pages · logic modules · edge functions · collections · spec. Thi
 the fast path from a request to the exact code.
 
 ### Catalogue — Corp Gift products
+- [Corporate product groups](../plans/V8.20-CORPORATE-PRODUCT-GROUPS.md) — admin-only Portal versions in PricingTiers, product IDs and prices retained. See `corporateGroupSave.js`, `domain/corporateGroup.js` and `customerCatalogue.js`.
 - [Corporate product options](../plans/V8.20-CORPORATE-PRODUCT-OPTIONS.md) — pattern and packaging adjustments, portal comparison, independent enquiry choices.
 - [Corporate pricing coverage](../plans/V8.20-CORPORATE-PRICING-COVERAGE.md) — shared publication validation, automatic buyer tiers for missing documents, approval and currency checks, admin coverage and rules-first release order.
 - Pages: `Products.jsx`, `ProductDetail.jsx`, `ProductForm.jsx`, `MarketingCopyBulk.jsx` (Settings → Products → Marketing Copy), `BulkCategoryEditor.jsx`

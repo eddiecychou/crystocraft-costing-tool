@@ -9,7 +9,7 @@ export default async req => {
     initAdminApp()
     const db = getFirestore()
     return await createCustomerCatalogueHandler({ ...customerDependencies(db, getAuth()),
-      load: (id, uid, priced) => loadCorporateCatalogue(db, id, uid, priced),
+      load: (id, uid, priced, options) => loadCorporateCatalogue(db, id, uid, priced, options),
       loadBrandedImages: id => loadCorporateBrandedImages(db, id),
       loadFeaturedProducts: (corporate, rangeIds, profile) => loadFeaturedProducts(db, corporate, rangeIds, profile),
       hasBrandedImages: id => hasCorporateBrandedImages(db, id),

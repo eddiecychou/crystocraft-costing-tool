@@ -1,3 +1,5 @@
+import CorporateVersions from './CorporateVersions'
+import { versionCards } from '../domain/corporateGroup'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
@@ -37,9 +39,10 @@ export default function CorporateShop({ profile }) {
   })), [products, sensitive])
   const filtered = useMemo(() => {
     const base = coll ? collectionProducts(coll, products, 'corp_gift') : products
-    return base.filter(p => {
+    return versionCards(base, products).filter(p => {
       const q = search.toLowerCase()
-      const ms = !q || p.name?.toLowerCase().includes(q)
+      const ms = !q || p.group_title?.toLowerCase().includes(q) || p.name?.toLowerCase().includes(q) ||
+        p.versions?.some(v => (v.name + ' ' + v.label).toLowerCase().includes(q))
       if (!ms || (!coll && cat && p.category !== cat)) return false
       // Owner, 2026-08-07: "for the items that doesn't have enough fallback
       // images after the branded ones are taken out, it should be hidden
@@ -154,16 +157,17 @@ function CorpCard({ p, cur, rates, profile, images: initialImages }) {
         {isNew(p) && (
           <span className="absolute top-1.5 left-1.5 badge-active" title="New arrival">New</span>
         )}
-        <FavHeart item={{ type: 'corporate', has_options: !!p.options?.length, id: p.id, name: p.name, code: '', image: displayImage || '' }}
+        <FavHeart item={{ type: 'corporate', has_options: !!p.options?.length || !!p.versions, id: p.id, name: p.name, code: '', image: displayImage || '' }}
           className="absolute top-1.5 right-1.5" />
       </div>
       <div className="p-3 flex flex-col gap-1 flex-1">
-        <h3 className="text-sm leading-tight text-ink line-clamp-2" title={p.name}>{p.name}</h3>
+        <h3 className="text-sm leading-tight text-ink line-clamp-2" title={p.group_title || p.name}>{p.group_title || p.name}</h3>
         <p className="text-xs text-ink-60">{p.category}</p>
-        {p.options?.length > 0 && <p className="text-xs text-brand-600">{p.options.length} {p.options.length === 1 ? 'option' : 'options'}</p>}
-        {p.description && <p className="text-xs text-ink-60 line-clamp-2">{p.description}</p>}
+        {!p.versions && p.options?.length > 0 && <p className="text-xs text-brand-600">{p.options.length} {p.options.length === 1 ? 'option' : 'options'}</p>}
+        {!p.versions && p.description && <p className="text-xs text-ink-60 line-clamp-2">{p.description}</p>}
         <div className="mt-auto pt-1.5">
-          {fromPrice === undefined ? <span className="text-xs text-ink-60">…</span>
+          {p.versions ? <CorporateVersions versions={p.versions} profile={profile} rates={rates} />
+            : fromPrice === undefined ? <span className="text-xs text-ink-60">…</span>
             : fromPrice == null ? <span className="text-xs text-ink-60 italic">Enquire for pricing</span>
             : <span className="text-sm text-ink"><span className="text-xs text-ink-60">from </span>{fmtMoney(fromPrice, cur)}</span>}
         </div>

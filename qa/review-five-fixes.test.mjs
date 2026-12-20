@@ -161,3 +161,64 @@ test('linked lead communications update recent work and exclude quiet90; duplica
  const missing=projectCustomerActivity(customers,[],now);assert.equal(missing[0].historyState,'partial');assert.equal(quietCustomerIds(missing,90,now).size,0)
  assert.equal(projectCustomerActivity(customers,[{path:'marketing_contacts/lead',lastOutreachAt:ago(3)}],now)[0].lastContactAt,ago(3))
 })
+
+test('paired gifts expose only reciprocal, visible versions and the signed-in buyer’s prices', async () => {
+  const pair = {title:'Demo',ids:['set','solo'],labels:['With PU holder','Tracker only']}
+  const base = { product:{ ...product,id:'set',category:'Tech',portal_group:pair },
+    images:[{file_url:'set.jpg'}], price:{tiers:[{quantity:300,price_hkd:58},{quantity:1000,price_hkd:52}]} }
+  const solo = { product:{ ...product,id:'solo',name:'Tracker only',category:'Tech',portal_group:pair },
+    images:[{file_url:'solo.jpg'}], price:{tiers:[{quantity:200,price_hkd:40}],markup:5} }
+  const handler = createCustomerCatalogueHandler({ ...context, load:async (_,uid)=>{
+    assert.equal(uid,'buyer')
+    return [solo,base]
+  } })
+  async function visit(id='') {
+    const response = await handler(new Request('https://fictional.test/?view=products'+(id?'&id='+id:''),{headers:req().headers}))
+    assert.equal(response.status,200)
+    const {products} = await response.json()
+    assert.doesNotMatch(JSON.stringify(products),/SECRET|markup|portal_group|prices_signature/)
+    return products
+  }
+  const {versionCards} = await import('../src/domain/corporateGroup.js')
+  const list = await visit()
+  assert.deepEqual(versionCards(list,list).map(p=>p.id),['set'])
+  assert.deepEqual(versionCards([list[0]],list).map(p=>p.id),['set'])
+  const detail = await visit('solo')
+  assert.deepEqual(detail.map(p=>p.id),['solo'])
+  assert.deepEqual(detail[0].versions.map(v=>[v.id,v.price_hkd,v.quantity]),[['set',52,1000],['solo',40,200]])
+  assert.equal(detail[0].heroImage,'solo.jpg')
+  solo.price.tiers = []
+  assert.equal((await visit('set'))[0].versions[1].price_hkd,null)
+  solo.images[0].branded_for_customer_id = 'other'
+  assert.equal((await visit('set'))[0].versions,undefined)
+  solo.images[0].branded_for_customer_id = 'ours'
+  solo.product.portal_group = { ...pair,labels:['With PU holder','Different'] }
+  assert.ok((await visit()).every(p=>!p.versions))
+  solo.product.portal_group = pair
+  solo.product.active = false
+  assert.deepEqual(await visit('solo'),[])
+  assert.equal((await visit('set'))[0].versions,undefined)
+})
+
+test('eight ordered versions share one card and reject unsafe or stale group metadata',async()=>{
+  const {attachVersions,validGroup,versionCards}=await import('../src/domain/corporateGroup.js')
+  const ids=Array.from({length:8},(_,i)=>'gift-'+i)
+  const group={title:'Gift',ids,labels:ids.map((_,i)=>'Version '+i)}
+  assert.equal(validGroup(group,ids[7]),true)
+  for(const bad of [
+    {ids:[...ids,'extra'],labels:[...group.labels,'Extra']},
+    {ids:[...ids.slice(0,-1),'bad/id']}, {ids:[...ids.slice(0,-1),ids[0]]},
+    {labels:[...group.labels.slice(0,-1),' VERSION 0 ']}, {title:' '},
+  ]) assert.equal(validGroup({...group,...bad},ids[0]),false)
+  const groups=new Map(ids.map(id=>[id,group]))
+  const products=ids.map(id=>({id,name:id,category:'Demo',heroImage:id+'.png',tiers:[]})).reverse()
+  products[0].options=[{tiers:[{quantity:200,price_hkd:55}]},{tiers:[{quantity:100,price_hkd:42}]}]
+  attachVersions(products,groups,true)
+  assert.deepEqual(versionCards(products,products).map(p=>p.id),[ids[0]])
+  assert.deepEqual(products[0].versions.map(v=>v.id),ids)
+  assert.equal(products[0].versions[7].price_hkd,42)
+  const fresh=products.map(({id,heroImage,category,tiers})=>({id,heroImage,category,tiers}))
+  fresh[0].category='Other'
+  attachVersions(fresh,groups,true)
+  assert.equal(versionCards(fresh,fresh).length,8)
+})
