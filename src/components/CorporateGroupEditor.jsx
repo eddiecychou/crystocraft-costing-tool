@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { collection, getDocsFromServer, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -7,6 +8,15 @@ import { visibleCorporate } from '../domain/corporatePublication'
 import { saveCorporateGroup } from '../corporateGroupSave'
 
 const blank = () => ({ id: '', label: '' })
+
+function EditProductLink({ id, label }) {
+  if (!validGroupId(id)) return null
+  return <Link to={'/products/'+id+'/edit'} target="_blank" rel="noopener noreferrer"
+    className="btn-secondary shrink-0 text-xs px-3 min-h-11 sm:min-h-9"
+    aria-label={'Edit product ' + label + ' (opens in a new tab)'} title="Edit product in a new tab">
+    Edit product <ExternalLink size={14} aria-hidden="true" />
+  </Link>
+}
 
 export default function CorporateGroupEditor({ product, onSaved }) {
   const [choices, setChoices] = useState(null)
@@ -53,13 +63,16 @@ export default function CorporateGroupEditor({ product, onSaved }) {
     {choices === null ? <>
       {current && <>
         <p className="font-medium">{current.title}</p>
-        {current.ids.map((id,i) => <Link className="block text-brand-600" key={id} to={'/products/'+id}>
-          {i+1}. {current.labels[i]} {id === product.id ? '(this product)' : '→'}
-        </Link>)}
+        {current.ids.map((id,i) => <div key={id} className="flex items-center justify-between gap-3">
+          <Link className="min-w-0 break-words text-brand-600" to={'/products/'+id}>
+            {i+1}. {current.labels[i]} {id === product.id ? '(this product)' : '→'}
+          </Link>
+          <EditProductLink id={id} label={current.labels[i]} />
+        </div>)}
       </>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => act(edit)}>
-          {current ? 'Edit versions' : 'Link another version'}
+        <button type="button" className="btn-secondary px-3 sm:px-5" disabled={busy} onClick={() => act(edit)}>
+          {current ? 'Manage grouped products' : 'Link another version'}
         </button>
         {current && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
           if (window.confirm('Show all versions as separate cards? Prices and records will stay unchanged.')) act(() => save(null))
@@ -81,7 +94,8 @@ export default function CorporateGroupEditor({ product, onSaved }) {
           </label>
           <label>Buyer label {i+1}<input className="input w-full" required maxLength={60} value={r.label}
             onChange={e=>change(i,{label:e.target.value})} /></label>
-          <div className="flex gap-4 text-brand-600 text-xs">
+          <div className="md:col-span-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-brand-600 text-xs">
+            <EditProductLink id={r.id} label={r.label.trim() || String(i+1)} />
             {i>0 && <button type="button" onClick={()=>{const copy=[...rows]; copy.splice(i-1,0,...copy.splice(i,1)); setRows(copy)}}>Move up</button>}
             {rows.length>2 && r.id!==product.id && <button type="button" onClick={()=>setRows(rows.filter((_,j)=>j!==i))}>Remove version</button>}
           </div>
