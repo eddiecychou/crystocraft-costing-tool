@@ -89,3 +89,35 @@ test('cost breaks reject incomplete inputs and keep quote adjustments in quote c
   const line = {quote_cost_breaks:capture(part),tooling_cost_hkd:200,gift_options:{pattern:{cost:1}}}
   assert.equal(tierCost(line,500,8,10).cost,(16*1.1+200/500)/8+1)
 })
+
+import { configureGift } from '../src/giftVariations.js'
+import { giftPriceIssue, giftOrderPriceIssue } from '../src/quoteGiftPricing.js'
+import { quoteItemToOrderLine } from '../src/rangeQuote.js'
+
+test('all exported breaks need prices, while PI reviews the first included break only',()=>{
+  const selected={...gift(300,25),gift_choice:'selected'}
+  const option={...gift(300,''),gift_choice:'option'}
+  for (const value of [null,'',0,'0',-1,Infinity,NaN,0.001]) {
+    const line={...selected,tiers:[...selected.tiers,{quantity:500,price:value}]}
+    assert.match(giftPriceIssue([line]),/Price required.*tier 2/)
+    assert.equal(giftPriceIssue([line],true),'')
+    assert.match(giftPriceIssue([gift(200,value)],true),/Price required/)
+  }
+  assert.match(giftPriceIssue([selected,option]),/Price required/)
+  assert.equal(giftPriceIssue([selected,option],true),'')
+  assert.match(giftPriceIssue([gift(0,1)]),/Quantity required/)
+  assert.equal(giftPriceIssue([{is_custom:true,tiers:[{quantity:1,price:0}]}]),'')
+  assert.match(giftOrderPriceIssue([{line_type:'corp_gift',qty_ordered:200,unit_price:0}]),/PI line 1/)
+  assert.equal(giftOrderPriceIssue([{line_type:'ad_hoc',unit_price:0}]),'')
+})
+
+test('positive legacy gift prices carry over and options cannot supply the entire missing base',()=>{
+  for(const legacy of [{quantity:10,price_hkd:5.25},{tiers:[{quantity:10,price_hkd:5.25}]}]){
+    const line={product_id:'legacy',...legacy}
+    assert.equal(giftPriceIssue([line]),'')
+    assert.equal(quoteItemToOrderLine(line,0).unit_price,5.25)
+  }
+  const item=gift(100,'')
+  const [boxed]=configureGift([item],item,{options:{packaging:{label:'Box',price:3}},alternatives:false})
+  assert.match(giftPriceIssue([boxed]),/Price required/)
+})

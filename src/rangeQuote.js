@@ -1,5 +1,6 @@
+import { giftTiers } from './quoteGiftPricing.js'
 import { buildRangeSku } from './rangeSku.js'
-import { quoteLineName } from './giftVariations.js'
+import { quoteLineName, isGiftItem } from './giftVariations.js'
 
 // A Crystocraft Range design can have several differently priced SKUs. A quote must
 // select and snapshot one variant, never silently price the whole design from
@@ -125,7 +126,7 @@ export function rangeQuoteItem(choice, quoteCurrency, rates) {
 // Keep the source collection and exact SKU when a client quote becomes a PI.
 // Older quote rows lacked product_collection and were corporate gifts.
 export function quoteItemToOrderLine(item, index) {
-  const tier = (item.tiers || [])[0] || { quantity: '', price: '' }
+  const tier = isGiftItem(item) ? giftTiers(item)[0] : item.tiers?.[0] || { quantity: '', price: '' }
   const isCatalogue = !item.is_custom && !!item.product_id
   const isRange = isCatalogue && item.product_collection === 'range_products'
   return {

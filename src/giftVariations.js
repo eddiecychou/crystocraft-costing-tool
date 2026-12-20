@@ -72,9 +72,11 @@ export function optionAdjustment(options, field) {
 // retaining manual selling-price edits and the original supplier cost snapshot.
 export function configuredTiers(item, options) {
   const delta = optionAdjustment(options,'price') - optionAdjustment(item.gift_options,'price')
-  const tiers = item.tiers?.length ? item.tiers : [{quantity:item.quantity || 200,price:item.price_hkd || 0}]
+  const tiers = item.tiers?.length ? item.tiers : [{quantity:item.quantity ?? '',price:item.price ?? item.price_hkd ?? ''}]
   return tiers.map(tier => {
     const saved = Number(tier.price ?? tier.price_hkd ?? 0)
+    // A packaging surcharge alone is not a selling price for an unpriced gift.
+    if (saved === 0) return { ...tier }
     const price = delta === 0 ? saved : Number((saved + delta).toFixed(6))
     if (!Number.isFinite(price) || price < 0) throw new Error('Check the adjustments. A tier price would be invalid.')
     return { ...tier, price }

@@ -1,3 +1,4 @@
+import { giftTiers, giftTierIssue } from '../../quoteGiftPricing.js'
 import { useState, Fragment } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -21,7 +22,8 @@ function marginColor(m) {
 export default function QuoteItem({ item, quoteCurrency, customerId, rates, heroImage, onTiersChange, onUnitChange, onImageChange, onItemRemarksChange, onNameChange, onVariation, onConfigure, onSelectOption, onRangeVariation, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const currency = quoteCurrency || 'HKD'
-  const baseTiers = (item.tiers || [{ quantity: item.quantity || 200, price: item.price_hkd || 0, currency }])
+  const baseTiers = isGiftItem(item) ? giftTiers(item).map(t => ({ ...t, currency: t.currency || currency }))
+    : (item.tiers || [{ quantity: item.quantity || 200, price: item.price_hkd || 0, currency }])
     .map(t => ({ ...t, price: t.price ?? t.price_hkd ?? 0, currency: t.currency || currency }))
 
   const [showImgPicker, setShowImgPicker] = useState(false)
@@ -38,14 +40,14 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
   const hasTooling = item.tooling_cost_hkd > 0
 
   function updateTier(index, field, value, commit = false) {
-    const parsed = field === 'remarks' || (!commit && value === '') ? value : Number(value)
+    const parsed = field === 'remarks' || (value === '' && (!commit || isGiftItem(item))) ? value : Number(value)
     const updated = tiers.map((t, i) => i === index ? { ...t, [field]: parsed } : t)
     if (commit && field === 'quantity') updated.sort((a, b) => a.quantity - b.quantity)
     onTiersChange(updated)
   }
 
   function addTier() {
-    onTiersChange([...tiers, { quantity: 0, price: 0, currency }])
+    onTiersChange([...tiers, isGiftItem(item) ? { quantity: '', price: '', currency } : { quantity: 0, price: 0, currency }])
   }
 
   function removeTier(index) {
@@ -129,6 +131,7 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
             {isGiftItem(item) && <>
               {item.gift_pair ? <p className="mt-1 text-sm font-medium text-brand-700">{item.gift_variation}</p>
                 : <GiftVariation item={item} onSave={onVariation} />}
+              {item.quote_cost_incomplete && <p className="mt-1 text-xs text-amber-800">Margin unavailable. Check the components and preferred supplier quotes.</p>}
               {costBreaks?.minimum > 0 && tiers.some(t => t.quantity > 0 && t.quantity < costBreaks.minimum) &&
                 <p className="mt-1 text-xs text-amber-800">Estimated below {costBreaks.minimum.toLocaleString()} {item.product_unit || 'pcs'}. Confirm the supplier minimum before quoting.</p>}
               {onConfigure && <GiftConfiguration {...{item, currency, baseCost, minimumCost, onConfigure, onSelectOption}} />}
@@ -155,6 +158,7 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
           </thead>
           <tbody>
             {tiers.map((tier, i) => {
+              const issue = isGiftItem(item) && giftTierIssue(tier)
               const livePrice = tier.price
               const { cost: tierAllIn, margin, belowMinimum } = tierCost(item, tier.quantity, rate, livePrice)
               const colSpan = 2 + (recurringCost != null ? 2 : 0) + 2
@@ -166,6 +170,7 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                       <input
                         type="number" min="1" aria-label={`Quantity for tier ${i + 1}`}
                         className="input py-1 w-20 text-sm"
+                        aria-invalid={issue === 'Quantity required'}
                         value={tier.quantity ?? ''}
                         onChange={e => updateTier(i, 'quantity', e.target.value)}
                         onBlur={e => {
@@ -186,15 +191,18 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                         <span className="quote-unit text-xs text-ink-60 w-16">{item.product_unit || 'pcs'}</span>
                       )}
                     </div>
+                    {issue === 'Quantity required' && <p className="mt-1 text-xs text-amber-800">{issue}</p>}
                   </td>
                   <td data-label={`Unit price (${currency})`} className="pr-2 pt-1.5 pb-0">
                     <input
                       type="number" step="0.01" min="0" aria-label={`Unit price (${currency}) for tier ${i + 1}`}
                       className="input py-1 w-20 sm:w-28 text-sm"
+                      aria-invalid={issue === 'Price required'}
                       value={tier.price ?? ''}
                       onChange={e => updateTier(i, 'price', e.target.value)}
                       onBlur={e => { if (e.target.value === '') updateTier(i, 'price', e.target.value, true) }}
                     />
+                    {issue === 'Price required' && <p className="mt-1 text-xs text-amber-800">{issue}</p>}
                   </td>
                   {recurringCost != null && (
                     <td data-label="All-in cost" className="quote-tier-cost text-right pt-1.5 pb-0 whitespace-nowrap text-xs text-ink-60">
@@ -203,13 +211,13 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                   )}
                   {recurringCost != null && (
                     <td data-label="Margin" className="text-right pt-1.5 pb-0 whitespace-nowrap">
-                      {margin != null ? (
+                      {!issue && margin != null ? (
                         <span className={`text-xs font-semibold ${marginColor(margin)}`}>{belowMinimum && '≈ '}{margin.toFixed(1)}%</span>
                       ) : <span className="text-xs text-platinum">—</span>}
                     </td>
                   )}
                   <td data-label={`Subtotal (${currency})`} className="text-right pt-1.5 pb-0 font-semibold text-ink whitespace-nowrap">
-                    {((livePrice || 0) * (tier.quantity || 0)).toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {issue ? '—' : ((livePrice || 0) * (tier.quantity || 0)).toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td className="quote-tier-actions pl-2 pt-1.5 pb-0 text-center">
                     {tiers.length > 1 && (

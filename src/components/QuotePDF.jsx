@@ -1,3 +1,4 @@
+import { giftPriceIssue } from '../quoteGiftPricing.js'
 import { quoteOptionName, selectionIssue, includedInPI } from '../giftVariations.js'
 import { comparisonDetails, quoteRows, totalCaption, firstTier, tierAmount, optionLetter, quantityLabel } from '../quoteComparison.js'
 import { asOcDate, formatOcDate } from '../ocTime.js'
@@ -282,6 +283,8 @@ function comparison(options, number, cur, includeTotal) {
 }
 
 export default function QuotePDF({ quote, items, includeTotal = false }) {
+  const issue = giftPriceIssue(items)
+  if (issue) throw new Error(issue)
   const cur = quote.quote_currency || 'HKD'
   const clientName  = quote.client_name || '—'
   const contactLine = [quote.contact_name, quote.contact_email].filter(Boolean).join('   ·   ') || '—'

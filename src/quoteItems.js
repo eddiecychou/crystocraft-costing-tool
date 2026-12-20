@@ -1,7 +1,8 @@
-import { collection, doc, getDocsFromServer, orderBy, query, runTransaction, serverTimestamp } from 'firebase/firestore'
+import { collection, doc, getDocFromServer, getDocsFromServer, orderBy, query, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase'
 import { costToHKD, isPositiveExchangeRate, normalizeCostCurrency } from './costCurrency'
 import { HKD_ONLY, loadConfiguredExchangeRates } from './configuredExchangeRates'
+import { standardQuoteTiers } from './domain/corporatePublication.js'
 import { captureCostBreaks, linkedQuotePair } from './quoteGiftPair.js'
 import { isGiftItem, variationKey } from './giftVariations.js'
 import { isQuoteChoiceSaved } from './quoteProductSearch'
@@ -52,19 +53,35 @@ function requireQuoteRate(currency, rates, name) {
   return rate
 }
 
+// Only a new catalogue selection uses today's reference. Saved quote lines,
+// including intentional variations, keep their own negotiated prices and FX.
+async function corporateReference(ref, referenceTiers) {
+  // The picker already has the publication. Its reuse check compares these
+  // tiers too. Only callers without a picker snapshot need a parent read.
+  if (referenceTiers === undefined) {
+    const snapshot = await getDocFromServer(ref)
+    if (!snapshot.exists()) throw Error('Product unavailable')
+    referenceTiers = standardQuoteTiers({ ...snapshot.data(), id: snapshot.id })
+  }
+  if (referenceTiers !== null) return referenceTiers
+  const legacy = await getDocsFromServer(query(collection(ref, 'pricing_tiers'), orderBy('quantity')))
+  return legacy.docs.map(tier => tier.data())
+}
+
 async function prepareCorporateChoice(choice, currency, rates, pair) {
   let tiers, parts
   try {
-    const [tierSnapshot, componentSnapshot] = await Promise.all([
-      getDocsFromServer(query(collection(db, 'products', choice.id, 'pricing_tiers'), orderBy('quantity'))),
-      getDocsFromServer(collection(db, 'products', choice.id, 'components')),
+    const ref = doc(db, 'products', choice.id)
+    const [reference, componentSnapshot] = await Promise.all([
+      corporateReference(ref, choice.referenceTiers),
+      getDocsFromServer(collection(ref, 'components')),
     ])
-    tiers = tierSnapshot.docs.map(tier => tier.data())
+    tiers = reference
     parts = await Promise.all(componentSnapshot.docs.map(async component => {
       const quotes = await getDocsFromServer(collection(component.ref, 'supplier_quotes'))
       const preferred = quotes.docs.filter(quote => quote.data().is_preferred)
       const qty = Number(component.data().qty_per_product ?? 1)
-      return { preferred: preferred[0]?.data(), unit: component.data().unit, qty: pair ? qty : qty || 1, componentId: component.id,
+      return { preferred: preferred[0]?.data(), unit: component.data().unit, qty, componentId: component.id,
         preferredId: preferred.length === 1 ? preferred[0].id : null }
     }))
   } catch {
@@ -85,7 +102,7 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
     // infer a unit from an individual part of a multi-component BOM.
     product_unit: choice.unit || (pair && parts.length === 1 && parts[0].qty === 1 && parts[0].unit === 'set' ? 'set' : 'pcs'),
     tiers: tiers.length ? tiers.map(tier => {
-      const hkd = tier.price_hkd || 0
+      const hkd = tier.price_hkd ?? ''
       let price = hkd
       // A legacy sell_price in the quote currency is already the selling price.
       if (tier.sell_currency === currency && tier.sell_price != null) price = tier.sell_price
@@ -94,8 +111,8 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
       }
       if (!Number.isFinite(Number(price))) throw new Error(`Cannot add ${choice.name}. A tier price is invalid.`)
       if (pair && !(Number(price) > 0)) throw new Error('Check the selling price for ' + choice.name + ' before comparing.')
-      return { quantity: tier.quantity || 200, price, currency }
-    }) : [{ quantity: 200, price: 0, currency }],
+      return { quantity: tier.quantity ?? '', price: Number(price) > 0 ? price : '', currency }
+    }) : [{ quantity: '', price: '', currency }],
     status: choice.status || 'active',
   }
   const costs = parts.flatMap(({ preferred, qty }) => {
@@ -148,7 +165,14 @@ async function prepareCatalogueLines(itemsRef, choices, currency, rates, pair) {
       row.gift_pair = { title: pair.group.title, ids: pair.group.ids }
       row.gift_variation = pair.group.labels[index]
       row.gift_choice = 'option'
+    }
+    // The margin and minimum must not depend on how a version was picked.
+    // Single products can still be quoted manually without a complete BOM.
+    try {
       row.quote_cost_breaks = captureCostBreaks(parts, supplierRates, row.product_name)
+    } catch (error) {
+      if (pair) throw error
+      return { ref, data: { ...row, unit_cost_hkd: null, tooling_cost_hkd: null, quote_cost_incomplete: true } }
     }
     return { ref, data: { ...row, unit_cost_hkd: unit || null, tooling_cost_hkd: tooling || null } }
   })

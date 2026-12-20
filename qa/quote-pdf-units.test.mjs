@@ -234,3 +234,8 @@ test('two linked listings export one tracker comparison and only the selected to
   assert.equal(bytes.subarray(0,5).toString(), '%PDF-')
   if (process.env.GIFT_QA) await writeFile(join(process.env.GIFT_QA,'tracker.pdf'), bytes)
 })
+
+test('PDF refuses a zero even on the second quantity of a Corporate Gift',()=>{
+  const item={product_id:'folio',product_name:'Folio',tiers:[{quantity:300,price:100},{quantity:500,price:0}]}
+  assert.throws(()=>QuotePDF({quote,items:[item]}),/Price required for Folio, tier 2/)
+})

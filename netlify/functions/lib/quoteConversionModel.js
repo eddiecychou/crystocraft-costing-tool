@@ -1,3 +1,4 @@
+import { giftPriceIssue, giftOrderPriceIssue } from '../../../src/quoteGiftPricing.js'
 import { createHash } from 'node:crypto'
 import {
   normOrder,
@@ -23,7 +24,7 @@ export const digest = (value) => createHash('sha256').update(value).digest('hex'
 export const sourceToken = (quote, items) => digest(quoteSourceCanonical(quote, items))
 export const valueToken = (value) => digest(conversionCanonical(value))
 export function checkQuote(quote, items, lines = []) {
-  const issue = selectionIssue(items)
+  const issue = selectionIssue(items) || giftPriceIssue(items, true) || giftOrderPriceIssue(lines)
   if (issue) throw new QuoteConversionError(issue)
   // Older tabs may still post every option. Reject the entire conversion
   // instead of silently dropping lines after the user has reviewed totals.

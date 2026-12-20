@@ -257,3 +257,14 @@ test('linked tracker workbook uses the chosen record and excludes internal BOM c
   assert.deepEqual(ws.getCell('G16').value, {formula:'G14',result:12000})
   if (process.env.GIFT_QA) await writeFile(join(process.env.GIFT_QA,'tracker.xlsx'), bytes)
 })
+
+test('the export dialog prevents preview, PDF and Excel for unpriced gifts',async()=>{
+  const host=document.createElement('div')
+  const root=createRoot(host)
+  const item={product_id:'folio',product_name:'Folio',tiers:[{quantity:100,price:0}]}
+  try {
+    await act(async()=>root.render(React.createElement(QuoteExport,{quote:{},items:[item]})))
+    assert.match(host.textContent,/Price required for Folio/)
+    assert.doesNotMatch(host.textContent,/Download|Preview/)
+  } finally {await act(async()=>root.unmount())}
+})

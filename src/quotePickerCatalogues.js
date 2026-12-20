@@ -1,14 +1,17 @@
+import { standardQuoteTiers } from './domain/corporatePublication.js'
 import { collection, doc, getDocFromServer, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from './firebase'
 import { createPickerLoader } from './hooks/usePickerRows'
 import { rangeQuoteChoices } from './rangeQuote'
 
 function giftChoice(snapshot) {
-  const { name, category, description, heroImage, unit, status, active, portal_group: group } = snapshot.data()
+  const product = snapshot.data()
+  const { name, category, description, heroImage, unit, status, active, portal_group: group } = product
+  const referenceTiers = standardQuoteTiers({ ...product, id: snapshot.id })
   // Firestore map keys have no defined order. Compare only the version fields.
   const portal_group = group && { title: group.title, ids: group.ids, labels: group.labels }
   return { id: snapshot.id, name, category, description, heroImage, unit, status,
-    active, portal_group, source: 'products', key: 'products:' + snapshot.id }
+    active, portal_group, referenceTiers, source: 'products', key: 'products:' + snapshot.id }
 }
 
 async function colorNames(docs) {

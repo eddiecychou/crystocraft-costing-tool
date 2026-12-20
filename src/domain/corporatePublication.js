@@ -125,3 +125,16 @@ export function portalPrice(publication, account, groups) {
   if (publication.mode === 'fixed') return publication.fixed
   return priceFromPublication(publication.basis, account, groups)
 }
+
+// Quote starting prices use the standard markup and the last publication.
+// An empty array means manual pricing. Only legacy products without any
+// publication metadata may use their standalone selling tiers (null).
+export function standardQuoteTiers(product) {
+  const publication = portalPublication(product)
+  if (publication) {
+    const price = portalPrice(publication, null, [])
+    return price ? price.tiers.sort((a,b) => a.quantity - b.quantity) : []
+  }
+  return product.prices_published_at != null || product.prices_signature != null ||
+    product.pricing_summary != null ? [] : null
+}

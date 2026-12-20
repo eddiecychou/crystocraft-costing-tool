@@ -66,7 +66,9 @@ function Editor({ item, currency, baseCost, minimumCost, onConfigure, close }) {
     <div className="my-4 p-3 bg-ivory text-sm space-y-1">
       {tiers?.map((tier,i)=><div key={i} className="flex justify-between gap-2">
         <span>{tier.quantity} {item.product_unit || 'pcs'}</span>
-        <strong>{currency} {tier.price.toLocaleString('en-HK',{minimumFractionDigits:2,maximumFractionDigits:6})} / unit</strong>
+        <strong>{Number(tier.price ?? tier.price_hkd) > 0
+          ? currency + ' ' + Number(tier.price ?? tier.price_hkd).toLocaleString('en-HK',{minimumFractionDigits:2,maximumFractionDigits:6}) + ' / unit'
+          : 'Price required'}</strong>
       </div>)}
       <p className="text-xs text-ink-70">{item.quote_cost_breaks ? 'See each quantity’s BOM cost and margin on the quotation after applying.' : cost == null ? 'Base cost unavailable · margin unknown' : 'Internal unit cost before tooling · '+currency+' '+cost.toFixed(2)}</p>
     </div>

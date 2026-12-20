@@ -1,3 +1,4 @@
+import { giftPriceIssue, giftOrderPriceIssue } from '../quoteGiftPricing.js'
 import { selectionIssue, includedInPI } from '../giftVariations.js'
 import { createPickerLoader } from '../hooks/usePickerRows'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -361,7 +362,7 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
         const recovery=await quoteConversionAction(fromQuoteId)
         if(!alive)return null
         if(recovery.source_token!==token)throw new Error('The quote changed while it was loading. Retry to review its current details.')
-        const issue=quote.quote_type==='uploaded'?'This quote has no product lines to convert — it\'s an uploaded document.':items.some(hasIncompleteRangeLine)?'A Crystocraft Range line has no quantity or positive price. Complete the quote before converting it to a PI.':selectionIssue(items)
+        const issue=quote.quote_type==='uploaded'?'This quote has no product lines to convert — it\'s an uploaded document.':items.some(hasIncompleteRangeLine)?'A Crystocraft Range line has no quantity or positive price. Complete the quote before converting it to a PI.':selectionIssue(items) || giftPriceIssue(items, true)
         if(issue&&!recovery.active&&!recovery.latest&&!recovery.legacy)throw new Error(issue)
         // Firestore's default ID order would shuffle separately saved colours.
         // Follow the quote editor's drag order and then creation time.
@@ -686,6 +687,8 @@ function ShipmentEditor({ uid, onCreateOrder, initialDraft, originalFile, create
       if (!v.ok) { setExtractError(v.errors.map(x => x.message).join(' · ')); return }
 
       if(hasQuoteSource){
+        const priceIssue = giftOrderPriceIssue(lines)
+        if (priceIssue) { setExtractError(priceIssue); return }
         try{
           const saved=await quoteConversionAction(fromQuoteId,'prepare',{
             expected_revision:quoteRecovery.revision,expected_source:quoteSource.current,

@@ -75,6 +75,7 @@ beforeEach(async () => {
       setDoc(doc(db, 'users/quote-editor-restricted'), { role: 'staff', modules: ['quotes'] }),
       setDoc(doc(db, quotePath), header), setDoc(doc(db, itemPath, 'original'), original),
       setDoc(doc(db, ratePath), { USD: 9.1, EUR: 12 }),
+      setDoc(doc(db, 'products/fixture-gift'), {name: corporate.name}),
       setDoc(doc(db, 'products/fixture-gift/pricing_tiers/tier'), { quantity: 100, price_hkd: 94.5 }),
       setDoc(doc(db, 'products/fixture-gift/components/part'), { qty_per_product: 2 }),
       setDoc(doc(db, 'products/fixture-gift/components/part/supplier_quotes/vendor'), {
@@ -450,6 +451,7 @@ test('linked tracker comparison freezes two BOMs, quantity breaks and the explic
     await updateDoc(doc(db,quotePath),{quote_currency:'HKD',item_count:1})
     await updateDoc(doc(db,ratePath),{RMB:1.1})
     for(const id of group.ids){
+      await setDoc(doc(db,'products/'+id),{name:'Demo '+id,portal_group:group})
       await setDoc(doc(db,'products/'+id+'/pricing_tiers/one'),{quantity:300,price_hkd:id==='kit'?58:40})
       await setDoc(doc(db,'products/'+id+'/components/device'),{qty_per_product:1})
       await setDoc(doc(db,'products/'+id+'/components/device/supplier_quotes/vendor'),{
@@ -464,9 +466,15 @@ test('linked tracker comparison freezes two BOMs, quantity breaks and the explic
   const base=await writerA.loadQuoteDocument('fixture-quote')
   const prepare=()=>writerA.prepareQuoteDraftProducts(base.quote,base.items,[...choices].reverse(),true)
   const independent=await writerA.prepareQuoteDraftProducts(base.quote,base.items,choices)
-  assert.ok(independent.every(r=>!r.gift_pair&&!r.quote_cost_breaks&&includedInPI(r)))
+  assert.ok(independent.every(r=>!r.gift_pair&&includedInPI(r)))
   const rows=await prepare()
   assert.deepEqual(rows.map(r=>r.product_id),group.ids)
+  assert.deepEqual(independent.map(r=>r.quote_cost_breaks),rows.map(r=>r.quote_cost_breaks))
+  for(const [i,line] of independent.entries()){
+    for(const qty of [200,300,500,1000]){
+      assert.deepEqual(tierCost(line,qty,1,56),tierCost(rows[i],qty,1,56))
+    }
+  }
   assert.match(selectionIssue(rows),/Choose one/)
   assert.doesNotMatch(JSON.stringify(rows),/Supplier private/)
   const items=[...base.items,...setGiftMode(rows,rows[0],true,rows[0].id)]
@@ -507,4 +515,66 @@ test('linked tracker comparison freezes two BOMs, quantity breaks and the explic
   assert.match(selectionIssue(single.items),/Choose one/)
   assert.deepEqual(single.items[1].quote_cost_breaks,kit.quote_cost_breaks)
   await assert.rejects(writerA.prepareQuoteDraftProducts(reloaded.quote,reloaded.items,choices,true),/reselect/)
+})
+
+test('ordinary gift uses published quantities, saved prices and quantity-specific margins after reloading',async()=>{
+  const {tierCost}=await import('../src/quoteGiftPair.js')
+  const {costSignature}=await import('../src/domain/corporatePublishPreview.js')
+  const {giftPriceIssue}=await import('../src/quoteGiftPricing.js')
+  const supplier={is_preferred:true,unit_cost:50,unit_cost_currency:'HKD',moq:300,
+    volume_tiers:[{min_qty:500,unit_cost:40}]}
+  const reference=[{quantity:300},{quantity:500}]
+  const publish={prices_published_at:new Date(),prices_signature:costSignature(reference,
+    [{qty_per_product:1,preferred_quote:supplier}],[],{HKD:1}),
+    pricing_summary:[{quantity:300,price_hkd:100},{quantity:500,price_hkd:80}]}
+  const path='products/fixture-gift'
+  await asAdmin(async db=>{
+    await updateDoc(doc(db,quotePath),{quote_currency:'HKD'})
+    await updateDoc(doc(db,path),publish)
+    await setDoc(doc(db,path+'/pricing_tiers/tier'),{quantity:100})
+    await setDoc(doc(db,path+'/components/part'),{qty_per_product:1})
+    await setDoc(doc(db,path+'/components/part/supplier_quotes/vendor'),supplier)
+  })
+  const base=await writerA.loadQuoteDocument('fixture-quote')
+  const prepare=async()=> (await writerA.prepareQuoteDraftProducts(base.quote,[],[corporate]))[0]
+  const line=await prepare()
+  assert.deepEqual(line.tiers.map(t=>[t.quantity,t.price]),[[300,100],[500,80]])
+  assert.equal(giftPriceIssue([line]),'')
+  assert.equal(tierCost(line,500,1,80).margin,50)
+  assert.equal(tierCost(line,299,1,100).belowMinimum,true)
+  assert.equal(tierCost(line,300,1,100).belowMinimum,false)
+  line.tiers[0].price=87.25
+  await writerA.commitQuoteDocument(base,{...base,items:[line]})
+  await asAdmin(async db=>{
+    const fixed={kind:'fixed-hkd-v1',product_id:corporate.id,quantity:200,price_hkd:90,lead_time_days:null}
+    await updateDoc(doc(db,path),{prices_signature:JSON.stringify(fixed),pricing_summary:[{quantity:200,price_hkd:90}]})
+    await updateDoc(doc(db,path+'/components/part/supplier_quotes/vendor'),{unit_cost:65,volume_tiers:[]})
+  })
+  assert.deepEqual((await prepare()).tiers,[{quantity:200,price:90,currency:'HKD'}])
+  const [saved]=(await writerB.loadQuoteDocument('fixture-quote')).items
+  assert.equal(saved.tiers[0].price,87.25)
+  assert.equal(tierCost(saved,500,1,80).margin,50)
+  await asAdmin(db=>updateDoc(doc(db,path),{prices_signature:'invalid'}))
+  assert.equal((await prepare()).tiers[0].price,'')
+})
+
+test('incomplete gift stays editable and blank, with no margin on a partial BOM',async()=>{
+  const {giftPriceIssue}=await import('../src/quoteGiftPricing.js')
+  const {tierCost}=await import('../src/quoteGiftPair.js')
+  await asAdmin(async db=>{
+    await setDoc(doc(db,'products/fixture-gift/pricing_tiers/tier'),{quantity:300})
+    await setDoc(doc(db,'products/fixture-gift/components/missing'),{qty_per_product:1})
+  })
+  const base=await writerA.loadQuoteDocument('fixture-quote')
+  const [line]=await writerA.prepareQuoteDraftProducts(base.quote,[],[corporate])
+  assert.equal(line.quote_cost_incomplete,true)
+  assert.equal(tierCost(line,300,9.45,80).margin,null)
+  await writerA.commitQuoteDocument(base,{...base,items:[line]})
+  const saved=await writerB.loadQuoteDocument('fixture-quote')
+  assert.equal(saved.items[0].tiers[0].price,'')
+  assert.match(giftPriceIssue(saved.items),/Price required/)
+  const draft=structuredClone(saved)
+  draft.items[0].tiers[0].price=17.25
+  await writerB.commitQuoteDocument(saved,draft)
+  assert.equal(giftPriceIssue((await writerA.loadQuoteDocument('fixture-quote')).items),'')
 })

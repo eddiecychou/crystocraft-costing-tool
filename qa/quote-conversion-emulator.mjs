@@ -989,3 +989,21 @@ for (const selected of ['kit','solo']) test('PI preserves only the selected link
   assert.doesNotMatch(JSON.stringify(row),/12345|quote_cost_breaks|gift_pair/)
   assert.equal(await count('orders'),1)
 })
+
+test('a stale gift quote or a cleared PI price cannot create a conversion request or order',async()=>{
+  const ref=db.doc('client_quotes/'+qid+'/items/item')
+  const gift={product_id:'bag',product_name:'Bag',product_collection:'products',tiers:[{quantity:100,price:25}]}
+  const convert=async price=>request('prepare',await input({draft:{order:{...order,accounting_total:null},
+    lines:[{...quoteItemToOrderLine(gift,0),unit_price:price},quoteItemToOrderLine(item,1)]}}))
+  for(const price of [0,'',null]){
+    await ref.set({...gift,tiers:[{quantity:100,price}]})
+    assert.equal((await convert(25)).status,409)
+  }
+  await ref.set(gift)
+  const cleared=await convert(0)
+  assert.equal(cleared.status,409)
+  assert.match(JSON.stringify(cleared.body),/PI line 1/)
+  assert.equal((await current()).active,null)
+  assert.equal(await count('orders'),0)
+  assert.equal((await convert(25)).status,200)
+})

@@ -1,3 +1,4 @@
+import { giftPriceIssue } from '../quoteGiftPricing.js'
 import { selectionIssue, configureGift, setGiftMode, removeGiftLine } from '../giftVariations.js'
 import { quoteTierTotals, QUOTE_STATUS_OPTIONS } from '../quotes.js'
 import { formatOcDateTime } from '../ocTime.js'
@@ -128,9 +129,11 @@ function QuoteEditor({ id, uid }) {
   const quoteCurrency = quote.quote_currency || 'HKD'
   const quoteRates = { HKD: 1, RMB: quote.rmb_to_hkd || 1.09, USD: quote.usd_to_hkd || 7.78, EUR: quote.eur_to_hkd || 8.60 }
   const pendingChoice = selectionIssue(items)
+  const exportIssue = giftPriceIssue(items)
+  const piIssue = giftPriceIssue(items, true)
   const incompleteRangeCount = items.filter(hasIncompleteRangeLine).length
 
-  const tierTotals = quote.show_total ? quoteTierTotals(items) : []
+  const tierTotals = quote.show_total && !exportIssue ? quoteTierTotals(items) : []
 
   return (
     <div className="p-4 md:p-6 max-w-4xl">
@@ -222,7 +225,7 @@ function QuoteEditor({ id, uid }) {
           >
             {QUOTE_STATUS_OPTIONS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
           </select>
-          <button className="btn-secondary text-sm" onClick={() => setShowExport(true)} disabled={dirty || incompleteRangeCount > 0}>Export</button>
+          <button className="btn-secondary text-sm" onClick={() => setShowExport(true)} disabled={dirty || incompleteRangeCount > 0 || !!exportIssue}>Export</button>
           <button className="btn-secondary text-sm inline-flex items-center gap-1.5" onClick={copy.run} disabled={copy.disabled}>
             <Copy size={14} />{copy.label}
           </button>
@@ -236,9 +239,12 @@ function QuoteEditor({ id, uid }) {
         )}
         {actionError&&<p role="alert" className="text-sm text-brand-700 mt-3">{actionError}</p>}
         {Object.prototype.hasOwnProperty.call(quote,'order_conversion_version')&&<p className="text-sm text-ink-60 mt-3">Saved conversion history is retained. This quote cannot be deleted.</p>}
-        {pendingChoice && <p className="mt-3 text-sm text-amber-800">{pendingChoice} The quotation can still be exported without a total.</p>}
+        {exportIssue && <p role="status" className="mt-3 text-sm text-amber-800">
+          {exportIssue} {dirty && 'You can save this draft. '}Complete the missing details before {piIssue ? 'exporting or converting to PI' : 'exporting'}.
+        </p>}
+        {pendingChoice && !exportIssue && <p className="mt-3 text-sm text-amber-800">{pendingChoice} The quotation can still be exported without a total.</p>}
         {incompleteRangeCount > 0 && <p className="text-xs text-amber-700 mt-2">{incompleteRangeCount} Crystocraft Range line{incompleteRangeCount === 1 ? '' : 's'} need a quantity and a positive price before export or conversion to PI.</p>}
-        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory key={editor.version} quoteId={id} disabled={incompleteRangeCount>0 || !!pendingChoice} unsaved={dirty} /></div>}
+        {can('shipping')&&can('quotes')&&<div className="mt-4"><QuoteOrderHistory key={editor.version} quoteId={id} disabled={incompleteRangeCount>0 || !!pendingChoice || !!piIssue} unsaved={dirty} /></div>}
       </div>
 
       {/* Items */}

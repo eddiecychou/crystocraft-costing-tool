@@ -862,3 +862,24 @@ test('PI starts with just the chosen pattern and packaging plus ordinary items',
   assert.equal(order.total_amount,9820)
   assert.doesNotMatch(JSON.stringify(lines),/98765|Plain|gift_options/)
 })
+
+test('an unpriced gift can be edited and saved, while export waits for a positive price',async()=>{
+  f.visibleItems=[{product_id:'folio',product_name:'Folio',tiers:[{quantity:100,price:''}]}]
+  await mount('/quotes/qa-quote')
+  assert.equal(button('Export').disabled,true)
+  assert.match(active.host.textContent,/Price required for Folio/)
+  const price=active.host.querySelector('[aria-label^="Unit price"]')
+  assert.equal(price.getAttribute('aria-invalid'),'true')
+  await fill(price,'0')
+  assert.equal(button('Save Changes').disabled,false)
+  await fill(price,'87.25')
+  assert.doesNotMatch(active.host.textContent,/Price required/)
+  assert.equal(button('Export').disabled,true) // normal unsaved-edit guard
+})
+test('direct PI navigation refuses an unpriced corporate product',async()=>{
+  f.quoteItems=[{product_id:'folio',product_name:'Folio',tiers:[{quantity:100,price:0}]}]
+  await prepare()
+  assert.equal(Boolean(submit()),false)
+  assert.match(active.host.textContent,/Price required for Folio/)
+  assert.equal(orders().length,0)
+})

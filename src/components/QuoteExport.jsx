@@ -1,3 +1,5 @@
+import { giftPriceIssue } from '../quoteGiftPricing.js'
+import { firstTier } from '../quoteComparison.js'
 import { pdfImageDataUrl } from '../exportImage.js'
 import { writeComparison } from '../quoteComparisonExcel.js'
 import { quoteOptionName, selectionIssue, isAlternative } from '../giftVariations.js'
@@ -57,6 +59,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
   // customer who already knows their selection wants to see it.
   const hasAlternatives = items.some(isAlternative)
   const pendingChoice = selectionIssue(items)
+  const priceIssue = giftPriceIssue(items)
   const includeTotal = !!quote.show_total && !pendingChoice
   function setIncludeTotal(v) {
     onQuoteChange?.({ show_total: v })
@@ -278,7 +281,7 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
 
         for (let i = 0; i < items.length; i++) {
           const item     = items[i]
-          const tiers    = item.tiers?.length ? item.tiers : [{ quantity: 0, price: 0 }]
+          const tiers    = item.tiers?.length ? item.tiers : [firstTier(item)]
           const rowBg    = i % 2 === 1 ? B.ROW_ALT : B.WHITE
           const firstRow = currentRow
           const lastRow  = currentRow + tiers.length - 1
@@ -481,6 +484,15 @@ export default function QuoteExport({ quote, items, onClose, onQuoteChange }) {
       setLoading(false)
     }
   }
+
+  if (priceIssue) return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div role="alertdialog" aria-label="Incomplete quotation" className="card max-w-sm p-6">
+        <p>{priceIssue} Complete all options before exporting.</p>
+        <button className="btn-secondary mt-4" onClick={onClose}>Back to quote</button>
+      </div>
+    </div>
+  )
 
   const fields = [
     { label: 'To',      value: quote.client_name },
