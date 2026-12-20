@@ -1145,7 +1145,7 @@ test('clicked Daily Draft and marketing campaign overflow queues safely until th
   const source = db.batch()
   source.set(db.doc('users/'+actor),{role:'admin'})
   source.set(db.doc('marketing_contacts/'+contact),{email:contact,status:'subscribed',emailable:true,optin_time:'2026-10-01'})
-  source.set(db.doc('customers/trade-fixture'),{contact_email:customer})
+  source.set(db.doc('customers/trade-fixture'),{contact_email:customer,last_contacted:'2025-01-01'})
   source.set(db.doc('outreach_drafts/personal'),{status:'pending_review',customerId:'trade-fixture',customerEmail:customer,source:'customer',topicLabel:'Autumn gifts'})
   source.set(db.doc('marketing_campaigns/promotional'),{status:'active',segment:{all:true},sent:{},failed:{}})
   await source.commit()
@@ -1194,7 +1194,7 @@ test('clicked Daily Draft and marketing campaign overflow queues safely until th
 
 test('native exact Daily Drafts creates editable drafts only for selected, eligible saved customers', async () => {
   now = Date.now()
-  const customer = (id, contacts, extra = {}) => db.doc('customers/' + id).set({ company_name: id, contacts, ...extra })
+  const customer = (id, contacts, extra = {}) => db.doc('customers/' + id).set({ company_name: id, contacts, last_contacted:'2025-01-01', ...extra })
   const contact = (local, name = local) => ({ name, email: local + '@example.invalid' })
   const pick = (customerId, local = customerId) => ({ customerId, email: local + '@example.invalid' })
   const shared = contact('target', 'Matched secondary person')

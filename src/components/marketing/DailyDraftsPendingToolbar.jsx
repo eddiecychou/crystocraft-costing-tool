@@ -2,7 +2,7 @@ import { Loader2, Sparkles, Trash2 } from 'lucide-react'
 
 // Controlled presentation; the page retains AI sequencing, state and deletion confirmation.
 export default function DailyDraftsPendingToolbar({
-  pendingCount, bulkRewriteOpen, setBulkRewriteOpen, bulkRewriteInput,
+  pendingCount, canClear=true, bulkRewriteOpen, setBulkRewriteOpen, bulkRewriteInput,
   setBulkRewriteInput, bulkRewriteBusy, bulkRewriteProgress, bulkRewriteError,
   handleBulkRewrite, handleClearAllPending,
 }) {
@@ -15,7 +15,7 @@ export default function DailyDraftsPendingToolbar({
             <button onClick={() => setBulkRewriteOpen(v => !v)} className="text-xs text-brand-600 hover:text-brand-800 inline-flex items-center gap-1">
               <Sparkles size={12} /> Bulk rewrite
             </button>
-            <button onClick={handleClearAllPending} className="text-xs text-red-600 hover:text-red-800 inline-flex items-center gap-1">
+            <button disabled={!canClear} title={canClear ? undefined : "Held drafts are protected"} onClick={handleClearAllPending} className="text-xs text-red-600 hover:text-red-800 inline-flex items-center gap-1">
               <Trash2 size={12} /> Clear all pending
             </button>
           </div>

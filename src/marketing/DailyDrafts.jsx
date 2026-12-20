@@ -33,7 +33,8 @@ import {
 import { addInteraction } from '../domain/interactionLog'
 import { listTopicTemplates, saveTopicTemplate, updateTopicTemplate, deleteTopicTemplate } from '../domain/outreachTopicTemplates'
 import { draftFields, engagementWindow, greetingWarning, outreachHold, recentVisitor, reviewSnapshot } from '../dailyDraftReview.js'
-import { createExactDrafts, reviewDailyDraft, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
+import OutreachSafety from '../components/marketing/OutreachSafety'
+import { screenOutreach, createExactDrafts, reviewDailyDraft, generateDrafts, draftTopic, sendPersonalEmail, discussDraft } from '../outreachApi'
 import { isPublicVisible } from '../constants'
 import { useDraftCustomers, useDraftProducts } from './useDraftDirectory'
 import { loadDraftRangeProduct, loadBlogImages } from '../productSource'
@@ -211,14 +212,19 @@ function contactToEntity(c) {
 // real inbox must only get one draft. Customers are processed first (richer
 // context — CRM notes, ERP history), so a same-email overlap with an
 // unlinked contact resolves in the customer's favor.
-function eligibleCandidates(entities, excludedIds, excludedEmails) {
+function eligibleCandidates(entities, excludedIds, excludedEmails, holds) {
   const now = Date.now()
   const seenEmails = new Set()
   const pool = entities.filter(e => {
     if (!e) return false
-    if (outreachBlocked(e.blockOutreachUntil, now)) return false
-    if (daysAgo(e.lastOutreachAt, now) < COOLDOWN_DAYS) return false
-    if (excludedIds.has(e.id) || excludedEmails.has(e.email)) return false
+    const reasons = []
+    if (outreachBlocked(e.blockOutreachUntil, now)) reasons.push('Outreach paused')
+    if (daysAgo(e.lastOutreachAt, now) < COOLDOWN_DAYS) reasons.push(COOLDOWN_DAYS+'-day outreach cooldown')
+    if (excludedIds.has(e.id) || excludedEmails.has(e.email)) reasons.push('Address on hold or already contacted or drafted for this topic')
+    if (reasons.length) {
+      holds.push({id:e.id,email:e.email,source:e.source,name:e.name,gate:'red',gateReasons:reasons})
+      return false
+    }
     if (seenEmails.has(e.email)) return false
     seenEmails.add(e.email)
     return true
@@ -233,10 +239,11 @@ function eligibleCandidates(entities, excludedIds, excludedEmails) {
   // contact-sourced draft. Random tiebreaker so ties don't systematically
   // favor whichever source happened to be concatenated first.
   pool.sort((a, b) => daysAgo(b.lastOutreachAt) - daysAgo(a.lastOutreachAt) || Math.random() - 0.5)
-  return pool.slice(0, MAX_CANDIDATES).map(e => ({
+  return pool.map(e => ({
     id: e.id, name: e.name, email: e.email, source: e.source, contactName: e.contactName || '',
     portalStatus: e.portalStatus || 'none', lastLoginAt: e.lastLoginAt || null,
     crm_category: e.crm_category, crm_status: e.crm_status, notes: e.notes, erp_code: e.erp_code,
+    whatsappSummary:e.whatsappSummary, alibabaSummary:e.alibabaSummary, aiContextSummary:e.aiContextSummary,
     country: e.country, emailSummary: e.emailSummary || null,
     // Carried through so handleGenerate's post-generation re-attach step
     // (joins the AI's response back to `candidates` by id) has real values
@@ -773,12 +780,58 @@ export default function DailyDrafts({initialContactMode='all'}) {
     setMasterLinks(prev => prev.filter(l => l.url !== url))
   }
 
-  function reload() {
+  const [gates,setGates] = useState({})
+  const [screenedHolds,setScreenedHolds] = useState([])
+  const [batchBusy,setBatchBusy] = useState(false)
+  const [batchMessage,setBatchMessage] = useState('')
+  const batchLock = useRef(false)
+  const screenRevision = useRef(0)
+  const green = drafts.filter(d=>gates[d.id]?.gate==='green')
+  const heldByAddress = new Map(screenedHolds.map(row=>[row.email,row]))
+  for (const d of drafts) {
+    if (gates[d.id]?.gate==='green') heldByAddress.delete(d.customerEmail)
+    else if (gates[d.id]) heldByAddress.set(d.customerEmail,{
+      id:d.customerId, source:d.source, name:d.customerName, email:d.customerEmail,...gates[d.id],
+    })
+  }
+  const batchDisabled = !!(batchBusy || generating || busyId || chatBusy || bulkRewriteBusy ||
+    [saving,approving,uploading].some(map=>Object.values(map).some(Boolean)))
+
+  async function reload() {
+    const revision = ++screenRevision.current
     setLoading(true)
-    Promise.all([listPendingDrafts(),listScheduledDrafts()])
-      .then(([pending, scheduled]) => { setDrafts(pending); setScheduledDrafts(scheduled) })
-      .catch(e => setError(e.message || 'Could not load pending drafts.'))
-      .finally(() => setLoading(false))
+    setGates({})
+    try {
+      const [pending,scheduled]=await Promise.all([listPendingDrafts(),listScheduledDrafts()])
+      if (revision!==screenRevision.current) return
+      setDrafts(pending)
+      setScheduledDrafts(scheduled)
+      const recipients=pending.map(d=>({id:d.customerId,email:d.customerEmail,source:d.source || 'customer'}))
+      const checks=await screenOutreach(recipients)
+      if (revision===screenRevision.current) setGates(Object.fromEntries(pending.map((d,i)=>[d.id,checks[i]])))
+    } catch(e) {
+      if (revision===screenRevision.current) setError(e.message || 'Could not verify pending drafts.')
+    } finally {
+      if (revision===screenRevision.current) setLoading(false)
+    }
+  }
+
+  async function approveGreen() {
+    if (batchLock.current || batchDisabled || !green.length) return
+    batchLock.current=true
+    setBatchBusy(true)
+    let queued=0
+    try {
+      for (const d of green) {
+        setBatchMessage('Checking and queueing '+d.customerName+'…')
+        if (await handleSend(d,'schedule')) queued++
+      }
+      setBatchMessage(queued+' queued. '+(green.length-queued)+' not confirmed. Check pending and scheduled drafts before retrying.')
+      if (queued!==green.length) await reload()
+    } finally {
+      setBatchBusy(false)
+      batchLock.current=false
+    }
   }
 
   function reloadSent() {
@@ -816,7 +869,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
   async function handleGenerate() {
     if (!masterSubject.trim() || !masterBody.trim()) { setError('Draft and approve a message first.'); return }
     const topicLabel = (topic.trim() || linkedProduct?.name || masterSubject).slice(0, 200)
-    setGenerating(true); setError('')
+    setGenerating(true); setError(''); setScreenedHolds([]); setBatchMessage('')
     try {
       const [customers, contactDocs, existingDrafts, recentDecisions] = await Promise.all([
         directory.refresh(),
@@ -848,15 +901,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         }
       }
 
-      // CRM Interaction Log check — the REAL complete history, not just what
-      // this app has sent. Best-effort: a missing collection-group index/
-      // rule shouldn't crash the whole generate, just skip this extra filter.
-      let alreadyContactedMap = new Map()
-      try {
-        alreadyContactedMap = await checkAlreadyContacted(topicLabel)
-      } catch (e) {
-        setError(`Could not check prior contact history (${e.message || 'index may still be enabling'}) — proceeding without that filter this time.`)
-      }
+      const alreadyContactedMap = await checkAlreadyContacted(topicLabel)
       if (!includeAlreadyContacted) {
         for (const customerId of alreadyContactedMap.keys()) excludedIds.add(customerId)
       }
@@ -908,14 +953,28 @@ export default function DailyDrafts({initialContactMode='all'}) {
           !outreachBlocked(e.blockOutreachUntil) && daysAgo(e.lastOutreachAt) >= COOLDOWN_DAYS)
         entities = await withoutNewInteractions(matches, await listSentDrafts(), customers)
       }
-      let candidates = eligibleCandidates(entities, excludedIds, excludedEmails)
+      const holds = []
+      const pool = eligibleCandidates(entities, excludedIds, excludedEmails, holds)
+      setScreenedHolds([...holds])
+      let candidates = []
+      // Bound each sweep to avoid reading an entire cold lead database in one click.
+      for (let i=0;i<Math.min(pool.length,MAX_CANDIDATES*3) && candidates.length<MAX_CANDIDATES;i+=MAX_CANDIDATES) {
+        const sample=pool.slice(i,i+MAX_CANDIDATES)
+        const checks=await screenOutreach(sample)
+        sample.forEach((row,j)=>{
+          if (checks[j].gate==='green') {
+            if (candidates.length<MAX_CANDIDATES) candidates.push(row)
+          } else holds.push({id:row.id,name:row.name,email:row.email,source:row.source,...checks[j]})
+        })
+        setScreenedHolds([...holds])
+      }
       if (includeAlreadyContacted) {
         candidates = candidates.map(c => {
           const prior = alreadyContactedMap.get(c.id)
           return prior ? { ...c, previouslyContactedAt: prior.dateStr } : c
         })
       }
-      if (!candidates.length) { setError('No eligible customers/contacts right now (cooldowns/blocks cleared the whole pool).'); return }
+      if (!candidates.length) { setError('No Green recipients in this selection. Check the safety results below.'); return }
 
       const historicalHints = summarizeHistory(recentDecisions)
       const generated = await generateDrafts(
@@ -1017,6 +1076,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         setScheduledDrafts(prev => [...prev.filter(row => row.id !== d.id),
           { ...d, queuedSubject: fields.subject, scheduledAt: result.nextAt }])
       } else reloadSent()
+      return true
     } catch (e) {
       setReviewErrors(prev => ({ ...prev, [d.id]: e.message || 'Approval failed.' }))
     } finally {
@@ -1290,7 +1350,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
     const instruction = bulkRewriteInput.trim()
     if (!instruction || bulkRewriteBusy) return
     setBulkRewriteBusy(true); setBulkRewriteError('')
-    const targets = drafts // snapshot — sent/skipped mid-run naturally drop out of `drafts` but this loop already captured its list
+    const targets = green // snapshot — sent/skipped mid-run naturally drop out of `drafts` but this loop already captured its list
     let failCount = 0
     for (let i = 0; i < targets.length; i++) {
       const d = targets[i]
@@ -1462,9 +1522,13 @@ export default function DailyDrafts({initialContactMode='all'}) {
         {pickerCustomersError} <button type="button" className="underline" disabled={generating} onClick={directory.refresh}>Retry customers</button>
       </div>}
 
-      <div className="space-y-3">
+      <fieldset className="space-y-3 min-w-0" disabled={batchBusy}>
+        <OutreachSafety green={green.map(d=>({...d,safety:gates[d.id],subject:(edits[d.id] || draftFields(d)).subject}))}
+          held={[...heldByAddress.values()]} busy={batchBusy} disabled={batchDisabled}
+          message={batchMessage} approve={approveGreen} retry={()=>{setError('');reload()}} />
+        {drafts.some(d=>!gates[d.id]) && <button type="button" className="underline text-brand-600" onClick={reload}>Retry safety check</button>}
         <DailyDraftsPendingToolbar
-          pendingCount={drafts.length} bulkRewriteOpen={bulkRewriteOpen}
+          pendingCount={green.length} canClear={green.length===drafts.length} bulkRewriteOpen={bulkRewriteOpen}
           setBulkRewriteOpen={setBulkRewriteOpen} bulkRewriteInput={bulkRewriteInput}
           setBulkRewriteInput={setBulkRewriteInput} bulkRewriteBusy={bulkRewriteBusy}
           bulkRewriteProgress={bulkRewriteProgress} bulkRewriteError={bulkRewriteError}
@@ -1472,7 +1536,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         />
 
         {drafts.length === 0 && <div className="text-sm text-ink-60">No drafts waiting — generate some above.</div>}
-        {drafts.map(d => {
+        {green.map(d => {
           const fields = edits[d.id] || draftFields(d)
           const isBusy = busyId === d.id || !!approving[d.id]
           const dirty = JSON.stringify(reviewSnapshot(d)) !== JSON.stringify(reviewSnapshot(d, fields))
@@ -1508,7 +1572,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
             />
           )
         })}
-      </div>
+      </fieldset>
 
       {scheduledDrafts.length > 0 && <section className="card p-4 space-y-2">
         <h3 className="font-medium">Scheduled Daily Drafts</h3>

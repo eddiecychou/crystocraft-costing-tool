@@ -1,3 +1,4 @@
+import { loadCustomerActivity } from './customerWorkbench.js'
 import { outreachHold } from '../../../src/dailyDraftReview.js'
 import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachBlocked, outreachDaysAgo } from '../../../src/outreachTiming.js'
 import { FieldPath, FieldValue } from 'firebase-admin/firestore'
@@ -20,7 +21,7 @@ function records(db, job) {
 }
 
 // Check the same records inside the approval and delivery transactions.
-export async function applicable(db, tx, job, id, instant, approving = false) {
+export async function applicable(db, tx, job, id, instant, approving = false, audit = {}) {
   const { draft, person } = records(db,job)
   const [record, recipient, actor, signup] = await tx.getAll(draft,person,db.doc('users/' + job.authorizedBy),
     db.doc('website_newsletter/' + job.email))
@@ -46,6 +47,12 @@ export async function applicable(db, tx, job, id, instant, approving = false) {
   }
   const { blocked, legacy } = await newsletterSuppression(db, tx, [job.email])
   if (blocked.has(job.email)) return false
+  const [gate]=await loadCustomerActivity(db,null,{tx,now:instant,newsletter:!daily,
+    recipients:[{id:job.recipientId,source:job.recipientKind,email:job.email}]})
+  if (gate.gate!=='green') {
+    audit.reason=gate.gateReasons.join(' · ')
+    return false
+  }
   if (!daily) return true
   if (job.recipientKind === 'contact' && (contact.source_import === 'wordpress_signup' ||
       !contact.emailable || (contact.status && contact.status !== 'subscribed') || contact.linked_customer_id ||
@@ -82,7 +89,8 @@ export async function processQueueItem(db, ref, config, now, apiFetch) {
   const claim = await db.runTransaction(async tx => {
     const instant = now(), saved = await tx.get(ref), job = saved.data()
     if (!['queued','sending'].includes(job?.state) || job.nextAt > instant) return null
-    const allowed = await applicable(db,tx,job,ref.id,instant)
+    const audit={}
+    const allowed = await applicable(db,tx,job,ref.id,instant,false,audit)
     const day = newsletterQuotaDay(instant)
     const retry = job.state === 'sending'
     if (retry && (!allowed || job.day !== day || nextDay(instant)-instant < 60000 || instant - job.startedAt >= 23 * 3600000)) {
@@ -92,11 +100,14 @@ export async function processQueueItem(db, ref, config, now, apiFetch) {
     if (!allowed) {
       // A deleted parent or a Cancel action should never recreate the draft.
       const parent = await tx.get(records(db,job).draft)
-      tx.update(ref,{state:'skipped',nextAt:FieldValue.delete(),note:'The approved send is no longer eligible.',updatedAt:stamp()})
+      const reason=audit.reason || 'The approved send is no longer eligible.'
+      tx.update(ref,{state:'skipped',nextAt:FieldValue.delete(),note:reason,skipped:1,
+        skipAudit:{email:job.email,reason,checkedAt:instant},updatedAt:stamp()})
       if (parent.exists && job.kind === 'daily-draft' && parent.get('status') === 'scheduled' && parent.get('queuedMailId') === ref.id) {
         tx.update(parent.ref,{status:'skipped',queuedMailId:FieldValue.delete(),queuedSubject:FieldValue.delete(),scheduledAt:FieldValue.delete(),updatedAt:stamp()})
       } else if (parent.exists && job.kind === 'campaign') {
-        tx.update(parent.ref,new FieldPath('queued',job.recipientId),FieldValue.delete())
+        tx.update(parent.ref,new FieldPath('queued',job.recipientId),FieldValue.delete(),
+          new FieldPath('skippedRecipients',job.recipientId),{email:job.email,reason,checkedAt:instant})
       }
       return null
     }
@@ -164,5 +175,9 @@ export async function processQueueItem(db, ref, config, now, apiFetch) {
 
 export async function runOcMailQueue({db,config,now=Date.now,apiFetch=fetch}) {
   const due=await db.collection('oc_mail_queue').where('nextAt','<=',now()).orderBy('nextAt').limit(4).get()
-  await Promise.all(due.docs.map(item=>processQueueItem(db,item.ref,config,now,apiFetch)))
+  const results=await Promise.allSettled(due.docs.map(item=>processQueueItem(db,item.ref,config,now,apiFetch)))
+  if (results.some(r=>r.status==='rejected')) {
+    console.error('Queued mail could not verify or record a delivery. Check the pending job before retrying.')
+    throw Error('Queued delivery requires verification')
+  }
 }

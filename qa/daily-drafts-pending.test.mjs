@@ -274,3 +274,28 @@ test('saved Range photo picker retries one product without either catalogue or c
   assert.equal(field('customer','subject').value,'Unsaved subject')
   assert.equal(calls('saveDraftEdits').length,0)
 })
+
+test('bulk approval queues only Green, preserves other drafts and shows the exact reasons',async()=>{
+  f.pending.push({...f.pending[0],id:'other',customerId:'other',customerEmail:'other@example.test',customerName:'Other'})
+  f.handlers.screenOutreach=()=>[{gate:'green',gateReasons:[],lastEmail:'2025-01-01'}, {gate:'yellow',gateReasons:['VIP · manual only']},{gate:'red',gateReasons:['OC order yesterday']}]
+  f.handlers.reviewDailyDraft=()=>({queued:true})
+  await remount()
+  assert.equal(cards().length,1)
+  assert.match(host.textContent,/VIP · manual only/)
+  assert.match(host.textContent,/Auto-Skipped \(1\)/)
+  assert.match(host.textContent,/OC order yesterday/)
+  assert.equal(calls('reviewDailyDraft').length,0)
+  await click(button('Approve & Queue All Green'))
+  assert.deepEqual(calls('reviewDailyDraft').map(c=>[c[1].action,c[1].draftId]),[['schedule','pending-customer']])
+  assert.equal(calls('sendPersonalEmail').length,0)
+})
+test('safety outage keeps drafts, retry requires explicit approval',async()=>{
+  f.handlers.screenOutreach=()=>{throw Error('History unavailable')}
+  await remount()
+  assert.equal(cards().length,0)
+  assert.ok(!button('Approve & Queue All Green'))
+  delete f.handlers.screenOutreach
+  await click(button('Retry safety check'))
+  assert.equal(cards().length,2)
+  assert.equal(calls('reviewDailyDraft').length,0)
+})

@@ -1,5 +1,15 @@
 # Marketing Workflow — the Content Engine
 
+## Outreach safety and Daily Drafts
+
+Use the customer **VIP / Manual outreach only** checkbox for manual pitches. It is independent of Sensitive, VIP segmentation and CRM status. Existing customers default to off. The Mac hourly sync reads INBOX, INBOX.Sent Messages and INBOX.Sent with separate UID cursors. A missing folder is skipped. Activity is current through the latest completed sync, not through the contents of an unsynced mailbox.
+
+- Daily Drafts retains its audience, cooldown, topic, engagement and approval rules. Each generation screens up to three pools of 60, with at most 60 Green candidates scored. The master stays available on a failed check. Review **Auto-Skipped** and **VIP / Needs Custom Pitch** separately. The trays show the current sweep and screened pending drafts, not a CRM-wide report.
+- Red overrides Yellow. A recent conversation in either direction, order, invoice, quotation, open enquiry, outstanding task, suppression, pause or incomplete history blocks automatic outreach. The rolling window is 30 days. Active Product Design and manual-only customers are Yellow unless Red applies. A quiet history must be known for B2B outreach. Consent-only newsletter subscriptions may lack a CRM history if checks succeed.
+- Generation obtains the last three email and CRM snippets and recent confirmed invoice models through authenticated server lookups. Company identity must match. Shared ERP codes do not supply purchase details. The Dashboard still uses its smaller history projection.
+- **Approve & Queue All Green** saves the displayed edits and schedules each eligible draft at its selected time. Approval and dispatch both recheck eligibility. A hold does not consume a new quota slot. See the job skipAudit or schedule skippedRecipients for the address, reason and time. An uncertain previous provider response goes to attention. Check provider evidence before any manual retry.
+- Run the Daily Drafts and newsletter Firestore emulator suites using a demo project and mocked providers. Never use a live send for verification.
+
 ## Marketing-contact tag cleanup (JEV pilot)
 
 `MarketingContacts.jsx` → Contacts → Manage Tags runs a conservative three-stage cascade through `/api/jev-marketing-tags`: JEV classifies every tag, only unresolved tags reach DeepSeek with bounded aggregate context, and JEV verifies DeepSeek's proposed interpretation. The payload includes representative companies, countries, co-tags, audience/status values, and linked-customer count; it deliberately excludes contact IDs, names, email addresses, phone numbers, notes, and message content.

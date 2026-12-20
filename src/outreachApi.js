@@ -100,3 +100,17 @@ export async function discussDraft({ productContext, customerContext, draftSubje
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
   return data
 }
+
+export async function screenOutreach(rows) {
+  const gates = []
+  for (let i=0;i<rows.length;i+=100) {
+    const recipients = rows.slice(i,i+100).map(({id,email,source})=>({id,email,source}))
+    const result = await reviewDailyDraft({action:'safety',recipients})
+    if (!Array.isArray(result.gates) || result.gates.length!==recipients.length ||
+        result.gates.some(g=>!['red','yellow','green'].includes(g?.gate) || !Array.isArray(g.gateReasons))) {
+      throw Error('Incomplete safety check. Please retry.')
+    }
+    gates.push(...result.gates)
+  }
+  return gates
+}

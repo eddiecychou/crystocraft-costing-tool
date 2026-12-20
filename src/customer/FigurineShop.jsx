@@ -1,3 +1,4 @@
+import CatalogueDownload from './CatalogueDownload'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo } from 'react'
@@ -138,6 +139,7 @@ export default function FigurineShop({ profile }) {
         <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
         <h1 className="text-2xl md:text-3xl text-ink">Crystocraft Range</h1>
         <p className="text-sm text-ink-60 mt-0.5">{filtered.length} designs</p>
+        {!loading && !error && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} range cards={filtered} products={products} profile={profile} rates={rates}/>}
       </div>
       {!designFilter && !formatFilter && (
         <CollectionBand catalogue="range" products={items} active={coll}

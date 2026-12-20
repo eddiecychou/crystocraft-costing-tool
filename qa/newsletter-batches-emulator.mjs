@@ -527,3 +527,28 @@ test('existing schedules with salutations keep the original single-word name beh
   assert.match(messages()[0].text,/^Hi, a reviewed note\./)
   assert.equal((await schedule.get()).get('sentSalutations')[email],'Hi')
 })
+
+test('send-time B2B holds leave consent-only subscribers eligible without using their quota',async()=>{
+  const locals=['recentbuyer','manualbuyer','unknownbuyer','newsletteronly']
+  for (const local of locals) await selected(local).set({email:address(local),status:'subscribed'})
+  const id=randomUUID(), saved=await (await invoke(id,await saveInput(locals.map(l=>contact(l))))).json()
+  const sendAt=now+60000
+  assert.equal((await invoke(id,{action:'schedule',revision:saved.revision,sendAt})).status,200)
+  for (const local of locals.slice(0,3)) await db.doc('customers/'+local).set({
+    contacts:[{email:'else@example.invalid'},{email:address(local).toUpperCase()}],customer_type:'b2b',
+    outreach_manual_only:local==='manualbuyer',last_contacted:local==='unknownbuyer'?null:'2024-01-01',
+  })
+  await db.doc('customers/recentbuyer/email_threads/late').set({date_range:[null,new Date(now)]})
+  now=sendAt
+  await tick(id)
+  const job=(await db.doc('newsletter_schedules/'+id).get()).data()
+  assert.equal(job.skipped,3)
+  for (const [i,reason] of [/Email/,/VIP/,/Unknown/].entries()) {
+    const email=address(locals[i]), skip=job.skippedRecipients[email]
+    assert.equal(skip.email,email)
+    assert.match(skip.reason,reason)
+    assert.ok(skip.checkedAt)
+  }
+  assert.equal(provider.size,1)
+  assert.equal((await db.doc('newsletter_send_quota/2026-12-08').get()).get('reserved'),1)
+})

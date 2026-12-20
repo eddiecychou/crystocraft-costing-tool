@@ -43,6 +43,16 @@ test('active portal instructions override the master, and contradictory output i
       b.onLoad({ filter:/.*/, namespace:'offline' }, () => ({ contents:'export const createRemoteJWKSet=()=>null,jwtVerify=()=>{throw Error()}' }))
     } }] })
   const edge = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const invoices=await edge.recentInvoices('https://erp.invalid','fake','FICT',async url=>Response.json(
+    url.includes('_line?') ? [{invoice_no:'SI7',item_code:'D0026',description:'Swan'},{invoice_no:'SI8',item_code:'PRIVATE'}]
+      : [{customer_code:'FICT',code:'SI7',status:'CONFIRMED',date:'2024-01-05'}]))
+  for(const emailSummary of [null,{summary:'Old summary'}]){
+    const person={name:'Fixture',emailSummary,emailThreads:[{subject:'Fictional chat',snippet:'Gift samples'}],
+      enquiries:[{description:'Blue award',outcome:'Accepted'}]}
+    const prompt=edge.personalizePrompt({subject:'Sample',body:'Body'},person,edge.buildCustomerContext(person,invoices),'')
+    for(const detail of ['Gift samples','Blue award','D0026 Swan']) assert.ok(prompt.user.includes(detail))
+    assert.doesNotMatch(prompt.user,/PRIVATE/)
+  }
   const candidate = { name:'Example', portalStatus:'active', lastLoginAt:ago(3).toISOString() }
   const context = edge.buildCustomerContext(candidate, [])
   assert.ok(context.includes(candidate.lastLoginAt))

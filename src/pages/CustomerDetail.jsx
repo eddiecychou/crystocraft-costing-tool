@@ -812,6 +812,9 @@ function CustomerDetailPage({ id }) {
                   WooCommerce{customer.woo_customer_id ? ` #${customer.woo_customer_id}` : ''}
                 </span>
               )}
+              {customer.outreach_manual_only && (
+                <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">VIP · Manual outreach only</span>
+              )}
               {customer.crm_status && (
                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${CRM_STATUS_STYLES[customer.crm_status] || 'bg-ivory-dark text-ink-60'}`}>
                   {customer.crm_status}

@@ -197,6 +197,7 @@ export default function CustomerForm() {
     // CRM fields
     crm_category: '',
     source: '',
+    outreach_manual_only: false,
     crm_status: 'Prospect',
   })
   const [channels, setChannels] = useState([])
@@ -230,6 +231,7 @@ export default function CustomerForm() {
           ai_context_summary: d.ai_context_summary || '',
           crm_category:    normalizeCrmCategory(d.crm_category),
           source:          d.source          || '',
+          outreach_manual_only: d.outreach_manual_only === true,
           crm_status:      d.crm_status      || 'Prospect',
         }))
         // Backwards compat: old single primary_channel → array
@@ -572,6 +574,11 @@ export default function CustomerForm() {
               <span>
                 <strong>Sensitive</strong> — never show storefront photos tagged "Branded for" another customer
               </span>
+            </label>
+            <label className="mt-3 flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" className="accent-brand-600" checked={form.outreach_manual_only}
+                onChange={e => setForm(prev => ({ ...prev, outreach_manual_only: e.target.checked }))} />
+              VIP / Manual outreach only — never auto-send
             </label>
           </div>
         </div>

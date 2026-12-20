@@ -1,3 +1,4 @@
+import { loadCustomerActivity } from './customerWorkbench.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { personalMessage } from '../../edge-functions/lib/personalMessage.js'
 import { queuedMailId } from '../../edge-functions/lib/ocMailQueue.js'
@@ -60,6 +61,20 @@ export function dailyReviewHandler({ db, verify, config, now = Date.now, apiFetc
     const profile = (await actor.get()).data()
     if (identity.uid.startsWith('mcp-') || !canReview(profile)) return json({ error: 'Access denied.' }, 403)
     const input = await request.json().catch(() => null)
+    if (input?.action === 'safety' || input?.action === 'context') {
+      if (profile.role !== 'admin' && !profile.modules.includes('marketing')) return json({ error:'Access denied.' },403)
+      const { recipients }=input
+      if (!Array.isArray(recipients) || !recipients.length || recipients.length>100 ||
+          recipients.some(row=>!validId(row?.id) || !['contact','customer'].includes(row.source) ||
+          typeof row.email!=='string' || !validOutreachEmail(row.email) || row.email.includes('/'))) return json({error:'Invalid recipients.'},400)
+      try {
+        const gates=await loadCustomerActivity(db,null,{recipients,now:now(),context:input.action==='context'})
+        return json({gates})
+      } catch {
+        console.error('Daily Drafts safety history unavailable')
+        return json({error:'Could not verify contact history. Retry before drafting or approving.'},503)
+      }
+    }
     if (input?.action === 'portal') {
       if (profile.role !== 'admin' && !profile.modules.includes('marketing')) return json({ error: 'Access denied.' }, 403)
       return json({ customers: await portalContext(db, now()) })
@@ -100,8 +115,9 @@ export function dailyReviewHandler({ db, verify, config, now = Date.now, apiFetc
       const nextAt = action === 'send' ? t : requested ?? (Math.floor(t / scheduleInterval) + 1) * scheduleInterval
       const job = { kind: 'daily-draft', referenceId: draftId, recipientId, recipientKind, email,
         authorizedBy: identity.uid, authorizedAt: FieldValue.serverTimestamp(), state: 'queued', nextAt }
-      if (!await applicable(db, tx, job, id, t, true)) {
-        return conflict('Check the recipient, outreach holds, suppression and cooldowns before approval.')
+      const audit={}
+      if (!await applicable(db, tx, job, id, t, true, audit)) {
+        return conflict(audit.reason || 'Check the recipient, outreach holds, suppression and cooldowns before approval.')
       }
       const payload = personalMessage(config, { draftId, recipientKind, recipientId, customerEmail: email,
         subject: subject.trim(), text: body.trim(), imageUrls, links })

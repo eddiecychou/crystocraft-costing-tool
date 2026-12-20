@@ -16,7 +16,7 @@ const rates = { USD:7.78, EUR:8.6, HKD:1 }
 const colors = [{code:'C1',name:'Crystal',swatch:'#eeeeee'},{code:'RO',name:'Rose',swatch:'#eeaabb'},{code:'AB',name:'Crystal AB',swatch:''}]
 const variant = overrides => ({brand_code:'D',plating_code:'CP',plating_name:'Chrome',description:'Bohemia crystals, Chrome plated',crystal_colors:['C1','RO'],ws_price_usd:5.25,...overrides})
 const product = overrides => ({id:'fictional-swan',design_no:'0026',format_code:'001',description:'Fictional swan 天鵝 & gift',size:'8.2 × 7.3 cm',status:'mto',active:true,moq:100,lead_time_weeks:6,variants:[variant()],...overrides})
-let scratch, prepareRangeOrderForm, buildRangeOrderWorkbook, rangeOrderFormBytes, Modal
+let Download, scratch, prepareRangeOrderForm, buildRangeOrderWorkbook, rangeOrderFormBytes, Modal
 const dom = new JSDOM('<!doctype html><body></body>',{url:'http://range-order-form.test'})
 for(const key of ['window','document','HTMLElement','MouseEvent'])globalThis[key]=dom.window[key]
 Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true})
@@ -27,18 +27,19 @@ const io=globalThis.__rangeOrderIO={products:[],users:[],colors,fail:false,color
 
 before(async()=>{
   scratch=await mkdtemp(join(tmpdir(),'oc-range-order-form-test-'))
-  await build({entryPoints:[fileURLToPath(new URL('../src/rangeOrderForm.js',import.meta.url)),fileURLToPath(new URL('../src/rangeOrderFormExcel.js',import.meta.url)),fileURLToPath(new URL('../src/components/RangeCatalogueExport.jsx',import.meta.url))],outdir:scratch,bundle:true,platform:'node',format:'esm',jsx:'automatic',plugins:[{name:'only-io-boundaries',setup(b){
+  await build({entryPoints:[fileURLToPath(new URL("../src/customer/CatalogueDownload.jsx",import.meta.url)),fileURLToPath(new URL('../src/rangeOrderForm.js',import.meta.url)),fileURLToPath(new URL('../src/rangeOrderFormExcel.js',import.meta.url)),fileURLToPath(new URL('../src/components/RangeCatalogueExport.jsx',import.meta.url))],outdir:scratch,bundle:true,platform:'node',format:'esm',jsx:'automatic',plugins:[{name:'only-io-boundaries',setup(b){
     b.onResolve({filter:/^(react(?:\/.*)?|exceljs|jszip|lucide-react)$/},a=>({path:require.resolve(a.path),external:true}))
     b.onResolve({filter:/^(firebase\/firestore|.*\/firebase|@react-pdf\/renderer)$/},a=>({path:a.path,namespace:'io'}))
     b.onLoad({filter:/.*/,namespace:'io'},a=>({contents:a.path==='@react-pdf/renderer'?
       'export const pdf=element=>({toBlob:async()=>{globalThis.__rangeOrderIO.pdfCalls.push(element.props);return new Blob(["fictional-pdf"])} }); export const StyleSheet={create:x=>x}; export const Font={register(){},registerHyphenationCallback(){}}; export const Document="div",Page="div",View="div",Text="span",Image="img";':
-      a.path==='firebase/firestore'?`const io=globalThis.__rangeOrderIO;export const collection=(db,name)=>name;export const doc=(db,...parts)=>parts.join('/');export async function getDocs(name){if(io.fail)throw Error('Fictional read failed');return {docs:(name==='users'?io.users:io.products).map(x=>({id:x.id,data:()=>x}))}};export async function getDoc(ref){if(ref.endsWith('crystal_colors')){if(io.colorGate)await io.colorGate;return {exists:()=>true,data:()=>({colors:io.colors})}}return {exists:()=>true,data:()=>({USD:7.78,EUR:8.6,HKD:1})}};export const setDoc=()=>{throw Error('Export must never write')};export const serverTimestamp=()=>{throw Error('Export must never write')};`:'export const db={};',loader:'js'}))
+      a.path==='firebase/firestore'?`const io=globalThis.__rangeOrderIO;export const collection=(db,name)=>name;export const doc=(db,...parts)=>parts.join('/');export async function getDocs(name){if(io.fail)throw Error('Fictional read failed');return {docs:(name==='users'?io.users:io.products).map(x=>({id:x.id,data:()=>x}))}};export async function getDoc(ref){if(ref.endsWith('crystal_colors')){if(io.colorGate)await io.colorGate;return {exists:()=>true,data:()=>({colors:io.colors})}}return {exists:()=>true,data:()=>({USD:7.78,EUR:8.6,HKD:1})}};export const setDoc=()=>{throw Error('Export must never write')};export const serverTimestamp=()=>{throw Error('Export must never write')};`:'export const db={};export const auth={currentUser:{uid:"buyer"}};',loader:'js'}))
     b.onResolve({filter:/\.(png|jpg|ttf)$/},a=>({path:resolve(a.resolveDir,a.path),namespace:'asset'}))
     b.onLoad({filter:/.*/,namespace:'asset'},()=>({contents:'export default "fictional-logo"',loader:'js'}))
   }}]})
   const model=await import(pathToFileURL(join(scratch,'rangeOrderForm.js')))
   prepareRangeOrderForm=model.prepareRangeOrderForm
   ;({buildRangeOrderWorkbook,rangeOrderFormBytes}=await import(pathToFileURL(join(scratch,'rangeOrderFormExcel.js'))))
+  Download=(await import(pathToFileURL(join(scratch,'customer/CatalogueDownload.js')))).default
   Modal=(await import(pathToFileURL(join(scratch,'components/RangeCatalogueExport.js')))).default
   globalThis.fetch=async()=>{if(io.fetchGate)await io.fetchGate;throw Error('Offline image unavailable')}
   URL.createObjectURL=blob=>{io.download=blob;return 'blob:range-order-form-test'}
@@ -278,4 +279,38 @@ test('PDF photos preserve protected routes, avoid error pages and fall back for 
   assert.equal(await pdfImageDataUrl(publicUrl),'data:image/jpeg;base64,/9j/2Q==')
   assert.deepEqual(calls.slice(1),['/api/download-image?url='+encodeURIComponent(publicUrl),publicUrl])
   assert.equal(await pdfImageDataUrl('https://fixture.test/no-photo'),null)
+})
+
+test('portal Excel click exports only filtered approved buyer data, including all versions and breaks',async()=>{
+  const host=document.createElement('div'), root=createRoot(host)
+  const base={id:'v1',name:'Gift',group_title:'Travel',product_code:'0007',versions:[{id:'v1',label:'Blue'},{id:'v2',label:'Red'}],
+    options:[{pattern:'Check',packaging:'with',tiers:[{quantity:100,price_hkd:77.8},{quantity:300,price_hkd:38.9}]}]}
+  const products=[base,{id:'v2',name:'Red',product_code:'0008',tiers:[],cost:'PRIVATE'}, {id:'hidden',name:'EXCLUDED',tiers:[]}]
+  const props={products,cards:[base],profile:{id:'buyer',role:'customer',base_currency:'USD',status:'approved'},rates}
+  try {
+    await act(async()=>root.render(React.createElement(Download,{...props,profile:{status:'pending'}})))
+    assert.equal(host.querySelector('button'),null)
+    const read=async input=>{
+      io.download=null
+      await act(async()=>root.render(React.createElement(Download,input)))
+      await act(async()=>{host.querySelector('button').click()
+        for(let i=0;!io.download&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,10))
+      })
+      assert.ok(io.download,host.textContent)
+      const bytes=await io.download.arrayBuffer()
+      const wb=await new ExcelJS.Workbook().xlsx.load(bytes)
+      assert.doesNotMatch(JSON.stringify(wb.worksheets.map(s=>s.getSheetValues())),/PRIVATE|EXCLUDED|valid 30 days/)
+      return wb
+    }
+    const ws=(await read(props)).worksheets[0]
+    assert.deepEqual(ws.getRow(5).values.slice(2,9),['Travel','0007','Blue','Check','With packaging',10,100])
+    assert.equal(ws.getCell('G6').value,5)
+    assert.equal(ws.getCell('G7').value,'Enquire for pricing')
+    const wb=await read({...props,range:true,cards:[{id:'a',name:'Swan',code:'D0026-001',status:'stock'}],
+      products:[{id:'a',variants:[variant({customer_price_usd:4.25,cost:'PRIVATE'})],packing:{pcs_per_carton:24}}]})
+    assert.equal(wb.worksheets[0].getCell('G5').value,4.25)
+    assert.equal(wb.worksheets[0].getCell('H5').value,24)
+    assert.match(wb.worksheets[0].getCell('F5').value,/Rose/)
+    assert.ok(wb.getWorksheet('Code guide'))
+  } finally {await act(async()=>root.unmount())}
 })

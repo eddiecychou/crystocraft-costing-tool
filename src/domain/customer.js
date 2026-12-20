@@ -266,6 +266,7 @@ export function normalizeCustomer(raw) {
     tags:              cleanArray(r.tags),
     is_vip:            !!r.is_vip,
     is_personal_wa:    !!r.is_personal_wa,
+    outreach_manual_only: r.outreach_manual_only === true,
     sensitive:         !!r.sensitive,
     notes:             str(r.notes),
     folder_path:       str(r.folder_path),
@@ -412,6 +413,7 @@ function toCustomerDoc(input) {
     primary_channel: channels[0] || '',           // denormalized mirror (compat)
     is_personal_wa: !!i.is_personal_wa,
     is_vip:         !!i.is_vip,
+    ...(i.outreach_manual_only !== undefined ? { outreach_manual_only: i.outreach_manual_only === true } : {}),
     sensitive:      !!i.sensitive,                // was accepted from CustomerForm but never persisted — fixed 2026-08-05
     // Retail Customer segment — see normalizeCustomer's comment. Carried
     // through as given (never a form input), so an unrelated edit-and-save

@@ -2,6 +2,7 @@ import { corporateCardRange } from './corporateCardRange'
 import { versionCards } from '../domain/corporateGroup'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo, useRef } from 'react'
+import CatalogueDownload from './CatalogueDownload'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { Link } from 'react-router-dom'
 import { Package } from 'lucide-react'
@@ -82,6 +83,7 @@ export default function CorporateShop({ profile }) {
         <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
         <h1 className="text-2xl md:text-3xl text-ink">Corporate Gifts</h1>
         <p className="text-sm text-ink-60 mt-0.5">{filtered.length} products</p>
+        {!loading && !error && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} cards={filtered} products={products} profile={profile} rates={rates}/>}
       </div>
       <div className="bg-gold/10 border border-gold/40 text-ink-80 text-xs px-3 py-2 mb-5">
         Corporate gifts are made to order. Prices shown are indicative reference points only — final pricing varies

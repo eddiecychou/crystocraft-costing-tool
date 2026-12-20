@@ -16,7 +16,7 @@ export function dailyDraftsFixturePlugin() {
     ['src/domain/interactionLog', boundary(['addInteraction'])],
     ['src/domain/outreachTopicTemplates', boundary(['listTopicTemplates', 'saveTopicTemplate', 'updateTopicTemplate', 'deleteTopicTemplate'])],
     ['src/customerActivityApi', boundary(['fetchCustomerActivity'])],
-    ['src/outreachApi', boundary(['reviewDailyDraft', 'createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
+    ['src/outreachApi', boundary(['screenOutreach', 'reviewDailyDraft', 'createExactDrafts', 'generateDrafts', 'draftTopic', 'sendPersonalEmail', 'discussDraft'])],
     ['src/productSource', boundary(['loadBlogProducts', 'loadBlogImages', 'loadDraftRangeProduct'])],
     ['src/pages/CustomerAccounts', 'import {createElement as h} from "react"; export const CustomerPicker=({customers,value,onChange})=>h("select",{"aria-label":"Fictional customer picker",value,onChange:e=>onChange(e.target.value)},h("option",{value:""},"Choose fictional customer"),...customers.map(c=>h("option",{key:c.id,value:c.id},c.company_name)));'],
   ].map(([path, contents]) => [resolve(path), contents]))
@@ -54,6 +54,7 @@ export function createDailyDraftsFixture() {
       f.pending = f.pending.map(d => d === row ? { ...d, ...args[1] } : d)
       return
     }
+    if (name === 'screenOutreach') return args[0].map(()=>({gate:'green',gateReasons:[]}))
     if (name === 'reviewDailyDraft' && args[0].action === 'portal') return { customers: {} }
     if (name === 'loadCustomers') return f.customers
     if (name === 'listPendingDrafts') return f.pending

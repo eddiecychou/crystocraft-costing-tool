@@ -11,6 +11,7 @@ import { isSuppressed, newsletterSuppression } from './newsletterSuppression.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
 import { currentSubscribers, fail, hash, subscriberAudience, subscriberMessage, subscriberSources } from './subscriberCampaign.js'
 
+import { loadCustomerActivity } from './customerWorkbench.js'
 const limit = 10
 const stamp = () => FieldValue.serverTimestamp()
 const nextTick = time => (Math.floor(time / scheduleInterval) + 1) * scheduleInterval
@@ -260,10 +261,27 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     }
     const sent = campaign.sent || {}
     const reasons = new Map()
-    const check = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,{
+    const consent = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,{
       exact:job.recipientRefs, personalize:job.personalize, salutations:job.salutations, compoundGivenNames:job.compoundGivenNames,
       onSkip:(email,reason)=>reasons.set(email,reason),
     }) : eligibility(db, tx, emails, sent)
+    const check=async emails=>{
+      const eligible=await consent(emails)
+      if (!eligible.length) return []
+      const gates=await loadCustomerActivity(db,null,{tx,now:tick,newsletter:true,
+        recipients:eligible.map(({email})=>{
+          const ref=job.recipientRefs?.[email]
+          return ref?.source==='marketing' ? {email,source:'contact',id:ref.id} : {email}
+        })}).catch(error=>{
+          console.error('Newsletter safety lookup unavailable. Dispatch blocked.')
+          throw error
+        })
+      return eligible.filter((row,i)=>{
+        if (gates[i].gate==='green') return true
+        reasons.set(row.email,gates[i].gateReasons.join(' · '))
+        return false
+      })
+    }
     const day = newsletterQuotaDay(tick)
     if (job.batch) {
       const replay = job.batch
@@ -287,7 +305,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     }
     // For large lists, recheck the upcoming addresses rather than re-reading
     // the entire frozen list at each tick.
-    const upcoming = general ? job.pending.slice(0, limit * 3) : job.pending
+    const upcoming = job.pending.slice(0, limit * 3)
     const eligible = await check(upcoming)
     const pending = eligible.map(row => row.email).concat(job.pending.slice(upcoming.length))
     const skipped = job.skipped + job.pending.length - pending.length
@@ -296,7 +314,7 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
     const skipHistory = removed.length ? {
       ...(job.recipientRefs && {skippedEmails:[...(job.skippedEmails || []),...removed]}),
       skippedRecipients:{...job.skippedRecipients,...Object.fromEntries(removed.map(email=>[email,{
-        at:tick,reason:reasons.get(email) || 'The subscriber was no longer eligible at send time.',
+        email,checkedAt:tick,at:tick,reason:reasons.get(email) || 'The subscriber was no longer eligible at send time.',
       }]))},
     } : {}
     if (!pending.length) {

@@ -53,6 +53,8 @@ function blockReason(row, exact, customer, legacy, blocked, optOut, prior, relat
   return ''
 }
 
+import { loadCustomerActivity } from './customerWorkbench.js'
+
 async function createExactDrafts(db, data, time) {
   const customerIds = [...new Set(data.recipients.map(row => row.customerId))]
   const emails = [...new Set(data.recipients.map(row => row.email))]
@@ -71,15 +73,19 @@ async function createExactDrafts(db, data, time) {
     const signupByEmail = new Map(signups.map(snapshot => [snapshot.id, snapshot.data()]))
     const priorByCustomer = new Map(customerIds.map((id, index) => [id, interactions[index]]))
     const past = history.docs.map(snapshot => ({ ...snapshot.data(), id: snapshot.id }))
+    const gates=await loadCustomerActivity(db,null,{tx,now:time,recipients:data.recipients.map(row=>({
+      id:row.customerId,email:row.email,source:'customer',
+    }))})
     const createdEmails = new Set()
 
-    return data.recipients.map(row => {
+    return data.recipients.map((row,index) => {
       const customer = records.get(row.customerId)
       const exact = customer && exactOutreachRecipients(customer).find(contact => contact.email === row.email)
       const related = past.filter(draft => matchingDraft(draft, row))
       const reason = blockReason(row, exact, customer, legacy.get(row.email), blocked,
         signupByEmail.get(row.email), priorByCustomer.get(row.customerId), related, time)
       if (reason) return { ...row, status: 'skipped', reason }
+      if (gates[index].gate!=='green') return {...row,status:'skipped',reason:gates[index].gateReasons.join(' · ')}
       if (createdEmails.has(row.email)) return { ...row, status: 'skipped', reason: 'This address was already selected.' }
 
       createdEmails.add(row.email)

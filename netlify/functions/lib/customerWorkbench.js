@@ -1,3 +1,4 @@
+import {loadOutreachActivity} from './outreachActivity.js'
 import {isDashboardB2B,contactTime} from '../../../src/dashboardWorkbench.js'
 
 const headers={'Content-Type':'application/json','Cache-Control':'private, no-store','Netlify-CDN-Cache-Control':'no-store',Vary:'Authorization','X-Content-Type-Options':'nosniff'}
@@ -61,7 +62,10 @@ export function createCustomerWorkbenchHandler({verifyToken,getProfile,load,now=
   }
 }
 // Selected header fields only: message bodies and attachments never enter this service.
-export async function loadCustomerActivity(db,documentId) {
+export async function loadCustomerActivity(db,documentId, outreach) {
+  // Outreach requests opt into extra sources. Ordinary Dashboard requests
+  // never load message text, financial history or project metadata.
+  if (outreach) return loadOutreachActivity(db,outreach)
   async function pages(target){
     const rows=[];let cursor
     for(let page=0;page<100;page++){

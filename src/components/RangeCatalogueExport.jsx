@@ -1,3 +1,4 @@
+import { mapLimit } from '../mapLimit.js'
 import { pdfImageDataUrl } from '../exportImage.js'
 import { ocDateOnly } from '../ocTime.js'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -12,22 +13,6 @@ import { rangeCatalogueVariantLabel as variantLabel } from '../rangeCatalogueLab
 import { prepareRangeOrderForm } from '../rangeOrderForm'
 import RangeCataloguePDF from './RangeCataloguePDF'
 import { X, BookOpen, Loader2, AlertTriangle } from 'lucide-react'
-
-// Bounded concurrency. The whole range is hundreds of images; firing them all
-// at once buries the proxy and the browser, and doing them one at a time is
-// unbearably slow. Six is enough to saturate without either.
-async function mapLimit(items, limit, fn, onProgress) {
-  const out = new Array(items.length)
-  let next = 0, done = 0
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i], i)
-      onProgress?.(++done, items.length)
-    }
-  }))
-  return out
-}
 
 // Products whose priced rows still collide after labelling — same code, same
 // label, different price. These are the ones whose variant descriptions were

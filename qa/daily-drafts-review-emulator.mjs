@@ -54,7 +54,7 @@ beforeEach(async () => {
   clock = Date.parse('2026-12-12T12:01Z')
   requests = []
   await env.clearFirestore()
-  await Promise.all([draft.set(original), customer.set({ contacts:[{ email, name:'Fictional' }] }),
+  await Promise.all([draft.set(original), customer.set({ last_contacted:'2025-01-01', contacts:[{ email, name:'Fictional' }] }),
     db.doc('users/reviewer').set({ role:'admin' }), db.doc('users/staff').set({role:'staff',modules:['customers']}),
     db.doc('users/editor').set({role:'staff',modules:['marketing']})])
 })
@@ -192,4 +192,52 @@ test('portal projection uses latest approved real login without leaking invitati
     company:{portalStatus:'active',lastLoginAt:account.last_login_at.toISOString()},
     invited:{portalStatus:'invited',lastLoginAt:null},
   })
+})
+
+test('order, reply and VIP after scheduling skip only affected drafts and retry never resends', async()=>{
+  const jobs=[]
+  for(const id of ['order','reply','vip','quiet']){
+    const target=id+'@example.invalid'
+    await db.doc('customers/'+id).set({contacts:[{email:target}],last_contacted:'2024-01-01'})
+    const ref=db.doc('outreach_drafts/'+id)
+    await ref.set({...original,customerId:id,customerEmail:target})
+    assert.equal((await invoke({draftId:id})).status,200)
+    jobs.push(queue.doc((await value(ref)).queuedMailId))
+  }
+  await db.doc('orders/placed').set({customer_id:'order',createdAt:new Date(clock)})
+  await db.doc('customers/reply/email_threads/inbound').set({date_range:[null,new Date(clock)]})
+  await db.doc('customers/vip').update({outreach_manual_only:true})
+  clock+=600000
+  await runOcMailQueue(options)
+  await runOcMailQueue(options)
+  assert.equal(requests.length,1)
+  for (const [i,reason] of [/order/i,/email/i,/VIP/].entries()){
+    const job=await value(jobs[i])
+    assert.equal(job.state,'skipped')
+    assert.equal(job.skipped,1)
+    assert.match(job.skipAudit.reason,reason)
+    assert.equal(job.skipAudit.email,job.email)
+    assert.ok(job.skipAudit.checkedAt)
+  }
+  assert.equal((await value(db.doc('outreach_drafts/quiet'))).status,'sent')
+})
+
+test('linked history is bounded to latest three and respects CRM + marketing access', async()=>{
+  const input={action:'context',recipients:[{id:'company',email,source:'customer'}]}
+  for (const uid of ['staff','editor']) assert.equal((await invoke(input,uid)).status,403)
+  const lead=db.doc('marketing_contacts/lead')
+  await lead.set({linked_customer_id:'company',email:'other@example.invalid'})
+  for(let i=1;i<=4;i++){
+    const date='2025-01-0'+i
+    await lead.collection('email_threads').doc(String(i)).set({date_range:[date,date],messages:[{date,subject:'Swans '+i,body_text:'Blue gift '+i}]})
+    await customer.collection('enquiries').doc(String(i)).set({date,channel:'Phone',description:'Sample '+i,outcome_notes:'Done'})
+  }
+  const [gate]=(await (await invoke(input)).json()).gates
+  assert.equal(gate.gate,'green')
+  assert.deepEqual(gate.emailThreads.map(t=>t.snippet),['Blue gift 4','Blue gift 3','Blue gift 2'])
+  assert.deepEqual(gate.enquiries.map(e=>e.description),['Sample 4','Sample 3','Sample 2'])
+  await lead.collection('whatsapp_threads').doc('recent').set({date_range:[null,new Date(clock)]})
+  const [held]=(await (await invoke(input)).json()).gates
+  assert.equal(held.gate,'red')
+  assert.equal(held.emailThreads,undefined)
 })

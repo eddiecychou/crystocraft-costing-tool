@@ -41,7 +41,7 @@ from common import Firestore, load_customer_index, load_marketing_contact_index,
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKFILL_DAYS = 90
-FOLDERS = ['INBOX', 'INBOX.Sent Messages']
+FOLDERS = ['INBOX', 'INBOX.Sent Messages', 'INBOX.Sent']
 
 
 def load_state():
@@ -57,7 +57,7 @@ def save_state(state):
 
 
 def fetch_new_messages(M, folder, last_uid, rescan=False):
-    typ, _ = M.select(folder, readonly=True)
+    typ, _ = M.select(f'"{folder}"', readonly=True)
     if typ != 'OK':
         print(f'  [skip] could not select {folder}')
         return [], last_uid
