@@ -1,4 +1,6 @@
 import { coverageLabel, HIDDEN, PUBLISHED } from '../domain/corporateCoverage'
+import { completeGroups } from '../domain/corporateGroup'
+import { visibleCorporate } from '../domain/corporatePublication'
 import { useCan } from '../access'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -13,6 +15,21 @@ import { buildCardImages } from '../cardImages'
 import useInViewOnce from '../hooks/useInViewOnce'
 
 const PAGE_SIZE = 24
+
+// Keep the first position in catalogue order, but use the configured cover.
+// Validate before filtering so a match on a secondary version opens that record.
+function catalogueCards(products) {
+  const groups = new Map(products.map(p => [p.id, p.portal_group]))
+  const byMember = new Map()
+  for (const { group, members } of completeGroups(products.filter(visibleCorporate), groups)) {
+    const card = {
+      title: group.title,
+      rows: members.map((product, i) => ({ product, label: group.labels[i] })),
+    }
+    for (const member of members) byMember.set(member.id, card)
+  }
+  return [...new Set(products.map(product => byMember.get(product.id) || { rows: [{ product }] }))]
+}
 
 // One loader per product for this visit. Filter changes may unmount the
 // card while the read is pending. Share that read and discard failed loads.
@@ -59,7 +76,8 @@ export default function Products() {
     if (loading) return
     const lastId = sessionStorage.getItem('products-last-id')
     if (!lastId) return
-    const el = document.getElementById(`product-card-${lastId}`)
+    const el = document.getElementById(`product-card-${lastId}`) ||
+      document.getElementById(`product-version-${lastId}`)
     if (el) {
       el.scrollIntoView({ block: 'center' })
       sessionStorage.removeItem('products-last-id')
@@ -82,13 +100,17 @@ export default function Products() {
     return { published, labels, review }
   }, [products, canPrice])
 
-  const filtered = products.filter(p => {
-    if (coverage && needsPricing && !coverage.review.has(p.id)) return false
-    const matchSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase())
-    const matchCat    = !filterCat || p.category === filterCat
-    const matchStatus = !filterStatus || productStatusOf(p.status).value === filterStatus
-    return matchSearch && matchCat && matchStatus
-  })
+  const cards = useMemo(() => catalogueCards(products), [products])
+  const term = search.trim().toLowerCase()
+  const filtered = cards.map(({ title, rows }) => ({
+    title,
+    rows: rows.filter(({ product: p, label }) => {
+      if (coverage && needsPricing && !coverage.review.has(p.id)) return false
+      if (filterCat && p.category !== filterCat) return false
+      if (filterStatus && productStatusOf(p.status).value !== filterStatus) return false
+      return !term || [p.name, title, label].some(s => s?.toLowerCase().includes(term))
+    }),
+  })).filter(card => card.rows.length)
   const visible = filtered.slice(0, visibleCount)
 
   useEffect(() => {
@@ -104,7 +126,8 @@ export default function Products() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h1 className="text-xl md:text-2xl text-ink">Products</h1>
-          <p className="text-sm text-ink-60 mt-0.5">{products.length} items in catalogue</p>
+          <p className="text-sm text-ink-60 mt-0.5">{cards.length === products.length ? `${products.length} items in catalogue` :
+            `${cards.length} cards · ${products.length} product records`}</p>
         </div>
         <Link to="/products/new" className="btn-primary text-sm">+ New</Link>
       </div>
@@ -150,7 +173,14 @@ export default function Products() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {visible.map(p => <ProductCard key={p.id} product={p} coverage={coverage?.labels.get(p.id)} />)}
+          {visible.map(({ title, rows }) => (
+            <article className="card overflow-hidden flex flex-col hover:border-brand-300" key={rows[0].product.id}>
+              {rows.map(({ product, label }, i) => (
+                <ProductCard key={product.id} product={product} coverage={coverage?.labels.get(product.id)}
+                  title={title} label={label} secondary={i > 0} />
+              ))}
+            </article>
+          ))}
         </div>
       )}
       {visible.length < filtered.length && (
@@ -174,7 +204,7 @@ const fmtTierPrice = (val, cur) => {
   return (Number(val) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: dp })
 }
 
-function ProductCard({ product: p, coverage }) {
+function ProductCard({ product: p, coverage, title, label, secondary }) {
   const [cardRef, inView] = useInViewOnce()
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
   const [tiers, setTiers] = useState(publishedTiers)
@@ -204,7 +234,7 @@ function ProductCard({ product: p, coverage }) {
   const [intent, setIntent] = useState(0)
   const failed = useRef(false)
   const [loaded, setLoaded] = useState(null)
-  const showGallery = photoVisible || (!p.heroImage && inView) || intent > 0
+  const showGallery = !secondary && (photoVisible || (!p.heroImage && inView) || intent > 0)
   const fallback = p.heroImage ? [{ url: p.heroImage, caption: '' }] : []
   const images = loaded?.source === p.loadGallery ? loaded.images : fallback
 
@@ -228,23 +258,28 @@ function ProductCard({ product: p, coverage }) {
   const interact = () => { loadLegacyTiers(); requestGallery() }
 
   return (
-    <Link to={`/products/${p.id}`} id={`product-card-${p.id}`}
+    <Link to={`/products/${p.id}`} id={`${secondary ? 'product-version' : 'product-card'}-${p.id}`}
       onMouseEnter={interact} onFocus={interact}
       ref={cardRef}
       onClick={() => sessionStorage.setItem('products-last-id', p.id)}
-      className={`card hover:border-brand-300 transition-colors overflow-hidden flex flex-col ${isRetired ? 'opacity-50 grayscale' : ''}`}>
-      <div ref={photoRef} onTouchStart={requestGallery} className="aspect-square bg-ivory-dark flex items-center justify-center overflow-hidden relative">
+      className={`transition-colors flex flex-col ${secondary ? 'border-t border-ivory-dark' : ''} ${label ? 'hover:bg-brand-50' : 'flex-1'} ${isRetired ? 'opacity-50 grayscale' : ''}`}>
+      {!secondary && <div ref={photoRef} onTouchStart={requestGallery} className="aspect-square bg-ivory-dark flex items-center justify-center overflow-hidden relative">
         <CardImageCarousel images={images} alt={p.name}
           onImageError={requestGallery}
           fallback={<Package size={40} strokeWidth={1.25} className="text-platinum" />} />
-      </div>
+      </div>}
       <div className="p-4 flex flex-col gap-1 flex-1">
+        {title && !secondary && <>
+          <h3 className="text-ink text-sm leading-tight">{title}</h3>
+          <p className="text-xs text-ink-60 mb-2">{p.category}</p>
+        </>}
         <div className="flex items-start justify-between gap-2">
-          <h3 className=" text-ink text-sm leading-tight">{p.name}</h3>
+          {label ? <span className="text-brand-600 text-sm break-words min-w-0" title={p.name}>{label} →</span>
+            : <h3 className="text-ink text-sm leading-tight">{p.name}</h3>}
           <span className={`badge-${status.value} shrink-0`}>{status.label}</span>
         </div>
-        <p className="text-xs text-ink-60">{p.category}</p>
-        {p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
+        {!label && <p className="text-xs text-ink-60">{p.category}</p>}
+        {!label && p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
 
         {coverage && <p className="text-xs mt-2 text-ink-60">Portal · {coverage}</p>}
         {/* Pricing tiers */}

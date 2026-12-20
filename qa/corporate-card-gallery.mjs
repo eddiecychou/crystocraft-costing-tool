@@ -187,6 +187,30 @@ test('Corporate Gifts desktop and mobile galleries',{timeout:60000},async t=>{
       await card(18).focus()
       await gallery(18)
       assert.equal(attempts.filter(path=>path==='products/item18/images').length,2)
+      // A complete group shares one card. The second version still opens its own record.
+      await p.evaluate(()=>{
+        const ids=['item19','item18']
+        const group={ids,title:'Travel finder',labels:['With holder','Tracker only']}
+        for(const row of window.rows)if(ids.includes(row.id)){
+          row.category='Accessories'
+          row.portal_group=group
+        }
+        window.publish(window.rows,ids)
+      })
+      await search.fill('Travel finder')
+      await photo(19,'photo0')
+      assert.equal(await card(18).count(),0)
+      const versionLink=p.locator('#product-version-item18')
+      assert.equal(await versionLink.getAttribute('href'),'/products/item18')
+      assert.ok(await versionLink.getByText('Tracker only',{exact:false}).isVisible())
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mobile)await versionLink.tap()
+      else await versionLink.click()
+      await p.getByText('Opened product').waitFor()
+      assert.equal(await p.evaluate(()=>sessionStorage.getItem('products-last-id')),'item18')
+      await p.goto('http://cards.test')
+      await search.fill('item18')
+      await photo(18,'photo0')
       if(mobile)await card(18).locator('img').tap()
       else await card(18).locator('img').click()
       await p.getByText('Opened product').waitFor()

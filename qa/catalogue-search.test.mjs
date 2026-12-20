@@ -260,6 +260,49 @@ test('Range swatches only read shown recipes, reuse colours and refresh new code
   assert.equal(fixtures.crystalQueries.length,3)
 })
 
+test('OC collapses only complete groups and keeps exact version links, filters and terms', async () => {
+  const s = surfaces.find(s => s.page === 'adminCorp')
+  const group = { title:'City finder', ids:['kit','solo','case'], labels:['With holder','Tracker only','With case'] }
+  const products = group.ids.map((id,i) => ({
+    id, name:'Fictional '+id, category:'Accessories', portal_group:group, status:i ? 'concept' : 'sampled',
+    pricing_summary:[{quantity:100+i,price_hkd:4+i}],
+  }))
+  Object.assign(products[0], {
+    prices_published_at: 1,
+    prices_signature: JSON.stringify({ tiers:[[100,7]], cost:[[1,2,'HKD',[],0,'']], rates:{HKD:1} }),
+  })
+  const data = { products: [products[1],products[0],products[2]] }
+  fixtures.reset(data)
+  await mount(s)
+  assert.deepEqual(ids(s), ['kit'])
+  assert.match(host.textContent, /City finder/)
+  const links = () => [...host.querySelectorAll('article a')]
+  assert.deepEqual(links().map(a => a.getAttribute('href')), group.ids.map(id => '/products/'+id))
+  assert.match(links()[1].textContent, /Tracker only.*HKD 5 @ 101 pcs/)
+  await search('CITY FINDER')
+  assert.equal(links().length,3)
+  for (const query of ['tracker only','fictional solo']) {
+    await search(query)
+    assert.deepEqual(ids(s),['solo'])
+    assert.equal(links().length,1)
+    assert.equal(links()[0].getAttribute('href'),'/products/solo')
+  }
+  await search('')
+  await click('Needs pricing review')
+  assert.deepEqual(links().map(a => a.getAttribute('href')), ['/products/solo','/products/case'])
+  await click('Needs pricing review')
+  for (const change of [{active:false},{status:'retired'},{category:'Other'},
+    {portal_group:{...group,title:'Another'}},{portal_group:null}]) {
+    await act(async()=>fixtures.publish({products:[products[0],products[1],{...products[2],...change}]}))
+    assert.deepEqual(ids(s),['case','kit','solo'])
+  }
+  await act(async()=>fixtures.publish({products:products.slice(0,2)}))
+  assert.deepEqual(ids(s),['kit','solo'])
+  await act(async()=>fixtures.publish(data))
+  assert.deepEqual(ids(s),['kit'])
+  assert.deepEqual(fixtures.reads,['products'])
+})
+
 test('Corporate pricing review intersects search, excludes hidden items and reads no private roster', async () => {
   const s = surfaces.find(s => s.page === 'adminCorp')
   await mount(s)

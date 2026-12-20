@@ -24,9 +24,8 @@ function versionSummary(p, label) {
   return { id: p.id, name: p.name, label, price_hkd: lowest?.price_hkd ?? null, quantity: lowest?.quantity ?? null }
 }
 
-// Group only after projection. Incomplete or conflicting groups fall back to individual
-// cards, without exposing a hidden product's name, ID, label or price.
-export function attachVersions(products, groups, sensitive) {
+// Only collapse complete, reciprocal groups in the current set of visible products.
+export function* completeGroups(products, groups, sensitive = false) {
   const byId = new Map(products.map(p => [p.id, p]))
   for (const base of products) {
     const group = groups.get(base.id)
@@ -34,6 +33,13 @@ export function attachVersions(products, groups, sensitive) {
     const members = group.ids.map(id => byId.get(id))
     if (!members.every(p => p && p.category === base.category && (!sensitive || p.heroImage) &&
         sameGroup(group, groups.get(p.id)))) continue
+    yield { group, members }
+  }
+}
+
+// Group only after projection. Do not expose a hidden product's name, ID, label or price.
+export function attachVersions(products, groups, sensitive) {
+  for (const { group, members } of completeGroups(products, groups, sensitive)) {
     const versions = members.map((p, i) => versionSummary(p, group.labels[i]))
     for (const p of members) {
       p.versions = versions
