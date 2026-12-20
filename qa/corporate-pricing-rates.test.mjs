@@ -144,6 +144,26 @@ test('confirm one fixed price with no preferred supplier, preserving saved price
   assert.deepEqual(records.get(agreedQuotePath),agreedQuote)
 })
 
+test('fixed publication ignores Firestore map key order but rejects changed version order and labels', async () => {
+  const ids = ['fictional-product','second'], labels = ['Turquoise','Clear'], title = 'QA set'
+  const product = {name:'QA gift',portal_group:{labels,title,ids}}
+  await open(() => null, {is_preferred:false}, [...fixedRecords,[productPath,product]])
+  window.confirm = () => true
+  const enable = () => act(async () => button(/^Use fixed price$/).click())
+  for (const portal_group of [null, {title,ids,labels:[...labels].reverse()},
+    {title,ids:[...ids].reverse(),labels}, {title:'Other',ids,labels}]) {
+    records.set(productPath,{...product,portal_group})
+    await enable()
+    assert.match(host.textContent,/product or price changed/)
+    assert.deepEqual(writes,[])
+  }
+  records.set(productPath,{...product,portal_group:{title,ids,labels}})
+  await enable()
+  assert.deepEqual(writes,[productPath])
+  assert.match(host.textContent,/Fixed price active/)
+  assert.deepEqual(records.get(productPath).portal_group,product.portal_group)
+})
+
 test('a changed saved price cannot be enabled from an older tab', async () => {
   await open(() => null, {is_preferred:false}, fixedRecords)
   window.confirm = () => true
