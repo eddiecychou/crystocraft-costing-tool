@@ -15,6 +15,9 @@ import { customerDependencies } from '../netlify/functions/lib/customerAccess.js
 import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
 import { productFormFields, productFormPatch } from '../src/productFormFields.js'
+import { publishFixedPrice } from '../src/publishFixedPrice.js'
+import { versionCards } from '../src/domain/corporateGroup.js'
+import { corporateCardRange } from '../src/customer/corporateCardRange.js'
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '',/^(127\.0\.0\.1|localhost):\d+$/,'Loopback emulator required; live writes forbidden')
 const projectId='crystocraft-rbac-test',id='five-fixes-qa',app=initializeApp({projectId},id),db=getFirestore(app)
 let env
@@ -243,6 +246,62 @@ test('multiple batches match prices by path across missing documents and out-of-
   .filter(im=>im.branded_for_customer_id==='batch-company').map(im=>({...im,product_id:r.product.id,product_name:r.product.name})))
  assert.deepEqual(brand,oldPhotos)
  assert.equal(brand.length,1)
+})
+
+test('fixed grouped prices appear on approval without copying buyer terms, costs or draft prices', async () => {
+ const uid='qa-fixed-new', previous='qa-fixed-previous'
+ const group={title:'Fictional gift set',ids:['fixture-a','fixture-b'],labels:['Turquoise','Clear']}
+ const admin=env.authenticatedContext(id+'-admin').firestore()
+ const products=group.ids.map(key=>db.doc('products/'+key))
+ const buyer=db.doc('users/'+uid), invite=db.doc('portal_invitations/'+uid)
+ const existing=[{tiers:[{quantity:120,price_hkd:435}],notes:'PRIVATE'},{tiers:[]}]
+ await buyer.set({role:'customer',status:'pending',invitation_id:uid})
+ await db.doc('users/'+previous).set({role:'customer',status:'approved'})
+ await invite.set({status:'claimed',claimed_uid:uid,customer_id:id,contact_email:'fixed@example.invalid'})
+ for(const [i,ref] of products.entries()){
+  const p={name:'Fictional gift',category:'Fixture',portal_group:group,active:true}
+  const amount=[780,550][i]
+  const tier={quantity:300,price_hkd:amount,sell_price:amount,sell_currency:'HKD'}
+  await ref.set(p)
+  const source=ref.collection('pricing_tiers').doc('first')
+  await source.set(tier)
+  await ref.collection('customer_prices').doc(previous).set(existing[i])
+  await ref.collection('images').doc('hero').set({file_url:'fixture.jpg',visibility:'public'})
+  const publish=ctx=>publishFixedPrice(ctx,{...p,id:ref.id},{...tier,id:source.id})
+  await assert.rejects(publish(env.authenticatedContext(previous).firestore()),{code:'permission-denied'})
+  await publish(admin)
+  await assert.rejects(publish(admin),/changed/)
+  await source.update({price_hkd:9999})
+ }
+ const handler=createCustomerCatalogueHandler({
+  ...customerDependencies(db,{verifyIdToken:async token=>({uid:token})}),
+  load:(pid,login,priced,options)=>loadCorporateCatalogue(db,pid,login,priced,options),
+ })
+ async function visit(login, key, status=200){
+  const res=await handler(new Request('https://example.test/api/customer-catalogue?view=products'+(key?'&id='+key:''),{headers:{Authorization:'Bearer '+login}}))
+  assert.equal(res.status,status)
+  if(status!==200)return
+  const list=(await res.json()).products.filter(p=>group.ids.includes(p.id))
+  assert.doesNotMatch(JSON.stringify(list),/PRIVATE|markup|costHKD|signature|pricing_group|9999|fixed-hkd/)
+  return list
+ }
+ await visit(uid,group.ids[0],403)
+ assert.equal((await approveClaimed(invite,id,'qa-admin',{expectedUid:uid,pricing:{base_currency:'HKD'}})).status,'approved')
+ await db.doc('account_pricing/'+uid).set({corp_markup_override:2.5})
+ const cards=await visit(uid)
+ assert.equal(versionCards(cards,cards).length,1)
+ assert.equal(corporateCardRange(cards[0],new Map(cards.map(p=>[p.id,p])),{base_currency:'HKD'},{}).price,'HKD 550–780')
+ for(const [i,ref] of products.entries()){
+  const [detail]=await visit(uid,ref.id)
+  assert.deepEqual(detail.versions.map(v=>[v.label,v.quantity,v.price_hkd]),[['Turquoise',300,780],['Clear',300,550]])
+  assert.equal(detail.tiers[0].price_hkd,[780,550][i])
+  assert.deepEqual((await visit(previous,ref.id))[0].tiers.map(t=>t.price_hkd),i?[]:[435])
+  assert.deepEqual((await ref.collection('customer_prices').doc(previous).get()).data(),existing[i])
+  assert.equal((await ref.collection('customer_prices').doc(uid).get()).exists,false)
+  assert.equal((await loadCorporateCatalogue(db,ref.id,uid,false))[0].price,undefined)
+ }
+ await buyer.update({status:'suspended'})
+ await visit(uid,null,403)
 })
 
 test('Corporate Gifts uses a frozen publication only for missing prices after approval', async () => {

@@ -1,4 +1,4 @@
-import { priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { fixedPriceFromPublication, priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
 import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
 import { optionPrices } from '../../../src/domain/corporateOptions.js'
 import { effectiveMarkup } from '../../../src/pricingCore.js'
@@ -157,8 +157,19 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true, { group
   // belongs to this buyer and must never be filled with different terms.
   // A legacy saved ladder may lack its multiplier. Use the buyer's current
   // terms for option adjustments only. Never replace any saved base tier.
-  const needsTerms = priced ? results.filter(r => r.product.prices_published_at &&
-    (r.price === undefined || (r.product.corporate_options?.length && r.price?.tiers?.length && !(r.price.markup > 0)))) : []
+  if (!priced) return results
+  // Resolve fixed prices before looking up private account or group terms.
+  const needsTerms = []
+  for (const record of results) {
+    if (!record.product.prices_published_at) continue
+    if (record.price === undefined) {
+      const fixed = fixedPriceFromPublication(record.product)
+      if (fixed) record.price = fixed
+      else needsTerms.push(record)
+    } else if (record.product.corporate_options?.length && record.price?.tiers?.length && !(record.price.markup > 0)) {
+      needsTerms.push(record)
+    }
+  }
   if (needsTerms.length) {
     const [account, settings] = await Promise.all([
       db.doc('account_pricing/' + uid).get(), db.doc('settings/pricing_groups').get(),

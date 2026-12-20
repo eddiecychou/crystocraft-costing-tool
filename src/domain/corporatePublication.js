@@ -10,12 +10,48 @@ const nonnegative = n => numeric(n) && Number(n) >= 0
 
 // Only the saved Publish snapshot is authoritative. Never use current draft
 // tiers, supplier records, another login's prices or reverse a rounded price.
-export function publishedBasis(product) {
+function publicationSnapshot(product) {
   if (!product?.prices_published_at || typeof product.prices_signature !== 'string') return null
   // Older Duplicate copied publication fields without publishing the new item.
   try {
     if (product.createdAt?.toMillis?.() > product.prices_published_at?.toMillis?.()) return null
-    const { tiers, cost, rates } = JSON.parse(product.prices_signature)
+    return JSON.parse(product.prices_signature)
+  } catch { return null }
+}
+
+// This publication contains a selling price, never a cost or a markup. Bind it
+// to the product so even a copied snapshot cannot price a different version.
+const FIXED = 'fixed-hkd-v1'
+const validBreak = t => Number.isSafeInteger(t?.quantity) && t.quantity > 0 &&
+  Number.isFinite(t.price_hkd) && t.price_hkd > 0 &&
+  (t.lead_time_days === null || (Number.isSafeInteger(t.lead_time_days) && t.lead_time_days >= 0))
+
+export function fixedPublicationFields(product, tier) {
+  if (!product?.id || !visibleCorporate(product) || product.prices_published_at != null ||
+      product.prices_signature != null || product.pricing_summary != null || product.corporate_options?.length ||
+      !tier?.id || tier.sell_currency !== 'HKD' || tier.sell_price !== tier.price_hkd) return null
+  const { quantity, price_hkd, production_lead_time_days: lead = null } = tier
+  const fixed = { kind: FIXED, product_id: product.id, quantity, price_hkd, lead_time_days: lead }
+  if (!validBreak(fixed)) return null
+  return { prices_signature: JSON.stringify(fixed), pricing_summary: [{ quantity, price_hkd }] }
+}
+
+export function fixedPriceFromPublication(product) {
+  const fixed = publicationSnapshot(product)
+  if (fixed?.kind !== FIXED || !product.id || fixed.product_id !== product.id ||
+      product.corporate_options?.length || !validBreak(fixed)) return null
+  const { quantity, price_hkd, lead_time_days } = fixed
+  const summary = product.pricing_summary
+  if (!Array.isArray(summary) || summary.length !== 1 || summary[0]?.quantity !== quantity ||
+      summary[0]?.price_hkd !== price_hkd) return null
+  return { tiers: [{ quantity, price_hkd, lead_time_days }] }
+}
+
+export function publishedBasis(product) {
+  try {
+    const snapshot = publicationSnapshot(product)
+    if (!snapshot || snapshot.kind != null) return null
+    const { tiers, cost, rates } = snapshot
     if (!Array.isArray(tiers) || !tiers.length || !Array.isArray(cost) || !cost.length) return null
     const components = []
     for (const row of cost) {

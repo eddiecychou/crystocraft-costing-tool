@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { corporateCardRange } from '../src/customer/corporateCardRange.js'
 import { validateOptions, optionPrices, optionKey } from '../src/domain/corporateOptions.js'
-import { priceFromPublication, publishedBasis } from '../src/domain/corporatePublication.js'
+import { fixedPriceFromPublication, fixedPublicationFields, priceFromPublication, publishedBasis } from '../src/domain/corporatePublication.js'
 import { countCorporateCoverage, coverageLabel } from '../src/domain/corporateCoverage.js'
 import { customerCurrency, convertFromHKD } from '../src/domain/customerCurrency.js'
 
@@ -11,6 +11,27 @@ const snapshot = { tiers: [[100, 20], [500, null]], rates: { RMB: 1.1, USD: 8, H
 const published = (patch = {}) => ({ prices_published_at: { toMillis: () => 2 }, prices_signature: JSON.stringify({ ...snapshot, ...patch }) })
 const product = published()
 const groups = [{ id: 'trade', markup: 1.5 }]
+
+test('fixed publication requires an explicit matching HKD tier and stays bound to that product', () => {
+  const item = {id:'fictional-clear'}
+  const tier = {id:'tier-1',quantity:300,price_hkd:550,sell_price:550,sell_currency:'HKD'}
+  const fields = fixedPublicationFields(item,tier)
+  const active = {...item,...fields,prices_published_at:{toMillis:()=>2}}
+  assert.equal(coverageLabel(active),'Published pricing')
+  assert.equal(publishedBasis(active),null)
+  assert.deepEqual(fixedPriceFromPublication(active),{tiers:[{quantity:300,price_hkd:550,lead_time_days:null}]})
+  for(const patch of [{quantity:0},{sell_currency:'USD'},{sell_price:555},{price_hkd:0,sell_price:0},
+    {production_lead_time_days:-1},{price_hkd:NaN},{quantity:1.5}]) {
+    assert.equal(fixedPublicationFields(item,{...tier,...patch}),null)
+  }
+  for(const patch of [{id:'other'}, {prices_published_at:null}, {createdAt:{toMillis:()=>3}},
+    {pricing_summary:[{quantity:300,price_hkd:500}]}, {prices_signature:'broken'}, {corporate_options:[{}]}]){
+    assert.equal(fixedPriceFromPublication({...active,...patch}),null)
+  }
+  assert.equal(fixedPublicationFields(active,tier),null)
+  assert.equal(fixedPublicationFields({...item,active:false},tier),null)
+  assert.equal(fixedPriceFromPublication({...item,pricing_summary:fields.pricing_summary}),null)
+})
 
 test('locked publication with quantity tiers, tooling and private group/override precedence', () => {
   const basis = publishedBasis(product)

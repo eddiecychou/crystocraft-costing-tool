@@ -3,6 +3,8 @@ import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
 import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
 import { checkCorporateCoverage } from '../corporateCoverage'
+import { fixedPriceFromPublication, fixedPublicationFields } from '../domain/corporatePublication'
+import { publishFixedPrice } from '../publishFixedPrice'
 import { loadAccountPricing } from '../accountPricing'
 import { formatOcDateTime } from '../ocTime.js'
 import { useState, useEffect, useMemo } from 'react'
@@ -31,7 +33,7 @@ export default function PricingTiers() {
   return <PricingTiersEditor key={id} id={id} />
 }
 
-function PricingCoverage({ id }) {
+function PricingCoverage({ id, fixed }) {
   const [result, setResult] = useState(null)
   const [checking, setChecking] = useState(false)
   async function check() {
@@ -52,7 +54,7 @@ function PricingCoverage({ id }) {
       <div className="text-xs mt-2 text-ink-60" aria-live="polite">
         {result?.failed ? 'Coverage unavailable. Please retry.' : result ? result.visible ? <>
           <p className="text-sm font-medium text-ink">{result.saved + result.automatic} of {result.visible} approved customer logins see a price · {result.enquiry} see “Enquire for pricing”</p>
-          <p>{result.saved} saved · {result.automatic} calculated from the last publication</p>
+          <p>{result.saved} saved · {result.automatic} {fixed ? 'using the fixed price' : 'calculated from the last publication'}</p>
           {result.currency > 0 && <p className="text-amber-800">{result.currency} need a currency or exchange rate check.</p>}
         </> : 'No approved customer logins can see this card.' : 'Counts external customer logins that can see this product. Checking does not publish prices.'}
       </div>
@@ -106,7 +108,7 @@ function PricingTiersEditor({ id }) {
 
   useEffect(() => {
     const q = query(collection(db, 'products', id, 'pricing_tiers'), orderBy('quantity'))
-    return onSnapshot(q, snap => setTiers(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+    return onSnapshot(q, snap => setTiers(snap.docs.map(d => ({ ...d.data(), id: d.id }))))
   }, [id])
 
   const referenceQty = tiers[0]?.quantity || 200
@@ -132,7 +134,7 @@ function PricingTiersEditor({ id }) {
     else rateBlock = `No valid HKD exchange rate for ${required}. Check Settings and the supplier quote currencies.`
   }
   const pricedTiers = tiers.map(tier => ({ ...tier, costHKD: totalUnitCostAtQty(components, rates, tier.quantity) }))
-  const invalidCost = pricedTiers.some(tier => !Number.isFinite(tier.costHKD))
+  const invalidCost = missingPreferred || pricedTiers.some(tier => !Number.isFinite(tier.costHKD) || tier.costHKD <= 0)
   let optionBlock = ''
   try { validateOptions(product?.corporate_options ?? [], pricedTiers) }
   catch (e) { optionBlock = e.message }
@@ -155,6 +157,24 @@ function PricingTiersEditor({ id }) {
   }, requiredCurrencies), [tiers, components, groups, rates, requiredCurrencies])
 
   const published = product?.prices_published_at != null
+  const fixed = fixedPriceFromPublication(product)?.tiers[0]
+  const canFix = role === 'admin' && tiers.length === 1 && !!fixedPublicationFields(product, tiers[0])
+  const version = product?.portal_group
+  const versionLabel = version?.labels?.[version.ids?.indexOf(id)]
+  const title = versionLabel ? `${version.title} · ${versionLabel}` : product?.name
+
+  async function enableFixed() {
+    if (!canFix || publishing || optionsDirty || savingOptions) return
+    const tier = tiers[0]
+    if (!window.confirm(`Use HKD ${tier.price_hkd} at ${tier.quantity} for ${title}? Approved buyers without a saved price will see this amount in their currency, including future approvals. Account markups will not apply.`)) return
+    setPublishing(true)
+    setPublishMsg(null)
+    try {
+      const fields = await publishFixedPrice(db, product, tier)
+      setProduct(p => ({ ...p, ...fields, prices_published_at: new Date() }))
+    } catch (e) { setPublishMsg('Error: ' + e.message) }
+    finally { setPublishing(false) }
+  }
   const stale = useMemo(() => {
     if (!published || !product.prices_signature) return true
     try {
@@ -201,6 +221,7 @@ function PricingTiersEditor({ id }) {
       setPublishMsg(`Error: ${publishBlock}`)
       return
     }
+    if (fixed && !window.confirm('Replace the fixed price and all saved buyer prices with cost-based prices?')) return
     setPublishing(true); setPublishMsg(null)
     try {
       const usersSnap = await getDocs(collection(db, 'users'))
@@ -274,7 +295,7 @@ function PricingTiersEditor({ id }) {
       <Link to={`/products/${id}`} className="text-sm text-brand-600 hover:underline">← {product?.name}</Link>
       <h1 className="text-2xl text-ink mt-1 mb-6">Pricing</h1>
 
-      {role === 'admin' && product && <PricingCoverage key={product.prices_published_at?.valueOf()} id={id} />}
+      {role === 'admin' && product && <PricingCoverage key={product.prices_published_at?.valueOf()} id={id} fixed={fixed} />}
       {/* Cost Summary */}
       <div className="card p-5 mb-6">
         <div className="flex items-center justify-between mb-4">
@@ -344,13 +365,13 @@ function PricingTiersEditor({ id }) {
 
       {missingPreferred && (
         <div className="bg-orange-50 border border-orange-200 rounded-none px-4 py-3 mb-4 text-sm text-orange-700">
-          <AlertTriangle size={13} className="inline align-[-2px] mr-1" />Some components have no preferred supplier — cost totals and prices below are incomplete.
+          <AlertTriangle size={13} className="inline align-[-2px] mr-1" />Some components have no preferred supplier. The cost breakdown is incomplete.
         </div>
       )}
 
       {publishBlock && (
         <div role="status" className="bg-amber-50 border border-amber-200 rounded-none px-4 py-3 mb-4 text-sm text-amber-800">
-          <AlertTriangle size={13} className="inline align-[-2px] mr-1" />{publishBlock} Price publishing is paused.
+          <AlertTriangle size={13} className="inline align-[-2px] mr-1" />{publishBlock} Cost-based publishing is paused.
           {rateBlock && rateStatus !== 'loading' && (
             <button type="button" className="ml-2 underline" onClick={retryRates}>Retry rates</button>
           )}
@@ -427,12 +448,22 @@ function PricingTiersEditor({ id }) {
 
       {role === 'admin' && product && <CorporateGroupEditor product={product}
         onSaved={group => setProduct(p => ({ ...p, portal_group: group }))} />}
-      {product && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
+      {product && !fixed && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
         onBusy={setSavingOptions} onDirty={setOptionsDirty}
         onSaved={options => setProduct(p => ({ ...p, corporate_options: options }))} />}
 
       {/* Customer price preview by pricing group */}
-      {tiers.length > 0 && (
+      {(canFix || fixed) && (
+        <section className="card p-5 mb-6">
+          <h2 className="text-sm text-ink-80">{fixed ? 'Fixed price active' : 'Saved selling price'}</h2>
+          <p className="mt-2">{title} · HKD {(fixed || tiers[0]).price_hkd} at {(fixed || tiers[0]).quantity}</p>
+          <p className="text-xs text-ink-60 mt-2">{fixed ? 'Applies' : 'Once enabled, applies'} to approved buyers without saved prices, including future approvals.
+            Buyer currencies still apply. Account markups and supplier costs do not change this price.</p>
+          {canFix && <button type="button" className="btn-primary text-sm mt-3"
+            disabled={publishing || optionsDirty || savingOptions} onClick={enableFixed}>Use fixed price</button>}
+        </section>
+      )}
+      {tiers.length > 0 && !invalidCost && (
         <div className="card p-5 mb-6">
           <h2 className="text-sm text-ink-80 mb-1">Customer Price Preview (HKD)</h2>
           <p className="text-xs text-ink-60 mb-4">
@@ -474,9 +505,10 @@ function PricingTiersEditor({ id }) {
       <div className="card p-5 mb-6">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="text-sm text-ink-80">Publish to customers</h2>
+            <h2 className="text-sm text-ink-80">{fixed || canFix ? 'Cost-based pricing' : 'Publish to customers'}</h2>
             <p className="text-xs text-ink-60 mt-0.5">
-              {!published ? 'Not published yet — customers see no corporate price until you publish.'
+              {fixed ? 'Switching to cost-based pricing replaces the fixed price and saved buyer prices.'
+                : !published ? 'No cost-based publication. Existing saved buyer prices still apply.'
                 : publishBlock ? `Last published prices are kept · ${formatOcDateTime(product.prices_published_at)}`
                 : stale ? 'Costs, rates, tiers or markups changed since the last publish.'
                 : `Up to date · last published ${formatOcDateTime(product.prices_published_at)}`}
@@ -484,9 +516,9 @@ function PricingTiersEditor({ id }) {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {published && !stale && !publishBlock && <span className="inline-flex items-center gap-1 text-xs text-green-600"><BadgeCheck size={14} /> Up to date</span>}
-            {stale && published && !publishBlock && <span className="text-xs text-amber-600">Out of date</span>}
+            {stale && published && !fixed && !publishBlock && <span className="text-xs text-amber-600">Out of date</span>}
             <button onClick={publish} disabled={publishing || !tiers.length || !!publishBlock} className="btn-primary text-sm">
-              {publishing ? 'Publishing…' : stale ? 'Publish prices' : 'Re-publish'}
+              {publishing ? 'Publishing…' : fixed ? 'Replace with cost-based prices' : stale ? 'Publish prices' : 'Re-publish'}
             </button>
           </div>
         </div>

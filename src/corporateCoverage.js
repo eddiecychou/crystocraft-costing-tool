@@ -22,7 +22,7 @@ export async function checkCorporateCoverage(id) {
   const byId = docs => new Map(docs.map(d => [d.id, d.data()]))
   const numeric = Object.entries(exchange.data() || {}).filter(([, v]) => typeof v === 'number')
   return countCorporateCoverage({
-    product: product.data(), buyers, companies: byId(companies.filter(d => d.exists())), images: images.map(d => d.data()),
+    product: { ...product.data(), id }, buyers, companies: byId(companies.filter(d => d.exists())), images: images.map(d => d.data()),
     prices: byId(prices.docs), accounts: byId(accounts.docs), groups: settings.data()?.groups ?? [],
     rates: { ...DEFAULT_RATES, ...Object.fromEntries(numeric), HKD: 1 },
   })

@@ -95,7 +95,7 @@ const bundled = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(createRequire(import.meta.url), bundled, bundled.exports)
 const PricingTiers = bundled.exports.default
 
-async function open(rates, quoteFields = {}) {
+async function open(rates, quoteFields = {}, overrides = []) {
   readRates = rates
   writes = []
   userReads = 0
@@ -104,6 +104,7 @@ async function open(rates, quoteFields = {}) {
     [`${productPath}/components/part`, { name: 'Fictional part', qty_per_product: 1 }],
     [`${productPath}/components/part/supplier_quotes/source`, { is_preferred: true, unit_cost: 100, unit_cost_currency: 'USD', ...quoteFields }],
     ['users/fictional-buyer', { role: 'customer', status: 'approved' }],
+    ...overrides,
   ])
   root = createRoot(host)
   await act(async () => root.render(React.createElement(MemoryRouter, {
@@ -116,6 +117,41 @@ afterEach(async () => { await act(async () => root?.unmount()); root = null })
 after(() => dom.window.close())
 
 const button = (label = /^(Publish prices|Re-publish)$/) => [...host.querySelectorAll('button')].find(b => label.test(b.textContent))
+const fixedTier = { quantity: 300, sell_currency: 'HKD', sell_price: 550, price_hkd: 550 }
+const fixedRecords = [
+  [productPath, {name:'Fictional glass set'}], [tierPath, fixedTier],
+  ['users/fictional-new', {role:'customer',status:'approved',base_currency:'HKD'}],
+]
+
+test('confirm one fixed price with no preferred supplier, preserving saved prices and agreement', async () => {
+  await open(() => null, {is_preferred:false}, fixedRecords)
+  assert.equal(button().disabled, true)
+  const useFixed = () => button(/^Use fixed price$/)
+  window.confirm = () => false
+  await act(async () => useFixed().click())
+  assert.deepEqual(writes,[])
+  window.confirm = text => /HKD 550 at 300/.test(text)
+  await act(async () => useFixed().click())
+  assert.deepEqual(writes,[productPath])
+  assert.equal(userReads,0)
+  assert.equal(useFixed(),undefined)
+  assert.match(host.textContent,/Fixed price active/)
+  await act(async () => button(/^Check coverage$/).click())
+  assert.match(host.textContent,/2 of 2 approved customer logins see a price/)
+  assert.match(host.textContent,/1 saved · 1 using the fixed price/)
+  assert.deepEqual(records.get(buyerPricePath),originalBuyerPrice)
+  assert.deepEqual(records.get(tierPath),fixedTier)
+  assert.deepEqual(records.get(agreedQuotePath),agreedQuote)
+})
+
+test('a changed saved price cannot be enabled from an older tab', async () => {
+  await open(() => null, {is_preferred:false}, fixedRecords)
+  window.confirm = () => true
+  records.set(tierPath,{...fixedTier,price_hkd:600,sell_price:600})
+  await act(async () => button(/^Use fixed price$/).click())
+  assert.match(host.textContent,/product or price changed/)
+  assert.deepEqual(writes,[])
+})
 async function expectBlocked(message) {
   assert.match(host.querySelector('[role="status"]').textContent, message)
   assert.match(host.textContent, /Last published prices are kept/)
