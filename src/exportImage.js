@@ -43,21 +43,42 @@ export async function pdfImageFromBytes(buffer) {
   return `data:${mime};base64,${btoa(binary)}`
 }
 
-async function readImage(url) {
-  const response = await fetch(url)
+async function readImage(url, signal, timeout) {
+  const timer = AbortSignal.timeout(timeout)
+  const response = await fetch(url, {signal: signal ? AbortSignal.any([signal, timer]) : timer})
   if (!response.ok) throw new Error('Image unavailable')
-  return response.arrayBuffer()
+  return response
+}
+
+async function exportPhotoResponse(url, signal) {
+  // Company-scoped media must stay on the authenticated route, even on failure.
+  const source = galleryDisplayUrl(url)
+  if (source.startsWith(galleryEndpoint + '?')) return readImage(source, signal, 15000)
+  try {
+    return await readImage('/api/download-image?url=' + encodeURIComponent(url), signal, 15000)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return readImage(url, signal, 10000)
+  }
+}
+
+// Limit memory when a price list includes hundreds of high resolution photos.
+export async function readCataloguePhoto(url, signal, maxEdge = 180) {
+  if (!url) return null
+  try {
+    const response = await exportPhotoResponse(url, signal)
+    return await exportImageStill(await response.blob(), maxEdge, 0.85)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
 }
 
 export async function pdfImageDataUrl(url) {
   if (!url) return null
   try {
-    // Keep company-scoped media on its authenticated route, including on failure.
-    const source = galleryDisplayUrl(url)
-    const buffer = source.startsWith(galleryEndpoint + '?')
-      ? await readImage(source)
-      : await readImage('/api/download-image?url=' + encodeURIComponent(url)).catch(() => readImage(url))
-    return await pdfImageFromBytes(buffer)
+    const response = await exportPhotoResponse(url)
+    return await pdfImageFromBytes(await response.arrayBuffer())
   } catch {
     // An unavailable photo must not prevent the rest of the export.
     return null

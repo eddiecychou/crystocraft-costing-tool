@@ -56,6 +56,7 @@ before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'oc-catalogue-search-'))
   await build({
     stdin: { contents: `export {default as adminRange} from './src/pages/Range.jsx';export {default as adminCorp} from './src/pages/Products.jsx';export {default as customerRange} from './src/customer/FigurineShop.jsx';export {default as customerCorp} from './src/customer/CorporateShop.jsx';export {AccessContext} from './src/access.js';export {MemoryRouter} from 'react-router-dom'`, resolveDir: rootDir },
+    loader: { '.png': 'dataurl', '.ttf': 'dataurl' },
     bundle: true, platform: 'node', mainFields: ['module', 'main'], format: 'esm', jsx: 'automatic', outfile: join(scratch, 'pages.mjs'),
     plugins: [{ name: 'offline-catalogue-boundaries', setup(b) {
       b.onResolve({ filter: /^\//, namespace: 'catalogue-mock' }, args => ({ path: args.path, external: true }))

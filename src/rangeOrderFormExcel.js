@@ -1,4 +1,4 @@
-import { exportImageStill } from './exportImage.js'
+export { readCataloguePhoto as readRangeOrderImage } from './exportImage.js'
 import ExcelJS from 'exceljs'
 import { RANGE_CRYSTAL_BRANDS, RANGE_PLATINGS, RANGE_FORMAT_CODES } from './constants'
 import { ocDateOnly } from './ocTime'
@@ -31,23 +31,6 @@ function textParts(text, width=32, maxLines=14) {
   return parts.length?parts:['']
 }
 const height = (text,width=32) => String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(isWide(c)?2:1),0)/width)),0)*12+12
-
-export async function readRangeOrderImage(url, signal) {
-  if(!url)return null
-  try {
-    let response
-    try {
-      response=await fetch('/api/download-image?url='+encodeURIComponent(url),{signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000)})
-      if(!response.ok)throw Error('Image unavailable')
-    }catch(error){
-      if(signal?.aborted)throw error
-      response=await fetch(url,{signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)})
-      if(!response.ok)throw Error('Image unavailable')
-    }
-    const blob=await response.blob()
-    return await exportImageStill(blob, 180, 0.85)
-  }catch(error){if(signal?.aborted)throw error;return null}
-}
 
 // Existing module/export names remain stable for the catalogue caller. The
 // buyer-facing workbook is a static price list, with no order-entry logic.

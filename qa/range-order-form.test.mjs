@@ -262,7 +262,7 @@ test('Range PDF detects GIF bytes without an extension and keeps still images in
 })
 
 test('PDF photos preserve protected routes, avoid error pages and fall back for ordinary products',async t=>{
-  const { pdfImageDataUrl }=await import('../src/exportImage.js')
+  const { pdfImageDataUrl, readCataloguePhoto }=await import('../src/exportImage.js')
   const calls=[]
   const privateUrl='/api/brand-gallery-media?company=demo&asset=private'
   const publicUrl='https://fixture.test/demo.png'
@@ -275,9 +275,10 @@ test('PDF photos preserve protected routes, avoid error pages and fall back for 
     return new Response('<html>error</html>')
   })
   assert.equal(await pdfImageDataUrl(privateUrl),null)
-  assert.deepEqual(calls,[privateUrl])
+  assert.equal(await readCataloguePhoto(privateUrl),null)
+  assert.deepEqual(calls,[privateUrl,privateUrl])
   assert.equal(await pdfImageDataUrl(publicUrl),'data:image/jpeg;base64,/9j/2Q==')
-  assert.deepEqual(calls.slice(1),['/api/download-image?url='+encodeURIComponent(publicUrl),publicUrl])
+  assert.deepEqual(calls.slice(2),['/api/download-image?url='+encodeURIComponent(publicUrl),publicUrl])
   assert.equal(await pdfImageDataUrl('https://fixture.test/no-photo'),null)
 })
 
@@ -313,4 +314,45 @@ test('portal Excel click exports only filtered approved buyer data, including al
     assert.match(wb.worksheets[0].getCell('F5').value,/Rose/)
     assert.ok(wb.getWorksheet('Code guide'))
   } finally {await act(async()=>root.unmount())}
+})
+
+test('buyer PDF honours approval, cancellation and retry without photos',async()=>{
+  resetIO()
+  const host=document.createElement('div'), root=createRoot(host)
+  document.body.append(host)
+  const gift={id:'g',name:'Gift',heroImage:'https://example.invalid/demo.gif',tiers:[]}
+  const props={cards:[gift],products:[gift],rates}
+  const profile={id:'buyer',role:'customer',base_currency:'USD',status:'approved'}
+  const render=async user=>act(async()=>root.render(React.createElement(Download,{...props,profile:user})))
+  const click=async label=>act(async()=>{button(host,label).click();await new Promise(r=>setTimeout(r,15))})
+  let finish
+  try {
+    for (const user of [{...profile,status:'pending'},{...profile,status:'suspended'},{...profile,role:'admin'}]){
+      await render(user)
+      assert.equal(host.querySelector('button'),null)
+    }
+    await render({...profile,id:'different-buyer'})
+    await click('Download PDF catalogue')
+    assert.equal(io.download,null)
+    assert.match(host.textContent,/sign in again/)
+    await render(profile)
+    io.fetchGate=new Promise(r=>{finish=r})
+    await click('Download PDF catalogue')
+    assert.ok(button(host,'Download Excel').disabled)
+    await click('Cancel')
+    await act(async()=>{finish();await new Promise(r=>setTimeout(r,10))})
+    assert.equal(io.download,null)
+    await act(async()=>host.querySelector('input[type="checkbox"]').click())
+    io.fetchGate=new Promise(r=>{finish=r})
+    await click('Download PDF catalogue')
+    assert.equal(io.pdfCalls.length,1)
+    assert.equal(io.pdfCalls[0].images.size,0)
+    assert.equal(io.pdfCalls[0].model.rows[0].price,null)
+    assert.match(io.name,/Corporate Gifts - USD .*\.pdf$/)
+  } finally {
+    finish?.()
+    await act(async()=>root.unmount())
+    host.remove()
+    resetIO()
+  }
 })

@@ -9,11 +9,12 @@ export function portalPriceList({ range, cards, products, profile, rates, librar
   const currency = customerCurrency(profile.base_currency)
   const precision = currency === 'HKD' ? 1 : 2
   const price = n => Number.isFinite(n) && n > 0 ? Number(n.toFixed(precision)) || null : null
-  const rows = []
+  const groups = []
   for (const card of cards) {
     const base = byId.get(card.id)
     if (!base) continue
     if (range) {
+      const rows = []
       for (const v of base.variants.length ? base.variants : [{}]) {
         const code = v.brand_code ? card.code.replace(/^[A-Za-z]+/, v.brand_code) : card.code
         rows.push({
@@ -24,11 +25,13 @@ export function portalPriceList({ range, cards, products, profile, rates, librar
           price:price(convertFromUSD(v.customer_price_usd,profile,rates)),
         })
       }
+      groups.push({ image:card.image || rows.find(r=>r.image)?.image, rows })
       continue
     }
     for (const version of base.versions?.length ? base.versions : [{id:base.id}]) {
       const member = byId.get(version.id)
       if (!member) continue
+      const rows = []
       for (const option of member.options?.length ? member.options : [member]) {
         for (const tier of option.tiers?.length ? option.tiers : [{}]) {
           rows.push({
@@ -39,9 +42,11 @@ export function portalPriceList({ range, cards, products, profile, rates, librar
           })
         }
       }
+      groups.push({ image:member.heroImage, rows })
     }
   }
+  const rows = groups.flatMap(group=>group.rows)
   const names = new Map(library.map(c => [c.code,c.name]))
   const colors = [...new Set(rows.flatMap(r => r.colors || []))].map(code => ({code,name:names.get(code) || 'See product details'}))
-  return {rows, colors, currency, precision, generatedAt:new Date(), portal:true, corporate:!range}
+  return {groups, rows, colors, currency, precision, generatedAt:new Date(), portal:true, corporate:!range}
 }

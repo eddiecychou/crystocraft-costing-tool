@@ -1,6 +1,7 @@
 // Local Chrome + Poppler integration check. No live data, network or credentials.
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import JSZip from 'jszip'
 import { createRequire } from 'node:module'
 import { resolve, join } from 'node:path'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
@@ -28,6 +29,7 @@ const products=formats.map((format,i)=>({
 const bundle=await build({
   stdin:{resolveDir:process.cwd(),loader:'jsx',contents:`
     import {createRoot} from 'react-dom/client'
+    import CatalogueDownload from './src/customer/CatalogueDownload.jsx'
     import Range from './src/components/RangeCatalogueExport.jsx'
     import Quote from './src/components/QuoteExport.jsx'
     import {buildBrandProposalPdf} from './src/brandProposalExport.jsx'
@@ -36,7 +38,20 @@ const bundle=await build({
       hero_image:p.gallery[0].url,name:p.description,image:p.gallery[0].url,collection:'products'
     }))
     window.fixtureItems=items
+    const shop=items.map((p,i)=>({...p,code:'D002'+(6+i)+'-001',product_code:'000'+i,
+      variants:[{brand_code:'D',plating_name:'Chrome',crystal_colors:['C1'],customer_price_usd:12.34}],status:'stock',packing:{pcs_per_carton:24},
+      heroImage:p.image,tiers:[{quantity:300,price_hkd:77.8}],cost:'SUPPLIER-SECRET'}))
+    const gifts=shop.map(p=>({...p}))
+    gifts[0].group_title='Travel set'
+    gifts[0].versions=[{id:'demo0',label:'With holder'},{id:'demo1',label:'Tracker only'}]
+    gifts[0].options=[{pattern:'Waves',packaging:'with',tiers:[...gifts[0].tiers,{quantity:500,price_hkd:38.9}]}]
+    gifts[1].tiers=[]
+    gifts[2].options=Array.from({length:16},(_,i)=>({pattern:'Pattern '+(i+1),packaging:'without',tiers:gifts[2].tiers}))
+    const portal={profile:{id:'buyer',role:'customer',status:'approved',base_currency:'USD'},rates:{USD:7.78,HKD:1}}
+    const hidden={...shop[0],id:'not-in-filter',name:'EXCLUDED',product_code:'EXCLUDED'}
     const views={
+      buyerRange:<CatalogueDownload {...portal} range products={[...shop,hidden]} cards={shop}/>,
+      buyerGifts:<CatalogueDownload {...portal} products={[...gifts,hidden]} cards={[gifts[0],gifts[2],gifts[3]]}/>,
       range:<Range/>,
       quote:<Quote quote={{client_name:'Fictional Client',quote_no:'QA001',quote_date:'2026-12-18',currency:'USD'}} items={items}/>,
       proposal:<button onClick={()=>buildBrandProposalPdf('demo',{})}>Build proposal</button>
@@ -47,7 +62,7 @@ const bundle=await build({
   loader:{'.ttf':'dataurl','.png':'dataurl'},plugins:[{name:'fixtures',setup(b){
     b.onResolve({filter:/^(firebase\/firestore|.*\/(firebase|customerProposal|customerAssets))$/},a=>({path:a.path,namespace:'io'}))
     b.onLoad({filter:/.*/,namespace:'io'},()=>({contents:`
-      export const db={},collection=(d,n)=>n,doc=(d,...p)=>p.join('/')
+      export const auth={currentUser:{uid:'buyer'}},db={},collection=(d,n)=>n,doc=(d,...p)=>p.join('/')
       export const getDocs=async n=>({docs:(n==='users'?[]:${JSON.stringify(products)}).map(x=>({id:x.id,data:()=>x}))})
       export const getDoc=async()=>({exists:()=>true,data:()=>({company_name:'Fictional Client',USD:7.78,EUR:8.6,HKD:1,colors:[{code:'C1',name:'Crystal'}]})})
       export const setDoc=()=>{throw Error('Unexpected write')},serverTimestamp=()=>{}
@@ -80,14 +95,14 @@ try {
     const url=new URL(route.request().url())
     if(url.hostname!=='test.local')return route.abort()
     if(url.pathname==='/app.js')return route.fulfill({contentType:'text/javascript; charset=utf-8',body:Buffer.from(bundle.outputFiles[0].contents)})
-    if(['/range','/quote','/proposal'].includes(url.pathname))
+    if(['/range','/quote','/proposal','/buyerRange','/buyerGifts'].includes(url.pathname))
       return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div id="root"></div><script src="/app.js"></script>'})
     const idx=url.pathname==='/api/brand-gallery-media'?3:Number(url.searchParams.get('url')?.split('/').pop())
     if(!bytes[idx])return route.abort()
     hits.push(idx)
     return route.fulfill({contentType:'application/octet-stream',body:bytes[idx]})
   })
-  for(const [view,label] of [['range','Build PDF'],['quote','Download PDF'],['proposal','Build proposal']]){
+  for(const [view,label] of [['range','Build PDF'],['quote','Download PDF'],['proposal','Build proposal'],['buyerRange','Download PDF catalogue'],['buyerGifts','Download PDF catalogue']]){
     hits.length=0
     await page.goto('http://test.local/'+view)
     const [file]=await Promise.all([page.waitForEvent('download'),page.getByText(label,{exact:true}).click()])
@@ -95,7 +110,23 @@ try {
     await file.saveAs(path)
     assert.deepEqual(hits.sort(),[0,1,2,3])
     assert.deepEqual(errors,[])
+    if(view.startsWith('buyer')){
+      assert.match(file.suggestedFilename(),/USD.*\.pdf$/)
+      const text=execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'})
+      assert.doesNotMatch(text,/SUPPLIER-SECRET|EXCLUDED|valid 30 days|undefined|NaN/)
+      for(const part of view==='buyerRange'
+        ? ['D0026-001','Chrome','C1 Crystal','24 pcs per carton','Retired Stock','12.34','confirm available quantities']
+        : ['Travel set','With holder','Tracker only','Waves','With packaging','300','10.00','500','5.00','Enquire for pricing','Pattern 16','0003']){
+        assert.ok(text.includes(part),view+' missing '+part)
+      }
+      const pages=text.split('\f').filter(Boolean)
+      pages.forEach((page,i)=>{
+        assert.ok(page.trim().replace(/\s/g,'').endsWith((i+1)+'/'+pages.length))
+        assert.match(page,/Unit price/)
+      })
+    }
     execFileSync('pdftoppm',['-scale-to','850',path,join(dir,view)])
+    let secondFramePixels=0
     const pixels=[0,0,0,0]
     for(const name of await readdir(dir)){
       if(!name.startsWith(view+'-')||!name.endsWith('.ppm'))continue
@@ -104,12 +135,35 @@ try {
       for(let i=head.length;i<buf.length;i+=3){
         const r=buf[i],g=buf[i+1],b=buf[i+2]
         if(r>230&&g<25&&b<25)pixels[0]++
+        if(r<25&&g>230&&b<25)secondFramePixels++
         if(r>230&&g>230&&b<25)pixels[1]++
         if(r<25&&g<25&&b>230)pixels[2]++
         if(r>230&&g<25&&b>230)pixels[3]++
       }
     }
     console.log(view,Object.fromEntries(formats.map((f,i)=>[f,pixels[i]])))
+    assert.equal(secondFramePixels,0,'The still must show the red first GIF frame, never the green second frame')
     assert.ok(pixels.every(n=>n>100),'Missing rendered photo in '+view)
+    if(view.startsWith('buyer')){
+      hits.length=0
+      const [xlsx]=await Promise.all([page.waitForEvent('download'),page.getByText('Download Excel catalogue',{exact:true}).click()])
+      const zip=await JSZip.loadAsync(await readFile(await xlsx.path()))
+      const photos=zip.file(/^xl\/media\/[^/]+$/)
+      assert.equal(photos.length,4)
+      assert.deepEqual(hits.sort(),[0,1,2,3])
+      const stills=await Promise.all(photos.map(photo=>photo.async('base64')))
+      assert.ok(stills.every(data=>data.startsWith('/9j/')),'Expected JPEG photos in Excel')
+      const colors=await page.evaluate(async images=>Promise.all(images.map(async data=>{
+        const img=new Image()
+        img.src='data:image/jpeg;base64,'+data
+        await img.decode()
+        const ctx=document.createElement('canvas').getContext('2d')
+        ctx.drawImage(img,0,0)
+        return [...ctx.getImageData(0,0,1,1).data]
+      })),stills)
+      assert.ok(colors.some(([r,g,b])=>r>230&&g<25&&b<25),'Missing first GIF frame in Excel')
+      console.log(view,'Excel JPEG stills',photos.length)
+      assert.deepEqual(errors,[])
+    }
   }
 } finally {await browser.close()}
