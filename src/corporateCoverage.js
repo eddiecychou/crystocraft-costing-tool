@@ -5,10 +5,9 @@ import { countCorporateCoverage } from './domain/corporateCoverage.js'
 
 // Admin-only, on demand for ONE product. Never load the roster on grid visits.
 export async function checkCorporateCoverage(id) {
-  const [product, users, prices, accounts, settings, exchange] = await Promise.all([
+  const [product, users, accounts, settings, exchange] = await Promise.all([
     getDocFromServer(doc(db, 'products', id)),
     getDocsFromServer(query(collection(db, 'users'), where('role', '==', 'customer'))),
-    getDocsFromServer(collection(db, 'products', id, 'customer_prices')),
     getDocsFromServer(collection(db, 'account_pricing')),
     getDocFromServer(doc(db, 'settings', 'pricing_groups')),
     getDocFromServer(doc(db, 'settings', 'exchange_rates')),
@@ -23,7 +22,7 @@ export async function checkCorporateCoverage(id) {
   const numeric = Object.entries(exchange.data() || {}).filter(([, v]) => typeof v === 'number')
   return countCorporateCoverage({
     product: { ...product.data(), id }, buyers, companies: byId(companies.filter(d => d.exists())), images: images.map(d => d.data()),
-    prices: byId(prices.docs), accounts: byId(accounts.docs), groups: settings.data()?.groups ?? [],
+    accounts: byId(accounts.docs), groups: settings.data()?.groups ?? [],
     rates: { ...DEFAULT_RATES, ...Object.fromEntries(numeric), HKD: 1 },
   })
 }

@@ -170,7 +170,7 @@ test('confirm one fixed price with no preferred supplier, preserving saved price
   assert.match(host.textContent,/Fixed price active/)
   await act(async () => button(/^Check coverage$/).click())
   assert.match(host.textContent,/2 of 2 approved customer logins see a price/)
-  assert.match(host.textContent,/1 saved · 1 using the fixed price/)
+  assert.match(host.textContent,/0 Automatic · 2 Fixed/)
   assert.deepEqual(records.get(buyerPricePath),originalBuyerPrice)
   assert.deepEqual(records.get(tierPath),fixedTier)
   assert.deepEqual(records.get(agreedQuotePath),agreedQuote)
@@ -217,7 +217,7 @@ async function expectBlocked(message) {
 async function expectPublished(price) {
   assert.equal(button().disabled, false)
   await act(async () => button().click())
-  assert.match(host.textContent, /All saved buyer prices were preserved/)
+  assert.match(host.textContent, /Saved quotations, PIs and invoices are unchanged/)
   assert.deepEqual(writes, [tierPath, productPath])
   assert.deepEqual(records.get(buyerPricePath), originalBuyerPrice)
   assert.equal(userReads, 0)
@@ -270,19 +270,19 @@ test('HKD-only quotes can publish while unrelated rates are loading or invalid',
   assert.match(host.textContent, /Up to date/)
 })
 
-test('on-demand pricing coverage includes new logins and preserves negotiated prices', async () => {
+test('on-demand pricing coverage uses published prices for all logins and leaves legacy lists untouched', async () => {
   await open(() => ({USD:8}))
   records.set('users/pending',{role:'customer',status:'pending'})
   records.set('users/test',{role:'customer',status:'approved',account_type:'internal'})
   records.set('users/recent',{role:'customer',status:'approved',base_currency:'евро'})
   await act(async () => button(/^Check coverage$/).click())
-  assert.match(host.textContent,/1 of 2 approved customer logins see a price/)
+  assert.match(host.textContent,/0 of 2 approved customer logins see a price/)
   records.set(productPath, {...originalProduct, pricing_summary:null, prices_signature:JSON.stringify({
     cost:[[1,10,'HKD',[],0,'']], tiers:[[100,null]], rates:{HKD:1},
   })})
   await act(async () => button(/^Refresh coverage$/).click())
   assert.match(host.textContent,/2 of 2 approved customer logins see a price/)
-  assert.match(host.textContent,/1 saved · 1 calculated/)
+  assert.match(host.textContent,/2 Automatic · 0 Fixed/)
   assert.deepEqual(records.get(buyerPricePath),originalBuyerPrice)
   assert.deepEqual(writes,[])
 })
@@ -334,7 +334,7 @@ test('a delayed fixed publication cannot be overwritten by ordinary Publish, and
   await act(async () => pending.resolve())
   let prompt
   window.confirm = message => { prompt = message; return false }
-  await act(async () => button(/^Replace with cost/).click())
+  await act(async () => button(/^Switch to Automatic/).click())
   assert.match(prompt,/Fictional glass set.*550 at 300/)
   assert.deepEqual(writes, [])
   assert.match(host.textContent,/Fixed price active/)

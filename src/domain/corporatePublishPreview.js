@@ -37,18 +37,18 @@ export function costSignature(tiers, components, groups, rates) {
 }
 
 // Compare reviewed values, never accept prices supplied by the caller.
-export function publishRequest(mode, product, tiers, components, groups, rates) {
+export function publishRequest(mode, product, tiers, components, groups, rates, amount) {
   const stamp = product.prices_published_at
   const expected = canonical({
-    mode, id: product.id, name: product.name, active: product.active, status: product.status,
+    policy: 'current-catalogue-v1', mode, amount, id: product.id, name: product.name, active: product.active, status: product.status,
     group: product.portal_group, options: product.corporate_options,
     revision: stamp ? [stamp.seconds, stamp.nanoseconds] : null,
     previous: product.prices_signature, summary: product.pricing_summary,
     tiers: tiers.map(t => [t.id, t.quantity, t.production_lead_time_days, t.price_hkd, t.sell_price, t.sell_currency]),
-    ...(mode === 'fixed' ? {} : {
+    ...(mode === 'fixed' || mode === 'set-fixed' ? {} : {
       sources: components.map(c => [c.id, c.preferred_quote?.id]),
       signature: costSignature(tiers, components, groups, rates),
     }),
   })
-  return { id: product.id, mode, expected }
+  return { id: product.id, mode, expected, ...(mode === 'set-fixed' ? { amount } : {}) }
 }

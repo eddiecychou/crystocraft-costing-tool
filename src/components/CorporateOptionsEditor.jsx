@@ -107,7 +107,7 @@ export default function CorporateOptionsEditor({ product, onSaved, busy, onBusy,
       ) : <p className="text-xs text-amber-800 mt-3">Publish complete base prices to calculate alternatives. Until then adjusted options are enquiry only.</p>)}
       {dirty && (
         <div className="mt-4">
-          <p className="text-xs text-ink-70 mb-3">{rows.length ? 'Save updates the portal immediately and keeps saved buyer prices.' : 'Saving removes all options from the portal.'}</p>
+          <p className="text-xs text-ink-70 mb-3">{rows.length ? 'Save updates portal options immediately. Saved documents stay unchanged.' : 'Saving removes all options from the portal.'}</p>
           <div className="flex gap-2 flex-wrap">
             <button type="submit" className="btn-primary text-xs" disabled={busy || !!issue}>{saving ? 'Saving…' : 'Save options'}</button>
             <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => change(draftRows(product))}>Cancel</button>

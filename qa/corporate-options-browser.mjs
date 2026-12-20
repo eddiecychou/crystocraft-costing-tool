@@ -7,6 +7,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { createPortalEmulatorServer, localPortalEmulators } from './portal-browser-emulators.mjs'
 import { createCustomerCatalogueHandler, loadCorporateCatalogue } from '../netlify/functions/lib/customerCatalogue.js'
+import { publishCorporatePrice } from '../netlify/functions/lib/corporatePublish.js'
 import { customerDependencies } from '../netlify/functions/lib/customerAccess.js'
 
 const projectId = 'demo-corporate-options'
@@ -34,6 +35,9 @@ try {
   const prices = []
   for (const ref of [tracker,solo]) {
     await ref.set({name:ref===tracker?'Demo Bluetooth Tracker':'Demo Tracker Only',createdAt:FieldValue.serverTimestamp(),active:true,category:'Tech Accessories'})
+    await ref.update({ prices_published_at:FieldValue.serverTimestamp(),
+      prices_signature:JSON.stringify({tiers:ref===tracker?[[300,null],[500,null],[1000,null]]:[[200,null]],
+        cost:[[1,ref===tracker?29:20,'HKD',ref===tracker?[{min_qty:500,unit_cost:27.5},{min_qty:1000,unit_cost:26}]:[],0,'']],rates:{HKD:1}}) })
     for (const uid of ['buyer','trade']) {
       const tiers = (ref===tracker ? [[300,58],[500,55],[1000,52]] : [[200,40]])
         .map(([quantity,price])=>({quantity,price_hkd:price+(uid==='trade'?4:0)}))
@@ -44,6 +48,9 @@ try {
   }
   const extra = db.doc('products/extra')
   await extra.set({name:'Demo with pouch',active:true,category:'Tech Accessories'})
+  await extra.update({prices_published_at:FieldValue.serverTimestamp(),
+    prices_signature:JSON.stringify({kind:'fixed-hkd-v1',product_id:extra.id,quantity:400,price_hkd:70,lead_time_days:null}),
+    pricing_summary:[{quantity:400,price_hkd:70}]})
   await extra.collection('customer_prices').doc('buyer').set({tiers:[{quantity:400,price_hkd:70}]})
   for (const ref of [tracker,solo,extra,gift,db.doc('products/plain')]) {
     await ref.collection('images').doc('public').set({file_url:'https://fictional.test/'+ref.id+'.jpg',visibility:'public',is_hero:true})
@@ -64,6 +71,15 @@ try {
     await page.context().route('**/*',async route=>{
       const req=route.request(), url=new URL(req.url())
       if (url.hostname!=='127.0.0.1') return route.abort()
+      if (url.pathname==='/api/publish-corporate-price') {
+        const identity = await auth.verifyIdToken(req.headers().authorization.slice(7))
+        try {
+          await publishCorporatePrice(db,identity.uid,req.postDataJSON())
+          return route.fulfill({json:{published:true}})
+        } catch (e) {
+          return route.fulfill({status:e.status||503,json:{error:e.message}})
+        }
+      }
       if (url.pathname==='/api/customer-catalogue' && url.searchParams.get('view')==='products') {
         const res=await handler(new Request(req.url(),{headers:req.headers()}))
         const body=await res.text()
@@ -214,16 +230,16 @@ try {
     assert.doesNotMatch(await tile.innerText(), /With PU holder|Tracker only|With pouch/)
     await tile.getByText('Demo Smart Tracker').waitFor()
     assert.equal(await page.locator('#corp-card-solo, #corp-card-extra').count(),0)
-    const adj=uid==='trade'?4:0
-    await tile.getByText(uid==='buyer'?'HKD 40–70 / pc':'HKD 44–62 / pc').waitFor()
-    await tile.getByText(uid==='buyer'?'Varies by quantity':'Some prices on request').waitFor()
+    const auto = amount => Math.ceil(amount * (uid==='trade' ? 1.5 : 2))
+    await tile.getByText(uid==='buyer'?'HKD 40–70 / pc':'HKD 30–70 / pc').waitFor()
+    await tile.getByText('Varies by quantity').waitFor()
     const sizes = await page.locator('[id^="corp-card-"]').evaluateAll(cards =>
       cards.map(c => ({ height:c.getBoundingClientRect().height, overflow:c.scrollWidth-c.clientWidth })))
     assert.ok(sizes.length >= 3 && sizes.every(s => Math.abs(s.height-sizes[0].height)<1 && s.overflow<=1))
     await page.getByPlaceholder('Search products…').fill('Tracker only')
     await tile.click()
     await page.getByRole('link',{name:/With PU holder/}).and(page.locator('[aria-current=page]')).waitFor()
-    for (const n of [52,55,58]) await page.getByText('HKD '+(n+adj),{exact:true}).waitFor()
+    for (const n of [26,27.5,29]) await page.getByText('HKD '+auto(n),{exact:true}).waitFor()
     await page.getByText(/Minimum order: 300/).waitFor()
     await page.locator('div.space-y-5').filter({has:addLine}).last().screenshot({path:output+'/'+uid+'-tracker.png'})
     await addLine.click()
@@ -231,20 +247,15 @@ try {
     await page.waitForURL('**/shop/corporate/extra')
     await page.reload()
     await page.getByRole('heading',{name:'Demo with pouch'}).waitFor()
-    if (uid==='buyer') {
-      await page.getByText(/Minimum order: 400/).waitFor()
-      await page.getByText('HKD 70',{exact:true}).waitFor()
-      await addLine.click()
-    } else {
-      await page.getByRole('link',{name:/With pouch/}).getByText('Enquire for pricing').waitFor()
-      assert.doesNotMatch(await page.locator('body').innerText(),/HKD 70/)
-    }
+    await page.getByText(/Minimum order: 400/).waitFor()
+    await page.getByText('HKD 70',{exact:true}).waitFor()
+    await addLine.click()
     await page.getByRole('link',{name:/Tracker only/}).click()
     await page.waitForURL('**/shop/corporate/solo')
     await page.reload()
     await page.getByText(/Minimum order: 200/).waitFor()
     assert.equal(await page.locator('img[alt="Demo Tracker Only"]').first().getAttribute('src'),'https://fictional.test/solo.jpg')
-    await page.getByText('HKD '+(40+adj),{exact:true}).waitFor()
+    await page.getByText('HKD '+auto(20),{exact:true}).waitFor()
     assert.equal(await page.getByText('500 pcs',{exact:true}).count(),0)
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     await addLine.click()
@@ -254,9 +265,9 @@ try {
     await page.goto(origin+'/shop/enquiry')
     await page.getByText('Demo Bluetooth Tracker · With PU holder',{exact:true}).waitFor()
     await page.getByText('Demo Tracker Only',{exact:true}).waitFor()
-    if (uid==='buyer') await page.getByText('Demo with pouch',{exact:true}).waitFor()
-    for (const qty of (uid==='buyer'?['200','300','400']:['200','300'])) assert.ok((await page.getByRole('spinbutton').evaluateAll(nodes=>nodes.map(n=>n.value))).includes(qty))
-    console.log('PASS',uid,width,'paired card, negotiated tiers, switching, reload, distinct quantities')
+    await page.getByText('Demo with pouch',{exact:true}).waitFor()
+    for (const qty of ['200','300','400']) assert.ok((await page.getByRole('spinbutton').evaluateAll(nodes=>nodes.map(n=>n.value))).includes(qty))
+    console.log('PASS',uid,width,'paired card, automatic and fixed tiers, switching, reload, distinct quantities')
     await page.close()
     console.log('PASS',uid,width,'card, tiers, separate enquiry choices on reload')
   }
@@ -281,6 +292,39 @@ try {
   await admin.getByRole('button',{name:'Link another version'}).waitFor()
   for (const ref of [tracker,solo]) assert.equal((await ref.get()).get('portal_group'),undefined)
   for (const [ref,before] of prices) assert.deepEqual((await ref.get()).data(),before)
+  const tier = solo.collection('pricing_tiers').doc('test')
+  const part = solo.collection('components').doc('part')
+  await tier.set({quantity:200,price_hkd:40,sell_currency:'HKD'})
+  await part.set({sort_order:0,name:'Fictional part',qty_per_product:1})
+  await part.collection('supplier_quotes').doc('supplier').set({unit_cost:20,unit_cost_currency:'HKD',is_preferred:true})
+  await admin.goto(origin+'/products/solo/pricing')
+  await admin.getByText('Portal pricing · Automatic').waitFor()
+  await admin.getByText('Set one price for all buyers').click()
+  const fixedInput=admin.getByLabel('Fixed HKD price')
+  await fixedInput.fill('55.123')
+  const useFixed=admin.getByRole('button',{name:'Use fixed price'})
+  assert.ok(await useFixed.isDisabled())
+  await fixedInput.fill('55.25')
+  admin.once('dialog',d=>d.dismiss())
+  await useFixed.click()
+  assert.equal((await tier.get()).get('price_hkd'),40)
+  admin.once('dialog',d=>d.accept())
+  await useFixed.click()
+  await admin.getByText('Portal pricing · Fixed').waitFor()
+  await admin.reload()
+  await admin.getByText('Portal pricing · Fixed').waitFor()
+  assert.equal((await loadCorporateCatalogue(db,'solo','trade'))[0].price.tiers[0].price_hkd,55.25)
+  for (const width of [375,1280]) {
+    await admin.setViewportSize({width,height:960})
+    assert.equal(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+    await admin.getByText('Portal pricing · Fixed').locator('..').screenshot({path:output+'/fixed-'+width+'.png'})
+  }
+  admin.once('dialog',d=>d.accept())
+  await admin.getByRole('button',{name:'Switch to Automatic'}).click()
+  await admin.getByText('Portal pricing · Automatic').waitFor()
+  assert.equal((await loadCorporateCatalogue(db,'solo','trade'))[0].price.tiers[0].price_hkd,30)
+  for (const [ref,before] of prices) assert.deepEqual((await ref.get()).data(),before)
+  console.log('PASS Automatic, invalid amount, cancel, confirm, Fixed reload and automatic switch')
   await admin.close()
   assert.deepEqual(errors,[])
   assert.equal((await db.collection('enquiries').get()).size,0)

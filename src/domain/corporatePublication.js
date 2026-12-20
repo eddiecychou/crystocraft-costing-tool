@@ -30,8 +30,25 @@ export function fixedPublicationFields(product, tier) {
   if (!product?.id || !visibleCorporate(product) || product.prices_published_at != null ||
       product.prices_signature != null || product.pricing_summary != null || product.corporate_options?.length ||
       !tier?.id || tier.sell_currency !== 'HKD' || tier.sell_price !== tier.price_hkd) return null
-  const { quantity, price_hkd, production_lead_time_days: lead = null } = tier
-  const fixed = { kind: FIXED, product_id: product.id, quantity, price_hkd, lead_time_days: lead }
+  return fixedFields(product.id, tier, tier.price_hkd)
+}
+
+// One explicit HKD amount, independent of supplier cost, rates or buyer markup.
+// Reuse the existing fixed publication format so no existing product is rewritten.
+export function canSetFixedAmount(product, tiers) {
+  return !!product?.id && visibleCorporate(product) && !product.corporate_options?.length &&
+    tiers.length === 1 && !!tiers[0]?.id && Number.isSafeInteger(tiers[0].quantity) && tiers[0].quantity > 0
+}
+
+export function fixedAmountFields(product, tiers, price_hkd) {
+  if (!canSetFixedAmount(product, tiers) || !Number.isFinite(price_hkd) || !Number.isSafeInteger(Math.trunc(price_hkd * 100)) ||
+      !/^\d+(\.\d{1,2})?$/.test(String(price_hkd))) return null
+  return fixedFields(product.id, tiers[0], price_hkd)
+}
+
+function fixedFields(product_id, tier, price_hkd) {
+  const { quantity, production_lead_time_days: lead = null } = tier
+  const fixed = { kind: FIXED, product_id, quantity, price_hkd, lead_time_days: lead }
   if (!validBreak(fixed)) return null
   return { prices_signature: JSON.stringify(fixed), pricing_summary: [{ quantity, price_hkd }] }
 }
@@ -92,4 +109,19 @@ export function priceFromPublication(basis, account, groups) {
   const tiers = basis.map(({ quantity, costHKD, lead_time_days }) =>
     ({ quantity, price_hkd: Math.ceil(costHKD * markup), lead_time_days }))
   return tiers.every(t => positive(t.price_hkd)) ? { tiers } : null
+}
+
+// The catalogue follows the last verified publication. A missing or damaged
+// publication means enquiry only, never a draft, old buyer list or quote.
+export function portalPublication(product) {
+  const fixed = fixedPriceFromPublication(product)
+  if (fixed) return { mode: 'fixed', fixed }
+  const basis = publishedBasis(product)
+  return basis ? { mode: 'automatic', basis } : null
+}
+
+export function portalPrice(publication, account, groups) {
+  if (!publication) return null
+  if (publication.mode === 'fixed') return publication.fixed
+  return priceFromPublication(publication.basis, account, groups)
 }

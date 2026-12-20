@@ -63,7 +63,7 @@ test('localized euro maps to EUR and respects fixed rates without relabelling un
   assert.equal(convertFromHKD(860, {base_currency:'unknown'}, {EUR:8.6}), null)
 })
 
-test('counts only visible external logins and separates saved, automatic, empty and currency gaps', () => {
+test('counts only visible external logins and ignores historical lists and checks currency gaps', () => {
   const buyer = (id, fields) => ({ id, status:'approved',role:'customer',...fields })
   const buyers = [buyer('new'), buyer('negotiated'), buyer('empty'), buyer('currency',{base_currency:'CAD'}),
     buyer('staff',{role:'staff'}), buyer('qa',{account_type:'internal'}), buyer('pending',{status:'pending'}),
@@ -72,8 +72,8 @@ test('counts only visible external logins and separates saved, automatic, empty 
     images:[{file_url:'safe',visibility:'private',branded_for_customer_id:'own'}],
     prices:new Map([['negotiated',{tiers:[{price_hkd:12}]}],['empty',{tiers:[]}]]),
     accounts:new Map(), groups, rates:{USD:8} }
-  assert.deepEqual(countCorporateCoverage(input), {visible:5,saved:1,automatic:2,enquiry:2,currency:1})
-  assert.deepEqual(countCorporateCoverage({...input,product:{}}), {visible:5,saved:1,automatic:0,enquiry:4,currency:0})
+  assert.deepEqual(countCorporateCoverage(input), {visible:5,fixed:0,automatic:4,enquiry:1,currency:1})
+  assert.deepEqual(countCorporateCoverage({...input,product:{}}), {visible:5,fixed:0,automatic:0,enquiry:5,currency:0})
 })
 
 test('optional combinations, negative packaging differences and validation at every quantity', () => {

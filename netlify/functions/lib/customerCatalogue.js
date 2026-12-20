@@ -1,4 +1,4 @@
-import { fixedPriceFromPublication, priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
 import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
 import { optionPrices } from '../../../src/domain/corporateOptions.js'
 import { effectiveMarkup } from '../../../src/pricingCore.js'
@@ -124,61 +124,33 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true, { group
     }
   }
   const results = []
-  // Batch only this authenticated buyer's price paths. getAll reduces round trips,
-  // not the number of documents billed. A missing price must stay with its product.
+  const automatic = []
+  // Keep gallery reads bounded. Pricing needs only the publication already
+  // loaded with each product and, for Automatic, this login's current terms.
   for (let i = 0; i < docs.length; i += 20) {
     const visible = docs.slice(i, i + 20).filter(d => d.exists && visibleCorporate(d.data()))
-    if (!visible.length) continue
-    const refs = visible.map(d => d.ref.collection('customer_prices').doc(uid))
-    const fieldMask = visible.some(d => d.data().corporate_options?.length) ? ['tiers', 'markup'] : ['tiers']
-    const [prices, galleries] = await Promise.all([
-      priced ? db.getAll(...refs, { fieldMask }) : [],
-      // Ordinary detail visits show prices and labels for siblings, not their galleries.
-      // Sensitive accounts need each sibling's screened image availability.
-      Promise.all(visible.map(d => id && id !== d.id && !sensitive
-        ? { docs: [] } : d.ref.collection('images').select(...imageFields).get())),
-    ])
-    const byPath = new Map(prices.map(d => [d.ref.path, d.data()]))
-    if (priced && refs.some(ref => !byPath.has(ref.path))) throw new Error('Incomplete price read')
-    visible.forEach((d, index) => {
+    const batch = await Promise.all(visible.map(async d => {
       const product = { ...d.data(), id: d.id }
-      const saved = byPath.get(refs[index].path)
-      results.push({
-        product,
-        images: galleries[index].docs.map(im => ({ ...im.data(), id: im.id })),
-        price: saved === undefined ? undefined : {
-          tiers: saved.tiers,
-          ...(product.corporate_options?.length && { markup: numeric(saved.markup) }),
-        },
-      })
-    })
+      const gallery = id && id !== d.id && !sensitive
+        ? { docs: [] } : await d.ref.collection('images').select(...imageFields).get()
+      const record = {
+        product, images: gallery.docs.map(im => ({ ...im.data(), id: im.id })), price: undefined,
+      }
+      const publication = priced && portalPublication(product)
+      if (publication?.mode === 'automatic') automatic.push({ record, publication })
+      else if (publication) record.price = portalPrice(publication)
+      return record
+    }))
+    results.push(...batch)
   }
-  // Missing document only. Even an explicitly empty or partial price list
-  // belongs to this buyer and must never be filled with different terms.
-  // A legacy saved ladder may lack its multiplier. Use the buyer's current
-  // terms for option adjustments only. Never replace any saved base tier.
-  if (!priced) return results
-  // Resolve fixed prices before looking up private account or group terms.
-  const needsTerms = []
-  for (const record of results) {
-    if (!record.product.prices_published_at) continue
-    if (record.price === undefined) {
-      const fixed = fixedPriceFromPublication(record.product)
-      if (fixed) record.price = fixed
-      else needsTerms.push(record)
-    } else if (record.product.corporate_options?.length && record.price?.tiers?.length && !(record.price.markup > 0)) {
-      needsTerms.push(record)
-    }
-  }
-  if (needsTerms.length) {
+  if (automatic.length) {
     const [account, settings] = await Promise.all([
       db.doc('account_pricing/' + uid).get(), db.doc('settings/pricing_groups').get(),
     ])
     const groups = settings.data()?.groups ?? []
-    for (const record of needsTerms) {
-      if (record.price === undefined)
-        record.price = priceFromPublication(publishedBasis(record.product), account.data(), groups)
-      if (record.price && record.product.corporate_options?.length && Array.isArray(groups))
+    for (const { record, publication } of automatic) {
+      record.price = portalPrice(publication, account.data(), groups)
+      if (record.price && record.product.corporate_options?.length)
         record.price.markup = effectiveMarkup(account.data(), groups)
     }
   }

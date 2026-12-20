@@ -3,7 +3,7 @@ import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
 import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
 import { checkCorporateCoverage } from '../corporateCoverage'
-import { fixedPriceFromPublication, fixedPublicationFields } from '../domain/corporatePublication'
+import { fixedPriceFromPublication, fixedPublicationFields, fixedAmountFields, canSetFixedAmount, publishedBasis } from '../domain/corporatePublication'
 import { costCurrencies, costSignature, pricingSignature, publishRequest } from '../domain/corporatePublishPreview'
 import { formatOcDateTime } from '../ocTime.js'
 import { useState, useEffect, useMemo } from 'react'
@@ -28,7 +28,7 @@ export default function PricingTiers() {
   return <PricingTiersEditor key={id} id={id} />
 }
 
-function PricingCoverage({ id, fixed }) {
+function PricingCoverage({ id }) {
   const [result, setResult] = useState(null)
   const [checking, setChecking] = useState(false)
   async function check() {
@@ -48,8 +48,8 @@ function PricingCoverage({ id, fixed }) {
       </div>
       <div className="text-xs mt-2 text-ink-60" aria-live="polite">
         {result?.failed ? 'Coverage unavailable. Please retry.' : result ? result.visible ? <>
-          <p className="text-sm font-medium text-ink">{result.saved + result.automatic} of {result.visible} approved customer logins see a price · {result.enquiry} see “Enquire for pricing”</p>
-          <p>{result.saved} saved · {result.automatic} {fixed ? 'using the fixed price' : 'calculated from the last publication'}</p>
+          <p className="text-sm font-medium text-ink">{result.fixed + result.automatic} of {result.visible} approved customer logins see a price · {result.enquiry} see “Enquire for pricing”</p>
+          <p>{result.automatic} Automatic · {result.fixed} Fixed</p>
           {result.currency > 0 && <p className="text-amber-800">{result.currency} need a currency or exchange rate check.</p>}
         </> : 'No approved customer logins can see this card.' : 'Counts external customer logins that can see this product. Checking does not publish prices.'}
       </div>
@@ -78,6 +78,7 @@ function PricingTiersEditor({ id }) {
   const [optionsDirty, setOptionsDirty] = useState(false)
   const [savingOptions, setSavingOptions] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [fixedEdit, setFixedEdit] = useState(null)
   const [publishMsg, setPublishMsg] = useState(null)
 
   useEffect(() => {
@@ -145,15 +146,24 @@ function PricingTiersEditor({ id }) {
   const published = product?.prices_published_at != null
   const fixed = fixedPriceFromPublication(product)?.tiers[0]
   const canFix = role === 'admin' && tiers.length === 1 && !!fixedPublicationFields(product, tiers[0])
+  const canSetFixed = role === 'admin' && canSetFixedAmount(product, tiers)
+  const tierKey = JSON.stringify(tiers.map(t => [t.id, t.quantity, t.production_lead_time_days, t.price_hkd]))
+  const fixedDraft = fixedEdit?.value ?? (canFix ? tiers[0].price_hkd : '')
+  const tierChanged = fixedEdit && tierKey !== fixedEdit.tierKey
+  const validFixedDraft = !tierChanged && (fixedEdit
+    ? !!fixedAmountFields(product, tiers, Number(fixedDraft)) : canFix)
   const version = product?.portal_group
   const versionLabel = version?.labels?.[version.ids?.indexOf(id)]
   const title = versionLabel ? `${version.title} · ${versionLabel}` : product?.name
 
   async function enableFixed() {
-    if (!canFix || publishing || optionsDirty || savingOptions) return
+    if (!canSetFixed || publishing || optionsDirty || savingOptions) return
     const tier = tiers[0]
-    if (!window.confirm(`Use HKD ${tier.price_hkd} at ${tier.quantity} for ${title}? Approved buyers without a saved price will see this amount in their currency, including future approvals. Account markups will not apply.`)) return
-    await submitPublication('fixed')
+    if (!validFixedDraft) return
+    const amount = Number(fixedDraft)
+    if (!window.confirm(`Use HKD ${amount} at ${tier.quantity} for ${title}? This sets one fixed price for all approved buyers. Their currency conversion still applies. Saved quotes, PIs and invoices stay unchanged.`)) return
+    if (fixedEdit) await submitPublication('set-fixed', amount)
+    else await submitPublication('fixed')
   }
   const stale = useMemo(() => {
     if (!published || !product.prices_signature) return true
@@ -193,13 +203,13 @@ function PricingTiersEditor({ id }) {
     setConfirmDelete(null)
   }
 
-  async function submitPublication(mode) {
+  async function submitPublication(mode, amount) {
     setPublishing(true)
     setPublishMsg(null)
     try {
       const response = await fetch('/api/publish-corporate-price', {
         method: 'POST', headers: { ...await authHeader(), 'Content-Type': 'application/json' },
-        body: JSON.stringify(publishRequest(mode, product, tiers, components, groups, rates)),
+        body: JSON.stringify(publishRequest(mode, product, tiers, components, groups, rates, amount)),
       })
       const result = await response.json()
       if (!response.ok || !result.published) {
@@ -209,7 +219,8 @@ function PricingTiersEditor({ id }) {
       const saved = await getDocFromServer(doc(db, 'products', id))
       if (!saved.exists()) throw Error()
       setProduct({ ...saved.data(), id })
-      setPublishMsg('Published. All saved buyer prices were preserved.')
+      setFixedEdit(null)
+      setPublishMsg('Published to the portal. Saved quotations, PIs and invoices are unchanged.')
     } catch {
       setPublishMsg('Error: Could not confirm the publication. Reload and check prices before retrying.')
     } finally {
@@ -218,8 +229,8 @@ function PricingTiersEditor({ id }) {
   }
 
   async function publish() {
-    if (publishing || !tiers.length || publishBlock) return
-    if (fixed && (role !== 'admin' || !window.confirm(`Switch ${title} from fixed HKD ${fixed.price_hkd} at ${fixed.quantity} to the cost-based prices shown above? Only buyers without saved terms will use their account markups. Saved prices stay unchanged.`))) return
+    if (publishing || !tiers.length || publishBlock || fixedEdit) return
+    if (fixed && (role !== 'admin' || !window.confirm(`Switch ${title} from fixed HKD ${fixed.price_hkd} at ${fixed.quantity} to the cost-based prices shown above? All buyers will use their own markups. Saved documents stay unchanged.`))) return
     await submitPublication(fixed ? 'switch' : 'cost')
   }
 
@@ -237,7 +248,14 @@ function PricingTiersEditor({ id }) {
       <Link to={`/products/${id}`} className="text-sm text-brand-600 hover:underline">← {product?.name}</Link>
       <h1 className="text-2xl text-ink mt-1 mb-6">Pricing</h1>
 
-      {role === 'admin' && product && <PricingCoverage key={product.prices_published_at?.valueOf()} id={id} fixed={fixed} />}
+      {product && <div className="card p-5 mb-4">
+        <h2 className="text-sm text-ink-80">Portal pricing · {fixed ? 'Fixed' : publishedBasis(product) ? 'Automatic' : 'Enquire for pricing'}</h2>
+        <p className="text-xs text-ink-60 mt-2">{fixed
+          ? `HKD ${fixed.price_hkd} at ${fixed.quantity} for every buyer, converted to their currency.`
+          : 'Automatic prices use the last published cost and each buyer’s current markup.'}</p>
+        <p className="text-xs text-ink-60">Changing the catalogue leaves saved quotations, PIs and invoices unchanged.</p>
+      </div>}
+      {role === 'admin' && product && <PricingCoverage key={product.prices_published_at?.valueOf()} id={id} />}
       {/* Cost Summary */}
       <div className="card p-5 mb-6">
         <div className="flex items-center justify-between mb-4">
@@ -394,22 +412,35 @@ function PricingTiersEditor({ id }) {
         onBusy={setSavingOptions} onDirty={setOptionsDirty}
         onSaved={options => setProduct(p => ({ ...p, corporate_options: options }))} />}
 
-      {/* Customer price preview by pricing group */}
-      {(canFix || fixed) && (
+      {/* Fixed is a product price, independent of account markups. */}
+      {(canSetFixed || fixed || fixedEdit) && (
         <section className="card p-5 mb-6">
-          <h2 className="text-sm text-ink-80">{fixed ? 'Fixed price active' : 'Saved selling price'}</h2>
-          <p className="mt-2">{title} · HKD {(fixed || tiers[0]).price_hkd} at {(fixed || tiers[0]).quantity}</p>
-          <p className="text-xs text-ink-60 mt-2">{fixed ? 'Applies' : 'Once enabled, applies'} to approved buyers without saved prices, including future approvals.
-            Buyer currencies still apply. Account markups and supplier costs do not change this price.</p>
-          {canFix && <button type="button" className="btn-primary text-sm mt-3"
-            disabled={publishing || optionsDirty || savingOptions} onClick={enableFixed}>Use fixed price</button>}
+          <h2 className="text-sm text-ink-80">{fixed ? 'Fixed price active' : 'Fixed price'}</h2>
+          {fixed && <p className="mt-2">{title} · HKD {fixed.price_hkd} at {fixed.quantity}</p>}
+          {(canSetFixed || fixedEdit) && <details open={canFix || !!fixedEdit} className="mt-2">
+            <summary className="text-sm text-brand-600 cursor-pointer">{fixed ? 'Change fixed price' : 'Set one price for all buyers'}</summary>
+            <p className="text-xs text-ink-60 mt-2">Replaces the portal price for this version. Buyer markups do not apply.</p>
+            <div className="flex flex-wrap gap-3 items-end mt-3">
+              <label className="text-xs text-ink-70">HKD per unit {canSetFixed && !tierChanged && `at ${tiers[0].quantity}`}
+                <input type="number" className="input block w-36 mt-1" min="0.01" step="0.01"
+                  aria-label="Fixed HKD price" disabled={publishing || !!tierChanged} placeholder="0.00" value={fixedDraft}
+                  onChange={e => setFixedEdit({ value: e.target.value, tierKey })} />
+              </label>
+              <button type="button" className="btn-secondary text-sm"
+                disabled={publishing || optionsDirty || savingOptions || !canSetFixed || !validFixedDraft}
+                onClick={enableFixed}>{fixed ? 'Update fixed price' : 'Use fixed price'}</button>
+              {fixedEdit && <button type="button" className="text-sm text-brand-600" disabled={publishing} onClick={() => setFixedEdit(null)}>Cancel</button>}
+            </div>
+            {fixedEdit && !validFixedDraft && <p role="alert" className="mt-2 text-xs text-red-500">{tierChanged ? 'The tier changed. Cancel this amount and review the new quantity.' : 'Use a positive HKD amount with up to two decimal places.'}</p>}
+          </details>}
         </section>
       )}
+
       {tiers.length > 0 && !invalidCost && (
         <div className="card p-5 mb-6">
-          <h2 className="text-sm text-ink-80 mb-1">Customer Price Preview (HKD)</h2>
+          <h2 className="text-sm text-ink-80 mb-1">{fixed ? 'Preview if switched to Automatic (HKD)' : 'Automatic price preview (HKD)'}</h2>
           <p className="text-xs text-ink-60 mb-4">
-            For buyers without saved prices, OC rounds up the cost multiplied by their current account or group markup. Account overrides take priority.
+            Automatic pricing rounds up the cost multiplied by the current account or group markup. Account overrides take priority.
           </p>
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="text-sm border-separate border-spacing-0" style={{ minWidth: '420px' }}>
@@ -447,10 +478,10 @@ function PricingTiersEditor({ id }) {
       <div className="card p-5 mb-6">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="text-sm text-ink-80">{fixed || canFix ? 'Cost-based pricing' : 'Publish to customers'}</h2>
+            <h2 className="text-sm text-ink-80">Automatic pricing</h2>
             <p className="text-xs text-ink-60 mt-0.5">
-              {fixed ? 'Only an administrator can switch the fixed price to cost-based pricing.'
-                : !published ? 'No cost-based publication. Existing saved buyer prices still apply.'
+              {fixed ? 'Only an administrator can switch the fixed price to Automatic.'
+                : !published ? 'No published price yet.'
                 : publishBlock ? `Last published prices are kept · ${formatOcDateTime(product.prices_published_at)}`
                 : stale ? 'Costs, rates, tiers or markups changed since the last publish.'
                 : `Up to date · last published ${formatOcDateTime(product.prices_published_at)}`}
@@ -459,12 +490,12 @@ function PricingTiersEditor({ id }) {
           <div className="flex items-center gap-2 shrink-0">
             {published && !stale && !publishBlock && <span className="inline-flex items-center gap-1 text-xs text-green-600"><BadgeCheck size={14} /> Up to date</span>}
             {stale && published && !fixed && !publishBlock && <span className="text-xs text-amber-600">Out of date</span>}
-            <button onClick={publish} disabled={publishing || !tiers.length || !!publishBlock || (!!fixed && role !== 'admin')} className="btn-primary text-sm">
-              {publishing ? 'Publishing…' : fixed ? 'Replace with cost-based prices' : stale ? 'Publish prices' : 'Re-publish'}
+            <button onClick={publish} disabled={publishing || !!fixedEdit || !tiers.length || !!publishBlock || (!!fixed && role !== 'admin')} className="btn-primary text-sm">
+              {publishing ? 'Publishing…' : fixed ? 'Switch to Automatic' : stale ? 'Publish prices' : 'Re-publish'}
             </button>
           </div>
         </div>
-        <p className="text-xs mt-3 text-ink-60">Publishing updates prices only for buyers without saved terms. Saved prices, including empty and partial lists, stay unchanged.</p>
+        <p className="text-xs mt-3 text-ink-60">{fixedEdit ? 'Save or cancel the fixed amount before publishing Automatic prices.' : 'Publishing updates current and future buyers. Account markups stay unchanged.'}</p>
         {publishMsg && <p className={`text-xs mt-3 ${publishMsg.startsWith('Error') ? 'text-red-500' : 'text-green-600'}`}>{publishMsg}</p>}
       </div>
 

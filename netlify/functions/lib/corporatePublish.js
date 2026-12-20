@@ -2,7 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { isPositiveExchangeRate } from '../../../src/costCurrency.js'
 import { DEFAULT_MARKUP, totalUnitCostAtQty } from '../../../src/pricingCore.js'
 import { validGroup, validGroupId } from '../../../src/domain/corporateGroup.js'
-import { fixedPriceFromPublication, fixedPublicationFields, publishedBasis } from '../../../src/domain/corporatePublication.js'
+import { fixedPriceFromPublication, fixedPublicationFields, fixedAmountFields, publishedBasis } from '../../../src/domain/corporatePublication.js'
 import { validateOptions } from '../../../src/domain/corporateOptions.js'
 import { costSignature, publishRequest } from '../../../src/domain/corporatePublishPreview.js'
 
@@ -46,17 +46,15 @@ function costPublication(product, tiers, { components, groups, rates }) {
   }
   const basis = publishedBasis({ ...product, ...fields, prices_published_at: new Date() })
   if (!basis || fields.pricing_summary.some(t => !Number.isSafeInteger(t.price_hkd))) conflict('Check supplier costs, currencies and rates.')
-  const options = validateOptions(product.corporate_options ?? [], basis)
-  const adjusted = options.some(o => o.with || o.without)
-  const costs = list => JSON.stringify(list?.map(t => [t.quantity, t.costHKD]))
-  return { fields, checkSaved: adjusted && costs(basis) !== costs(publishedBasis(product)) }
+  validateOptions(product.corporate_options ?? [], basis)
+  return fields
 }
 
-// A publication owns only the automatic fallback and standard tier amounts.
-// Never write, fill gaps in, or infer ownership of a saved customer price list.
+// Only the publication and standard tiers change. Account markups, historical
+// buyer lists, saved quotes, PIs and invoices are outside the transaction.
 export async function publishCorporatePrice(db, uid, input) {
-  const { id, mode, expected } = input ?? {}
-  if (!validGroupId(id) || !['fixed', 'cost', 'switch'].includes(mode) || typeof expected !== 'string')
+  const { id, mode, expected, amount } = input ?? {}
+  if (!validGroupId(id) || !['fixed', 'set-fixed', 'cost', 'switch'].includes(mode) || typeof expected !== 'string')
     throw new PublicationError(400, 'Invalid price preview.')
   const ref = db.doc('products/' + id)
   return db.runTransaction(async tx => {
@@ -71,7 +69,7 @@ export async function publishCorporatePrice(db, uid, input) {
     const product = row(parent)
     if (!parent.exists || (product.portal_group != null && !validGroup(product.portal_group, id))) conflict()
     const fixed = fixedPriceFromPublication(product)
-    if (!!fixed !== (mode === 'switch')) conflict()
+    if (mode !== 'set-fixed' && !!fixed !== (mode === 'switch')) conflict()
     if (!fixed && product.prices_signature != null) {
       let snapshot
       try { snapshot = JSON.parse(product.prices_signature) } catch { conflict() }
@@ -79,19 +77,19 @@ export async function publishCorporatePrice(db, uid, input) {
     }
     const lines = await tx.get(ref.collection('pricing_tiers'))
     const tiers = lines.docs.map(row).sort(ordered('quantity'))
-    const inputs = mode === 'fixed' ? {} : await loadCosts(db, tx, ref)
-    if (publishRequest(mode, product, tiers, inputs.components, inputs.groups, inputs.rates).expected !== expected) conflict()
+    const inputs = mode === 'fixed' || mode === 'set-fixed' ? {} : await loadCosts(db, tx, ref)
+    if (publishRequest(mode, product, tiers, inputs.components, inputs.groups, inputs.rates, amount).expected !== expected) conflict()
 
     let fields
     if (mode === 'fixed') {
       fields = tiers.length === 1 && fixedPublicationFields(product, tiers[0])
       if (!fields) conflict()
+    } else if (mode === 'set-fixed') {
+      fields = fixedAmountFields(product, tiers, amount)
+      if (!fields) conflict('Check the fixed HKD price and single quantity break.')
+      tx.update(lines.docs[0].ref, { price_hkd: amount, sell_price: amount, sell_currency: 'HKD' })
     } else {
-      const proposal = costPublication(product, tiers, inputs)
-      // A changed basis can alter rounded option increments even for untouched deals.
-      if (proposal.checkSaved && !(await tx.get(ref.collection('customer_prices').limit(1))).empty)
-        conflict('Review pattern and packaging adjustments first. Publishing could change a saved buyer’s option prices.')
-      fields = proposal.fields
+      fields = costPublication(product, tiers, inputs)
       tiers.forEach((t, i) => tx.update(ref.collection('pricing_tiers').doc(t.id), {
         price_hkd: fields.pricing_summary[i].price_hkd, sell_currency: 'HKD', sell_price: FieldValue.delete(),
       }))

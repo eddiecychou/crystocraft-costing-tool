@@ -16,6 +16,10 @@ import { loadCustomerRange } from '../netlify/functions/lib/customerRange.js'
 import { loadCustomerActivity, projectCustomerActivity } from '../netlify/functions/lib/customerWorkbench.js'
 import { productFormFields, productFormPatch } from '../src/productFormFields.js'
 import { publishCorporatePrice } from '../netlify/functions/lib/corporatePublish.js'
+import { quoteItemToOrderLine } from '../src/rangeQuote.js'
+import { quoteTierTotals } from '../src/quotes.js'
+import { computeOrderTotals } from '../src/shippingModel.js'
+import { orderInvoiceLines } from '../src/domain/orderInvoiceLines.js'
 import { publishRequest } from '../src/domain/corporatePublishPreview.js'
 import { versionCards } from '../src/domain/corporateGroup.js'
 import { corporateCardRange } from '../src/customer/corporateCardRange.js'
@@ -31,6 +35,8 @@ before(async()=>{
  await db.doc(`products/${id}/images/internal`).set({file_url:'PRIVATE-IMAGE',visibility:'internal'})
  await db.doc(`products/${id}/images/public`).set({file_url:'https://example.test/fictional.jpg',visibility:'public'})
  await db.doc(`products/${id}/customer_prices/${id}`).set({markup:2.2345,tiers:[{quantity:100,price_hkd:13.37,lead_time_days:30}]})
+ await db.doc('products/'+id).update({prices_published_at:FieldValue.serverTimestamp(),
+   prices_signature:JSON.stringify({tiers:[[100,30]],cost:[[1,10,'HKD',[],0,'']],rates:{HKD:1}})})
  await db.doc('account_pricing/'+id).set({corp_markup_override:2.2345})
 })
 after(async()=>{await env?.cleanup();await db.terminate();await deleteApp(app)})
@@ -46,7 +52,7 @@ test('real rules deny signup identity injection, invitation bypass, raw product/
  const admin=env.authenticatedContext(id+'-admin').firestore()
  await assertSucceeds(getDoc(doc(admin,'products',id)));await assertSucceeds(getDoc(doc(admin,'account_pricing',id)))
  const records=await loadCorporateCatalogue(db,id,id),p=projectCorporateProduct(records[0].product,records[0].images,records[0].price,{customerId:id,sensitive:true})
- assert.doesNotMatch(JSON.stringify(p),/PRIVATE|markup/);assert.equal(p.tiers[0].price_hkd,13.37);assert.equal(p.images.length,1)
+ assert.doesNotMatch(JSON.stringify(p),/PRIVATE|markup/);assert.equal(p.tiers[0].price_hkd,23);assert.equal(p.images.length,1)
 })
 test('buyer Range reads use the projection while catalogue staff retain raw costing access', async () => {
  const path = 'range_products/fictional-range'
@@ -130,7 +136,7 @@ test('approved buyers get featured tiles and their own prices through separate v
  assert.deepEqual(reads.at(-1),['unpriced',id,id])
  assert.equal(proposal.products[0].name,'Fictional gift')
  assert.doesNotMatch(JSON.stringify(proposal),/PRIVATE|tiers|markup|price_hkd|featured/)
- for (const [uid,price,rangePrice] of [[id,13.37,12.5],[buyerB,27.75,8]]) {
+ for (const [uid,price,rangePrice] of [[id,23,12.5],[buyerB,20,8]]) {
   const list = await (await call(uid,'view=products&uid='+buyerB)).json()
   assert.deepEqual(Object.keys(list),['products'])
   const gift = await (await call(uid,'view=products&id='+id)).json()
@@ -204,11 +210,14 @@ test('portal invoices use a projected consistent document and deny direct header
  await assert.rejects(oc.detail(id,id+'a','SI980099'),/Original unavailable/)
 })
 
-test('multiple batches match prices by path across missing documents and out-of-order results',async()=>{
+test('catalogue never queries old buyer lists, including multiple batches and unpublished products',async()=>{
  const batch=db.batch()
  for(let i=0;i<24;i++){
   const product=db.doc('products/batch-'+i)
-  batch.set(product,{name:'Gift '+i,active:true})
+  batch.set(product,{name:'Gift '+i,active:true,...(i%2?{
+    prices_published_at:FieldValue.serverTimestamp(),
+    prices_signature:JSON.stringify({tiers:[[10,20]],cost:[[1,i,'HKD',[],0,'']],rates:{HKD:1}})
+  }:{})})
   if(i%3)batch.set(product.collection('customer_prices').doc(id),{tiers:[{quantity:10,price_hkd:i+0.125}],markup:'PRIVATE'})
   for(let j=0;j<4;j++)batch.set(product.collection('images').doc('photo-'+j),{
     file_url:'https://example.test/'+i+'-'+j,visibility:'public',sort_order:4-j,
@@ -227,13 +236,12 @@ test('multiple batches match prices by path across missing documents and out-of-
   },
  }
  const records=await loadCorporateCatalogue(traced,null,id)
- assert.equal(batches.length,Math.ceil(records.length/20))
- assert.ok(batches.every(paths=>paths.length<=20&&paths.every(path=>path.endsWith('/customer_prices/'+id))))
+ assert.deepEqual(batches,[])
  const gifts=records.filter(r=>r.product.id.startsWith('batch-'))
  assert.equal(gifts.length,24)
  for(const r of gifts){
   const i=Number(r.product.id.slice(6))
-  assert.equal(r.price?.tiers[0].price_hkd,i%3?i+0.125:undefined)
+  assert.equal(r.price?.tiers[0].price_hkd,i%2?Math.ceil(i*2.2345):undefined)
   assert.equal(r.images.length,4)
   assert.doesNotMatch(JSON.stringify(r),/PRIVATE/)
  }
@@ -296,7 +304,7 @@ test('fixed grouped prices appear on approval without copying buyer terms, costs
   const [detail]=await visit(uid,ref.id)
   assert.deepEqual(detail.versions.map(v=>[v.label,v.quantity,v.price_hkd]),[['Turquoise',300,780],['Clear',300,550]])
   assert.equal(detail.tiers[0].price_hkd,[780,550][i])
-  assert.deepEqual((await visit(previous,ref.id))[0].tiers.map(t=>t.price_hkd),i?[]:[435])
+  assert.deepEqual((await visit(previous,ref.id))[0].tiers.map(t=>t.price_hkd),[[780,550][i]])
   assert.deepEqual((await ref.collection('customer_prices').doc(previous).get()).data(),existing[i])
   assert.equal((await ref.collection('customer_prices').doc(uid).get()).exists,false)
   assert.equal((await loadCorporateCatalogue(db,ref.id,uid,false))[0].price,undefined)
@@ -305,7 +313,7 @@ test('fixed grouped prices appear on approval without copying buyer terms, costs
  await visit(uid,null,403)
 })
 
-test('Corporate Gifts uses a frozen publication only for missing prices after approval', async () => {
+test('Corporate Gifts uses the same published basis for old and new buyers on approval', async () => {
  const uid='qa-price-new', existing='qa-price-agreed', productId='qa-covered-gift'
  const product=db.doc('products/'+productId)
  const published={
@@ -346,13 +354,13 @@ test('Corporate Gifts uses a frozen publication only for missing prices after ap
  const expected=[{quantity:100,price_hkd:242,lead_time_days:15},{quantity:500,price_hkd:193,lead_time_days:30}]
  assert.deepEqual(await visit(uid),expected)
  assert.deepEqual(await visit(uid,200,false),expected)
- assert.equal((await visit(existing))[0].price_hkd,99.55)
+ assert.deepEqual((await visit(existing)).map(t=>t.price_hkd),[322,257])
  assert.deepEqual((await saved.get()).data(),negotiated)
  assert.equal((await unset.get()).exists,false)
  await db.doc('account_pricing/'+uid).update({corp_markup_override:2.5})
  assert.equal((await visit(uid))[0].price_hkd,403)
  await unset.set({tiers:[]})
- assert.deepEqual(await visit(uid),[])
+ assert.deepEqual((await visit(uid)).map(t=>t.price_hkd),[403,321])
  await profile.update({status:'suspended'})
  await visit(uid,403)
 })
@@ -372,7 +380,7 @@ test('configured gifts keep buyer prices private and validate distinct selection
  }
  const result=await read(uid,product.id)
  assert.deepEqual(result,await read(uid,null))
- assert.deepEqual(result.options.map(o=>o.tiers.map(t=>t.price_hkd)),[[29.75],[34.75],[37.75]])
+ assert.deepEqual(result.options.map(o=>o.tiers.map(t=>t.price_hkd)),[[40,30],[46,36],[50,40]])
  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|cost|signature|markup|delta|corporate_options/)
  const fresh='option-new'
  await db.doc('account_pricing/'+fresh).set({corp_markup_override:2})
@@ -381,9 +389,9 @@ test('configured gifts keep buyer prices private and validate distinct selection
  const legacy = product.collection('customer_prices').doc('option-legacy')
  await legacy.set({tiers:negotiated.tiers})
  await db.doc('account_pricing/option-legacy').set({corp_markup_override:1.5})
- assert.deepEqual((await read('option-legacy',product.id)).options, result.options)
+ assert.deepEqual((await read('option-legacy',product.id)).options.map(o=>o.tiers.map(t=>t.price_hkd)),[[30,23],[35,27],[38,30]])
  await legacy.set({tiers:[]})
- assert.ok((await read('option-legacy',product.id)).options.every(o=>o.tiers.length===0))
+ assert.deepEqual((await read('option-legacy',product.id)).options.map(o=>o.tiers.map(t=>t.price_hkd)),[[30,23],[35,27],[38,30]])
  assert.equal((await product.collection('customer_prices').doc(fresh).get()).exists,false)
  const request={enquiryId:'fictional-configured-enquiry',enquiry:{uid,currency:'EUR',attachments:[],message:'',
    items:result.options.slice(0,2).map(o=>({type:'corporate',id:product.id,qty:100,option_key:optionKey(o),name:'Spoof',unit_price:1}))}}
@@ -424,12 +432,12 @@ test('protected publication preserves every saved ladder, blocks stale tabs and 
   }
   await db.doc('account_pricing/'+incoming).set({corp_markup_override:1.25})
   const saved = await Promise.all(customers.slice(0,3).map(uid => price(uid).get()))
-  const verify = async () => {
+  const verify = async expected => {
     for (const [i, snap] of saved.entries()) {
       const current = await snap.ref.get()
       assert.ok(current.updateTime.isEqual(snap.updateTime))
       assert.deepEqual(current.data(), terms[i])
-      assert.deepEqual((await loadCorporateCatalogue(db,ref.id,snap.id))[0].price.tiers,terms[i].tiers)
+      assert.deepEqual((await loadCorporateCatalogue(db,ref.id,snap.id))[0].price.tiers.map(t=>t.price_hkd),expected)
     }
   }
   const automatic = async () => (await loadCorporateCatalogue(db,ref.id,incoming))[0].price.tiers.map(t=>t.price_hkd)
@@ -450,7 +458,7 @@ test('protected publication preserves every saved ladder, blocks stale tabs and 
   await assert.rejects(submit(staleCost),{status:409})
   await assert.rejects(submit(await preview('cost')),{status:409})
   await assert.rejects(submit(fixed),{status:409})
-  await verify()
+  await verify([150])
 
   await extra.set({quantity:200,price_hkd:135})
   const change = await preview('switch')
@@ -475,7 +483,7 @@ test('protected publication preserves every saved ladder, blocks stale tabs and 
   assert.deepEqual(await automatic(),[150])
   assert.equal((await extra.get()).get('price_hkd'),135)
   assert.equal((await tier.get()).get('price_hkd'),150)
-  await verify()
+  await verify([150])
   const both = await Promise.allSettled([submit(change),submit(change)])
   assert.equal(both.filter(r=>r.status==='fulfilled').length,1)
   assert.equal(both.find(r=>r.status==='rejected').reason.status,409)
@@ -483,7 +491,7 @@ test('protected publication preserves every saved ladder, blocks stale tabs and 
   assert.equal((await price(incoming).get()).exists,false)
   assert.equal((await tier.get()).get('price_hkd'),120)
   assert.equal((await extra.get()).get('price_hkd'),120)
-  await verify()
+  await verify([120,120])
 
   await source.update({unit_cost:80})
   const next = await preview('cost')
@@ -495,11 +503,80 @@ test('protected publication preserves every saved ladder, blocks stale tabs and 
   await assert.rejects(submit(next),{status:409})
   assert.ok((await ref.get()).updateTime.isEqual(revision))
   assert.deepEqual((await price(incoming).get()).data(),later)
-  assert.deepEqual(await automatic(),[71])
+  assert.deepEqual(await automatic(),[100,100])
   await ref.update({corporate_options:[{pattern:'Stars',with:3.5,without:0}]})
   await source.update({unit_cost:80.2})
-  await assert.rejects(submit(await preview('cost')), /adjustments/)
-  await verify()
+  await submit(await preview('cost'))
+  await verify([161,161])
   if (original) await groups.set(original)
   else await groups.delete()
+})
+test('Automatic follows the publication, Fixed bypasses nine overrides, saved documents retain agreed amounts', async () => {
+  const gift = db.doc('products/qa-mode-demo')
+  const actor = id + '-admin'
+  const part = gift.collection('components').doc('body')
+  const quote = part.collection('supplier_quotes').doc('source')
+  const line = gift.collection('pricing_tiers').doc('first')
+  const groupDoc = db.doc('settings/pricing_groups')
+  const groups = (await groupDoc.get()).data()?.groups || []
+  const markups = [2.2,2.3,2.3,2.3,2.3,2.5,2.5,2.5,2.5]
+  const accounts = markups.map((_,i) => 'fictional-mode-'+i)
+  await gift.set({name:'Fictional case',active:true})
+  await line.set({quantity:100,production_lead_time_days:14})
+  await part.set({sort_order:0,qty_per_product:1})
+  await quote.set({unit_cost:50,unit_cost_currency:'HKD',is_preferred:true})
+  const refs = accounts.map(uid=>db.doc('account_pricing/'+uid))
+  await Promise.all(accounts.map(async (uid,i)=>{
+    await db.doc('users/'+uid).set({role:'customer',status:'approved'})
+    await refs[i].set({corp_markup_override:markups[i]})
+    await gift.collection('customer_prices').doc(uid).set({tiers:[{quantity:100,price_hkd:80}]})
+  }))
+  const originals = await db.getAll(...refs)
+  const read = async r => ({...(await r.get()).data(),id:r.id})
+  const preview = async (mode,amount) => publishRequest(mode,await read(gift),[await read(line)],
+    [{...await read(part),preferred_quote:await read(quote)}],groups,{HKD:1},amount)
+  const submit = request => publishCorporatePrice(db,actor,request)
+  const check = async expected => {
+    const got = await Promise.all(accounts.map(async uid => {
+      const [record] = await loadCorporateCatalogue(db,gift.id,uid)
+      const view = projectCorporateProduct(record.product,record.images,record.price,{sensitive:false})
+      assert.doesNotMatch(JSON.stringify(view),/markup|signature|override|unit_cost|costHKD/)
+      return view.tiers[0].price_hkd
+    }))
+    assert.deepEqual(got,expected)
+  }
+  await submit(await preview('cost'))
+  await check(markups.map(m=>Math.ceil(50*m)))
+  const item = {product_id:gift.id,product_name:'Fictional case',tiers:[{price:89.25,quantity:100}]}
+  const pi = quoteItemToOrderLine(item,0)
+  const invoice = orderInvoiceLines([pi])
+  const documents = [db.doc('client_quotes/qa-mode-agreement'),db.doc('qa_documents/mode-pi'),db.doc('qa_documents/mode-invoice')]
+  await Promise.all([documents[0].set(item),documents[1].set(pi),documents[2].set({lines:invoice})])
+  const previous = await db.getAll(...documents)
+  const outdated = await preview('set-fixed',330)
+  await quote.update({unit_cost:60})
+  await check(markups.map(m=>Math.ceil(50*m)))
+  await submit(await preview('cost'))
+  await check(markups.map(m=>Math.ceil(60*m)))
+  await assert.rejects(submit(outdated),{status:409})
+  const set = await preview('set-fixed',330)
+  await assert.rejects(publishCorporatePrice(db,accounts[0],set),{status:403})
+  await assert.rejects(submit({...set,amount:1}),{status:409})
+  await assert.rejects(submit(await preview('set-fixed',0)),{status:409})
+  await submit(set)
+  await assert.rejects(submit(set),{status:409})
+  await assert.rejects(submit(await preview('cost')),{status:409})
+  await check(markups.map(()=>330))
+  assert.equal((await line.get()).get('price_hkd'),330)
+  await submit(await preview('switch'))
+  await check(markups.map(m=>Math.ceil(60*m)))
+  const current = await db.getAll(...documents)
+  current.forEach((snap,i)=>assert.ok(snap.updateTime.isEqual(previous[i].updateTime)))
+  assert.equal(quoteTierTotals([current[0].data()])[0].total,8925)
+  assert.equal(quoteItemToOrderLine(current[0].data(),0).unit_price,89.25)
+  assert.equal(computeOrderTotals({},[current[1].data()]).total,8925)
+  assert.deepEqual(orderInvoiceLines([current[1].data()]),current[2].data().lines)
+  assert.equal(current[2].data().lines[0].unit_price,89.25)
+  const final = await db.getAll(...refs)
+  final.forEach((snap,i)=>assert.ok(snap.updateTime.isEqual(originals[i].updateTime)))
 })
