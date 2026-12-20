@@ -439,3 +439,72 @@ test('configured gift costs and alternative selection survive draft recovery and
   assert.equal(items[1].tiers[0].price,items[0].tiers[0].price+5)
   assert.equal(items[0].unit_cost_hkd,items[1].unit_cost_hkd)
 })
+
+test('linked tracker comparison freezes two BOMs, quantity breaks and the explicit PI choice',async()=>{
+  const {tierCost}=await import('../src/quoteGiftPair.js')
+  const {setGiftMode,selectionIssue,includedInPI,removeGiftLine}=await import('../src/giftVariations.js')
+  const group={title:'Fictional tracker',ids:['kit','solo'],labels:['With holder','Tracker only']}
+  const choices=group.ids.map(id=>({...corporate,id,key:'products:'+id,name:'Demo '+id,portal_group:group}))
+  const supplier='products/kit/components/holder/supplier_quotes/first'
+  await asAdmin(async db=>{
+    await updateDoc(doc(db,quotePath),{quote_currency:'HKD',item_count:1})
+    await updateDoc(doc(db,ratePath),{RMB:1.1})
+    for(const id of group.ids){
+      await setDoc(doc(db,'products/'+id+'/pricing_tiers/one'),{quantity:300,price_hkd:id==='kit'?58:40})
+      await setDoc(doc(db,'products/'+id+'/components/device'),{qty_per_product:1})
+      await setDoc(doc(db,'products/'+id+'/components/device/supplier_quotes/vendor'),{
+        is_preferred:true,unit_cost:16.8,unit_cost_currency:'RMB',moq:300,
+        volume_tiers:[{min_qty:1000,unit_cost:15.5},{min_qty:500,unit_cost:16}],notes:'Supplier private',
+      })
+    }
+    await setDoc(doc(db,'products/kit/components/holder'),{qty_per_product:1})
+    await setDoc(doc(db,supplier),{is_preferred:true,unit_cost:6.55,unit_cost_currency:'RMB',moq:500,
+      tooling_sample_cost:340,tooling_sample_cost_currency:'RMB',volume_tiers:[{min_qty:1000,unit_cost:6.2}]})
+  })
+  const base=await writerA.loadQuoteDocument('fixture-quote')
+  const prepare=()=>writerA.prepareQuoteDraftProducts(base.quote,base.items,[...choices].reverse(),true)
+  const independent=await writerA.prepareQuoteDraftProducts(base.quote,base.items,choices)
+  assert.ok(independent.every(r=>!r.gift_pair&&!r.quote_cost_breaks&&includedInPI(r)))
+  const rows=await prepare()
+  assert.deepEqual(rows.map(r=>r.product_id),group.ids)
+  assert.match(selectionIssue(rows),/Choose one/)
+  assert.doesNotMatch(JSON.stringify(rows),/Supplier private/)
+  const items=[...base.items,...setGiftMode(rows,rows[0],true,rows[0].id)]
+  const draft=writerA.restoreDocument(base,JSON.parse(JSON.stringify(writerA.recoveryData({...base,items},base))))
+  await writerA.commitQuoteDocument(base,draft)
+  await writerA.commitQuoteDocument(base,draft)
+  await asAdmin(async db=>{
+    await updateDoc(doc(db,supplier),{is_preferred:false})
+    await updateDoc(doc(db,ratePath),{RMB:2})
+  })
+  await assert.rejects(prepare(),/preferred supplier/)
+  const saved=await writerB.loadQuoteDocument('fixture-quote')
+  assert.equal(saved.quote.item_count,3)
+  const [,kit,solo]=saved.items
+  assert.equal(selectionIssue(saved.items),'')
+  for(const [line,qty,sell,unit,tooling,estimate] of [
+    [kit,300,58,23.35,340,true],[kit,500,55,22.55,340,false],[kit,1000,52,21.7,340,false],
+    [solo,300,40,16.8,0,false],[solo,500,40,16,0,false],[solo,1000,40,15.5,0,false]]){
+    const {cost,margin,belowMinimum}=tierCost(line,qty,1,sell)
+    const expected=(unit+tooling/qty)*1.1
+    assert.ok(Math.abs(cost-expected)<1e-8)
+    assert.ok(Math.abs(margin-(sell-expected)*100/sell)<1e-8)
+    assert.equal(belowMinimum,estimate)
+  }
+  assert.equal(kit.quote_cost_breaks.sources.length,2)
+  assert.equal(solo.quote_cost_breaks.sources.length,1)
+  const switched=setGiftMode(saved.items,solo,true,solo.id)
+  await writerB.commitQuoteDocument(saved,{...saved,items:switched})
+  const reloaded=await writerA.loadQuoteDocument('fixture-quote')
+  assert.deepEqual(reloaded.items.filter(includedInPI).map(i=>i.product_id),[null,'solo'])
+  const survivor=removeGiftLine(reloaded.items,solo)
+  assert.equal(survivor[1].gift_pair,null)
+  assert.equal(includedInPI(survivor[1]),false)
+  assert.match(selectionIssue(survivor),/Choose one/)
+  assert.equal(selectionIssue(removeGiftLine(reloaded.items,kit)),'')
+  await writerA.commitQuoteDocument(reloaded,{...reloaded,items:survivor})
+  const single=await writerB.loadQuoteDocument('fixture-quote')
+  assert.match(selectionIssue(single.items),/Choose one/)
+  assert.deepEqual(single.items[1].quote_cost_breaks,kit.quote_cost_breaks)
+  await assert.rejects(writerA.prepareQuoteDraftProducts(reloaded.quote,reloaded.items,choices,true),/reselect/)
+})

@@ -219,3 +219,18 @@ test('long alternative lists continue past Z without dropping tiers',async()=>{
   assert.equal(output.filter(t=>t==='1,200.00').length,28)
   assert.ok((await renderToBuffer(React.createElement(QuotePDF,props))).length>1000)
 })
+
+import { trackerOptions } from './linked-tracker-fixture.mjs'
+
+test('two linked listings export one tracker comparison and only the selected total', async () => {
+  const props = { quote, items: trackerOptions(), includeTotal: true }
+  const values = texts(QuotePDF(props))
+  for (const value of ['Demo tracker','With PU holder','Tracker only','300 pcs','500 pcs','1000 pcs','58.00','55.00','52.00','40.00'])
+    assert.ok(values.includes(value), value)
+  assert.equal(values.filter(v => v === '12,000.00').length, 2)
+  assert.match(values.join(' '), /OPTION B +· +300 pcs/)
+  assert.doesNotMatch(values.join(' '), /98765|private-supplier-ref|29,400|Kit listing|Device listing/)
+  const bytes = await renderToBuffer(React.createElement(QuotePDF, props))
+  assert.equal(bytes.subarray(0,5).toString(), '%PDF-')
+  if (process.env.GIFT_QA) await writeFile(join(process.env.GIFT_QA,'tracker.pdf'), bytes)
+})

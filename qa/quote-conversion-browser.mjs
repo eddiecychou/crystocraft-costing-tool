@@ -314,6 +314,60 @@ try {
     await page.getByText('USD 900.00', { exact: true }).waitFor()
     await page.getByText(/No saved order yet/).waitFor()
     reports.push({ width, case: 'Mixed quantities, units, partial tiers, responsive cells and reload', pass: true })
+    // Two linked products, distinct BOMs, saved options and one PI line.
+    await reset()
+    await copySource.update({ quote_currency: 'HKD', item_count: 0, show_total: true })
+    await colours.doc('item').delete()
+    await db.doc('settings/exchange_rates').set({ RMB: 1.1 })
+    const portal_group = { title:'Demo tracker', ids:['kit','solo'], labels:['With PU holder','Tracker only'] }
+    for (const id of portal_group.ids) {
+      const ref = db.doc('products/' + id)
+      await ref.set({ name:'Fictional tracker ' + id, category:'Electronics', active:true, portal_group })
+      const tiers = id === 'kit' ? [[300,58],[500,55],[1000,52]] : [[300,40]]
+      for (const [quantity,price_hkd] of tiers)
+        await ref.collection('pricing_tiers').doc(String(quantity)).set({quantity,price_hkd})
+      const component = async (name, data) => {
+        const part = ref.collection('components').doc(name)
+        await part.set({qty_per_product:1})
+        await part.collection('supplier_quotes').doc('preferred').set({
+          unit_cost_currency:'RMB',is_preferred:true,...data,
+        })
+      }
+      await component('tracker',{unit_cost:16.8,moq:300,volume_tiers:[{min_qty:500,unit_cost:16},{min_qty:1000,unit_cost:15.5}]})
+      if(id === 'kit') await component('holder',{unit_cost:6.55,moq:500,tooling_sample_cost:340,
+        tooling_sample_cost_currency:'RMB',volume_tiers:[{min_qty:1000,unit_cost:6.2}]})
+    }
+    await page.goto(sourceUrl)
+    await button('+ Add Products').click()
+    for (const id of ['solo','kit']) await page.getByRole('button',{name:new RegExp('Fictional tracker '+id)}).click()
+    await button('Quote as alternatives').waitFor()
+    await snap('tracker-picker')
+    await button('Quote as alternatives').click()
+    const choices = page.getByRole('radio',{name:/select.*PI/i})
+    await choices.nth(1).waitFor()
+    assert.deepEqual(await page.locator('td[data-label="All-in cost"]').allTextContents(),['≈ 26.93','25.55','24.24','18.48'])
+    assert.deepEqual(await page.locator('td[data-label="Margin"]').allTextContents(),['≈ 53.6%','53.5%','53.4%','53.8%'])
+    const index = width === 1280 ? 0 : 1
+    await choices.nth(index).check()
+    await button('Save Changes').click()
+    await button('Save Changes').waitFor({state:'hidden'})
+    await page.reload()
+    await page.getByText('Selected for PI',{exact:true}).waitFor()
+    assert.ok(await choices.nth(index).isChecked())
+    await snap('tracker-quote')
+    await page.getByRole('link',{name:'Convert to PI',exact:true}).click()
+    await button('Create Order').waitFor()
+    await page.getByPlaceholder('Description',{exact:true}).first().waitFor()
+    assert.deepEqual(await page.getByPlaceholder('Description',{exact:true}).allTextContents(),
+      ['Demo tracker — '+portal_group.labels[index]])
+    await save()
+    const order = (await db.collection('orders').get()).docs[0]
+    const transferred = await order.ref.collection('lines').get()
+    assert.equal(transferred.size,1)
+    assert.equal(transferred.docs[0].data().matched_product_ref.id,portal_group.ids[index])
+    assert.equal(transferred.docs[0].data().qty_ordered,300)
+    assert.equal(transferred.docs[0].data().unit_price,index === 0 ? 58 : 40)
+    reports.push({width, case:'Linked tracker BOM costs, selection, saved PI and reload',pass:true})
     // Same product, two prices. Close the losing tab and recover its own draft.
     await reset()
     const lines = db.collection('client_quotes/fictional-quote/items')

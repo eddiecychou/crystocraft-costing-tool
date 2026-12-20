@@ -1,4 +1,4 @@
-import { selectionIssue, configureGift, setGiftMode } from '../giftVariations.js'
+import { selectionIssue, configureGift, setGiftMode, removeGiftLine } from '../giftVariations.js'
 import { quoteTierTotals, QUOTE_STATUS_OPTIONS } from '../quotes.js'
 import { formatOcDateTime } from '../ocTime.js'
 import { galleryReference } from '../brandGalleryUrls'
@@ -107,9 +107,9 @@ function QuoteEditor({ id, uid }) {
     changeItems(() => updated)
   }
 
-  async function handleAddProducts(products, reused) {
+  async function handleAddProducts(products, reused, compare) {
     if (reused.length) await verifyQuoteChoices(reused)
-    const additions = await prepareQuoteDraftProducts(quote, items, products)
+    const additions = await prepareQuoteDraftProducts(quote, items, products, compare)
     if (additions.length) changeItems(rows => [...rows, ...additions])
     setShowProductPicker(false)
   }
@@ -280,7 +280,7 @@ function QuoteEditor({ id, uid }) {
                     }}
                     onSelectOption={() => changeItems(rows => setGiftMode(rows, item, true, item.id))}
                     onRangeVariation={() => setShowProductPicker(item.product_id)}
-                    onRemove={() => changeItems(rows => rows.filter(row => row.id !== item.id))}
+                    onRemove={() => changeItems(rows => removeGiftLine(rows, item))}
                   />
                 ))}
               </SortableContext>

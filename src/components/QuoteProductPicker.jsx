@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { linkedQuotePair } from '../quoteGiftPair.js'
 import { Check, Package } from 'lucide-react'
 import { sameQuoteChoice } from '../quotePickerCatalogues'
 import { filterQuoteChoices } from '../quoteProductSearch'
@@ -55,13 +56,14 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
     if (!pendingAdd.current) onClose()
   }
 
-  async function addSelection() {
+  const pair = linkedQuotePair(selected)
+  async function addSelection(compare = false) {
     if (pendingAdd.current || checkingSelection || !selected.length) return
     pendingAdd.current = true
     setAdding(true)
     setAddError('')
     try {
-      await onAdd(selected, selected.filter(p => lists[p.source].reused))
+      await onAdd(selected, compare ? selected : selected.filter(p => lists[p.source].reused), compare)
     } catch (error) {
       setAddError(error?.code || !error?.message
         ? 'Could not confirm the save. Retry to check which products were saved.'
@@ -150,11 +152,17 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
         </div>
 
         {addError && <p role="alert" className="px-4 py-2 text-sm text-red-700 break-words">{addError}</p>}
-        <div className="p-4 border-t border-warm-grey flex gap-3 justify-between items-center">
+        {pair && <div className="border-t border-warm-grey bg-ivory p-3">
+          <p className="text-sm text-ink">{pair.group.labels.join(' or ')}</p>
+          <p className="text-xs text-ink-70 mt-1">Use each version’s own BOM and choose one for the PI. To order both, use Add 2 Products.</p>
+          <button type="button" className="btn-primary text-xs mt-2 w-full" disabled={adding || checkingSelection}
+            onClick={() => addSelection(true)}>Quote as alternatives</button>
+        </div>}
+        <div className="p-4 border-t border-warm-grey flex flex-wrap gap-3 justify-between items-center">
           <p className="text-sm text-ink-60">{selected.length} selected</p>
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" disabled={adding} onClick={close}>Cancel</button>
-            <button type="button" className="btn-primary" disabled={adding || checkingSelection || selected.length === 0} onClick={addSelection}>
+            <button type="button" className="btn-primary" disabled={adding || checkingSelection || selected.length === 0} onClick={() => addSelection()}>
               {adding ? 'Adding…' : `Add ${selected.length || ''} Product${selected.length !== 1 ? 's' : ''}`}
             </button>
           </div>

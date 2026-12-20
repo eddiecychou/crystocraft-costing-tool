@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { configuredTiers, optionAdjustment, optionFields } from '../../giftVariations.js'
+import { giftGroupKey, configuredTiers, optionAdjustment, optionFields } from '../../giftVariations.js'
 
 const labels = { pattern: 'Pattern', packaging: 'Packaging', colour: 'Colour' }
 const examples = { pattern: 'Plain or printed', packaging: 'No box or gift box', colour: 'Navy' }
 
-export default function GiftConfiguration({ item, currency, baseCost, onConfigure, onSelectOption }) {
+export default function GiftConfiguration({ item, currency, baseCost, minimumCost, onConfigure, onSelectOption }) {
   const [open, setOpen] = useState(false)
   const details = optionFields.map(key => item.gift_options?.[key]?.label).filter(Boolean)
   return <>
@@ -14,15 +14,15 @@ export default function GiftConfiguration({ item, currency, baseCost, onConfigur
       <span className="break-words min-w-0">{details.join(' · ')}</span>
     </div>
     {item.gift_choice && <label className="inline-flex gap-2 items-center text-xs min-h-11 cursor-pointer">
-      <input type="radio" className="accent-brand-700" name={'option-'+item.product_id}
+      <input type="radio" className="accent-brand-700" name={'option-'+giftGroupKey(item)}
         checked={item.gift_choice === 'selected'} onChange={onSelectOption} />
       {item.gift_choice === 'selected' ? 'Selected for PI' : 'Alternative · select for PI'}
     </label>}
-    {open && <Editor {...{item, currency, baseCost, onConfigure}} close={() => setOpen(false)} />}
+    {open && <Editor {...{item, currency, baseCost, minimumCost, onConfigure}} close={() => setOpen(false)} />}
   </>
 }
 
-function Editor({ item, currency, baseCost, onConfigure, close }) {
+function Editor({ item, currency, baseCost, minimumCost, onConfigure, close }) {
   const dialog = useRef(null)
   const [options, setOptions] = useState(item.gift_options || {})
   const [alternatives, setAlternatives] = useState(!!item.gift_choice)
@@ -39,7 +39,7 @@ function Editor({ item, currency, baseCost, onConfigure, close }) {
   const cost = baseCost == null ? null : baseCost + optionAdjustment(options, 'cost')
   let tiers, issue
   try { tiers = configuredTiers(item, options) } catch (e) { issue = e.message }
-  if (cost != null && cost < 0) issue = 'Internal unit cost cannot be negative.'
+  if (minimumCost != null && minimumCost + optionAdjustment(options, 'cost') < 0) issue = 'Internal unit cost cannot be negative.'
   function apply(copy) {
     try {
       onConfigure({options, alternatives, newId: copy ? crypto.randomUUID() : null})
@@ -68,19 +68,19 @@ function Editor({ item, currency, baseCost, onConfigure, close }) {
         <span>{tier.quantity} {item.product_unit || 'pcs'}</span>
         <strong>{currency} {tier.price.toLocaleString('en-HK',{minimumFractionDigits:2,maximumFractionDigits:6})} / unit</strong>
       </div>)}
-      <p className="text-xs text-ink-70">{cost == null ? 'Base cost unavailable · margin unknown' : 'Internal unit cost before tooling · '+currency+' '+cost.toFixed(2)}</p>
+      <p className="text-xs text-ink-70">{item.quote_cost_breaks ? 'See each quantity’s BOM cost and margin on the quotation after applying.' : cost == null ? 'Base cost unavailable · margin unknown' : 'Internal unit cost before tooling · '+currency+' '+cost.toFixed(2)}</p>
     </div>
-    <label className="text-sm block">Variations of this product
+    {!item.gift_pair && <><label className="text-sm block">Variations of this product
       <select className="input mt-1" value={alternatives?'one':'all'} onChange={e=>setAlternatives(e.target.value==='one')}>
         <option value="all">Order together · include all in PI</option>
         <option value="one">Alternatives · choose one for PI</option>
       </select>
     </label>
-    <p className="text-xs mt-2 text-ink-70">Apply updates this line. Add as variation keeps the original and adds the new option. Save Changes on the quotation to keep your edits.</p>
+    <p className="text-xs mt-2 text-ink-70">Apply updates this line. Add as variation keeps the original and adds the new option. Save Changes on the quotation to keep your edits.</p></>}
     {(error || issue) && <p className="text-sm text-red-700 mt-2" role="alert">{issue || error}</p>}
     <div className="flex flex-wrap justify-end mt-4 gap-2">
       <button type="button" className="btn-secondary text-xs" onClick={close}>Cancel</button>
-      <button type="button" className="btn-secondary text-xs" disabled={!!issue} onClick={()=>apply(true)}>+ Add as variation</button>
+      {!item.gift_pair && <button type="button" className="btn-secondary text-xs" disabled={!!issue} onClick={()=>apply(true)}>+ Add as variation</button>}
       <button type="button" className="btn-primary text-xs" disabled={!!issue} onClick={()=>apply(false)}>Apply</button>
     </div>
   </dialog>

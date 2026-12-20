@@ -1,6 +1,6 @@
-import { isAlternative, optionFields, selectionIssue, includedInPI } from './giftVariations.js'
+import { giftGroupKey, isAlternative, optionFields, selectionIssue, includedInPI } from './giftVariations.js'
 
-// Alternatives share a product number and appear at the first occurrence.
+// Alternatives share a product number or a saved linked pair.
 // Ordinary lines (including order-together variations) keep their own rows.
 export function quoteRows(items) {
   const groups = new Map()
@@ -10,12 +10,13 @@ export function quoteRows(items) {
       rows.push({ item })
       continue
     }
-    if (!groups.has(item.product_id)) {
+    const key = giftGroupKey(item)
+    if (!groups.has(key)) {
       const options = []
-      groups.set(item.product_id, options)
+      groups.set(key, options)
       rows.push({ options })
     }
-    groups.get(item.product_id).push(item)
+    groups.get(key).push(item)
   }
   return rows
 }
@@ -38,7 +39,8 @@ export const tierAmount = (t) => (Number(t?.quantity) || 0) * (Number(t?.price ?
 export const quantityLabel = (item, tier) => `${tier.quantity ?? ''} ${item.product_unit || 'pcs'}`
 
 export function comparisonDetails(options) {
-  const first = options[0]
+  const first = options[0].gift_pair
+    ? { ...options[0], product_name: options[0].gift_pair.title } : options[0]
   const common = (key) => options.every((o) => o[key] === first[key])
   const sharedPhoto = common('_imageData') && first._imageData
   const sharedSpec = common('product_description') && first.product_description
@@ -54,7 +56,7 @@ export function comparisonDetails(options) {
     label + (hasTiers ? '   ·   Each quantity is priced separately.' : '   ·   Prices are per option.')
   const notesFor = (item) =>
     [
-      item.product_name !== first.product_name && item.product_name,
+      !first.gift_pair && item.product_name !== first.product_name && item.product_name,
       fields.length && item.gift_variation,
       !sharedSpec && item.product_description,
       !sharedRemark && item.item_remarks,

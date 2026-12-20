@@ -57,3 +57,35 @@ test('gift options apply only the price difference and separate alternative tota
   assert.throws(()=>configureGift(pair,gift,{options,newId:'third'}),/already/)
   assert.throws(()=>configureGift(pair,gift,{options:{pattern:{price:6}}}),/option name/)
 })
+
+import { trackerOptions } from './linked-tracker-fixture.mjs'
+import { captureCostBreaks, linkedQuotePair, tierCost } from '../src/quoteGiftPair.js'
+
+test('linked gifts leave independent products in the total and require one priced choice', () => {
+  const [a,b] = trackerOptions()
+  const both = [a,b,gift(100,5)]
+  assert.equal(quoteTierTotals(both)[0].total,12500)
+  assert.deepEqual(quoteTierTotals([{...a,gift_choice:'selected'},b]),[])
+  assert.deepEqual(quoteTierTotals([a,{...b,gift_choice:'option'}]),[])
+  assert.deepEqual(quoteTierTotals([a,{...b,tiers:[{quantity:300,price:0}]}]),[])
+  assert.deepEqual(quoteTierTotals([b]),[])
+})
+
+test('only a complete visible reciprocal group can use the comparison action', () => {
+  const portal_group = {title:'Demo',ids:['kit','solo'],labels:['Kit','Device']}
+  const [a,b] = portal_group.ids.map(id => ({id,source:'products',category:'Tech',portal_group}))
+  assert.deepEqual(linkedQuotePair([b,a]).members, [a,b])
+  for (const wrong of [{active:false},{category:'Other'},{portal_group:null},{source:'range_products'},
+      {portal_group:{...portal_group,title:'New'}}]) assert.equal(linkedQuotePair([a,{...b,...wrong}]),null)
+})
+
+test('cost breaks reject incomplete inputs and keep quote adjustments in quote currency', () => {
+  const q = {unit_cost:20,unit_cost_currency:'RMB',volume_tiers:[{min_qty:500,unit_cost:16}]}
+  const part = {qty:1,preferredId:'p',componentId:'c',preferred:q}
+  const capture = (data,rates={RMB:1.1}) => captureCostBreaks([data],rates,'Tracker')
+  assert.throws(() => capture(part, {}))
+  for (const invalid of [{qty:0},{preferredId:null},{preferred:{...q,moq:'none'}},
+    {preferred:{...q,volume_tiers:[...q.volume_tiers,...q.volume_tiers]}}]) assert.throws(() => capture({...part,...invalid}))
+  const line = {quote_cost_breaks:capture(part),tooling_cost_hkd:200,gift_options:{pattern:{cost:1}}}
+  assert.equal(tierCost(line,500,8,10).cost,(16*1.1+200/500)/8+1)
+})

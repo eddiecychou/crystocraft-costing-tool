@@ -245,3 +245,15 @@ test('large groups repeat headers across print breaks and preserve all options',
   assert.equal(values.filter(v=>v==='TOTAL (HKD)').length,1)
   if(process.env.GIFT_QA)await writeFile(join(process.env.GIFT_QA,'multi.xlsx'),bytes)
 })
+
+import { trackerOptions } from './linked-tracker-fixture.mjs'
+
+test('linked tracker workbook uses the chosen record and excludes internal BOM costs', async () => {
+  const { ws, bytes } = await exportWorkbook(trackerOptions(), { show_total:true })
+  const output = JSON.stringify(ws.getSheetValues())
+  for (const label of ['Demo tracker','With PU holder','Tracker only','Selected']) assert.ok(output.includes(label), label)
+  assert.doesNotMatch(output, /98765|private-supplier-ref|Kit listing|Device listing/)
+  assert.deepEqual(cells(ws,'E11','F11','E12','F12','E13','F13','E14','F14'), [300,58,500,55,1000,52,300,40])
+  assert.deepEqual(ws.getCell('G16').value, {formula:'G14',result:12000})
+  if (process.env.GIFT_QA) await writeFile(join(process.env.GIFT_QA,'tracker.xlsx'), bytes)
+})

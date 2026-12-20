@@ -957,3 +957,35 @@ test('a PI can only convert the selected gift option and stale requests cannot c
   assert.equal((await read('orders/'+result.order_id)).total_amount,3200)
   assert.doesNotMatch(JSON.stringify(saved.docs[0].data()),/12345|gift_options|Plain/)
 })
+
+for (const selected of ['kit','solo']) test('PI preserves only the selected linked tracker '+selected+' across retries',async()=>{
+  const lines=db.collection('client_quotes/'+qid+'/items')
+  const gift_pair={ids:['kit','solo'],title:'Demo tracker'}
+  const [kit,solo]=gift_pair.ids.map(id=>({gift_pair,product_id:id,product_name:'Demo '+id,product_collection:'products',
+    gift_choice:id===selected?'selected':'option',gift_variation:id==='kit'?'With holder':'Tracker only',
+    quote_cost_breaks:{steps:[{min_qty:1,hkd:12345}]},tiers:[{quantity:300,price:id==='kit'?58:40}]}))
+  await lines.doc('item').set(kit)
+  await lines.doc('solo').set(solo)
+  const picked=selected==='kit'?kit:solo, other=selected==='kit'?solo:kit
+  const payload=rows=>({draft:{order:{...order,accounting_total:null},lines:rows.map(quoteItemToOrderLine)}})
+  for (const rows of [[kit,solo],[other],[picked,picked]]) {
+    const bad=payload(rows)
+    bad.draft.lines[0].description='Edited title'
+    assert.equal((await request('prepare',await input(bad))).status,409)
+  }
+  const stripped=payload([picked,other])
+  stripped.draft.lines[1].matched_product_ref=null
+  assert.equal((await request('prepare',await input(stripped))).status,409)
+  assert.equal(await count('orders'),0)
+  const op=await prepare(payload([picked]))
+  const result=await commit(op)
+  assert.equal((await commit(op)).order_id,result.order_id)
+  const saved=await db.collection('orders/'+result.order_id+'/lines').get()
+  assert.equal(saved.size,1)
+  const row=saved.docs[0].data()
+  assert.equal(row.matched_product_ref.id,selected)
+  assert.equal(row.qty_ordered,picked.tiers[0].quantity)
+  assert.equal(row.unit_price,picked.tiers[0].price)
+  assert.doesNotMatch(JSON.stringify(row),/12345|quote_cost_breaks|gift_pair/)
+  assert.equal(await count('orders'),1)
+})

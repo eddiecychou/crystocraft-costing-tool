@@ -30,6 +30,11 @@ export function checkQuote(quote, items, lines = []) {
   for (const row of items.filter(isAlternative)) {
     const linked = lines.filter(l => l.matched_product_ref?.collection === 'products' &&
       l.matched_product_ref.id === row.product_id)
+    // A linked alternative has its own product ID. A changed description
+    // must never make the unselected product eligible, even in a stale tab.
+    if (row.gift_pair && (linked.length !== (includedInPI(row) ? 1 : 0) ||
+        (!includedInPI(row) && lines.some(l => l.description === quoteLineName(row)))))
+      throw new QuoteConversionError('Keep only the selected version of ' + row.gift_pair.title + ' on the PI.')
     if (linked.length > 1 || (!includedInPI(row) && linked.some(l => l.description === quoteLineName(row))))
       throw new QuoteConversionError('Reload the quotation and convert only the selected option for ' + row.product_name + '.')
   }

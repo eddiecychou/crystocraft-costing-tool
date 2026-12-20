@@ -2,6 +2,7 @@ import { collection, doc, getDocsFromServer, orderBy, query, runTransaction, ser
 import { db } from './firebase'
 import { costToHKD, isPositiveExchangeRate, normalizeCostCurrency } from './costCurrency'
 import { HKD_ONLY, loadConfiguredExchangeRates } from './configuredExchangeRates'
+import { captureCostBreaks, linkedQuotePair } from './quoteGiftPair.js'
 import { isGiftItem, variationKey } from './giftVariations.js'
 import { isQuoteChoiceSaved } from './quoteProductSearch'
 import { quoteItemKey, rangeQuoteItem, rangeWholesaleUsd } from './rangeQuote'
@@ -51,7 +52,7 @@ function requireQuoteRate(currency, rates, name) {
   return rate
 }
 
-async function prepareCorporateChoice(choice, currency, rates) {
+async function prepareCorporateChoice(choice, currency, rates, pair) {
   let tiers, parts
   try {
     const [tierSnapshot, componentSnapshot] = await Promise.all([
@@ -61,13 +62,18 @@ async function prepareCorporateChoice(choice, currency, rates) {
     tiers = tierSnapshot.docs.map(tier => tier.data())
     parts = await Promise.all(componentSnapshot.docs.map(async component => {
       const quotes = await getDocsFromServer(collection(component.ref, 'supplier_quotes'))
-      const preferred = quotes.docs.map(quote => quote.data()).find(quote => quote.is_preferred)
-      return { preferred, qty: Number(component.data().qty_per_product) || 1 }
+      const preferred = quotes.docs.filter(quote => quote.data().is_preferred)
+      const qty = Number(component.data().qty_per_product ?? 1)
+      return { preferred: preferred[0]?.data(), qty: pair ? qty : qty || 1, componentId: component.id,
+        preferredId: preferred.length === 1 ? preferred[0].id : null }
     }))
   } catch {
     throw new Error(`Cannot add ${choice.name}. Its pricing tiers or supplier costs could not be loaded.`)
   }
 
+  if (pair && (!tiers.length || tiers.some(t => !(Number(t.quantity) > 0)))) {
+    throw new Error('Check the selling quantities for ' + choice.name + ' before comparing.')
+  }
   const row = {
     product_id: choice.id,
     product_collection: 'products',
@@ -85,6 +91,7 @@ async function prepareCorporateChoice(choice, currency, rates) {
         price = +(hkd / requireQuoteRate(currency, rates, choice.name)).toFixed(2)
       }
       if (!Number.isFinite(Number(price))) throw new Error(`Cannot add ${choice.name}. A tier price is invalid.`)
+      if (pair && !(Number(price) > 0)) throw new Error('Check the selling price for ' + choice.name + ' before comparing.')
       return { quantity: tier.quantity || 200, price, currency }
     }) : [{ quantity: 200, price: 0, currency }],
     status: choice.status || 'active',
@@ -96,15 +103,15 @@ async function prepareCorporateChoice(choice, currency, rates) {
     if (preferred.tooling_sample_cost) amounts.push({ amount: preferred.tooling_sample_cost, currency: preferred.tooling_sample_cost_currency, qty: 1, tooling: true })
     return amounts
   })
-  return { row, costs }
+  return { row, costs, parts }
 }
 
-async function prepareCatalogueLines(itemsRef, choices, currency, rates) {
+async function prepareCatalogueLines(itemsRef, choices, currency, rates, pair) {
   const prepared = await Promise.all(choices.map(async choice => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(choice.key))
     const lineId = 'catalogue-' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
     const ref = doc(itemsRef, lineId)
-    if (choice.source !== 'range_products') return { ref, ...await prepareCorporateChoice(choice, currency, rates) }
+    if (choice.source !== 'range_products') return { ref, ...await prepareCorporateChoice(choice, currency, rates, pair) }
 
     let conversionRates = rates
     if (currency !== 'USD' && rangeWholesaleUsd(choice) != null) {
@@ -124,7 +131,7 @@ async function prepareCatalogueLines(itemsRef, choices, currency, rates) {
       throw new Error(`Cannot add ${foreign.row.product_name}. Supplier exchange rates could not be loaded from Settings.`)
     }
   }
-  return prepared.map(({ ref, row, costs }) => {
+  return prepared.map(({ ref, row, costs, parts }, index) => {
     if (row.product_collection === 'range_products') return { ref, data: row }
     let unit = 0
     let tooling = 0
@@ -135,18 +142,27 @@ async function prepareCatalogueLines(itemsRef, choices, currency, rates) {
       else unit += hkd * cost.qty
     }
     if (!Number.isFinite(unit) || !Number.isFinite(tooling)) throw new Error(`Cannot add ${row.product_name}. Its total supplier cost is invalid.`)
+    if (pair) {
+      row.gift_pair = { title: pair.group.title, ids: pair.group.ids }
+      row.gift_variation = pair.group.labels[index]
+      row.gift_choice = 'option'
+      row.quote_cost_breaks = captureCostBreaks(parts, supplierRates, row.product_name)
+    }
     return { ref, data: { ...row, unit_cost_hkd: unit || null, tooling_cost_hkd: tooling || null } }
   })
 }
 
 // Price the selection without persisting anything. The editor assigns stable
 // IDs once, so a save retry never re-prices a line or creates a second copy.
-export async function prepareQuoteDraftProducts(quote, items, selection) {
+export async function prepareQuoteDraftProducts(quote, items, selection, compare = false) {
   const saved = savedChoiceKeys(items)
   const choices = [...new Map(selection.map(p => [p.key, p])).values()]
     .filter(p => !isQuoteChoiceSaved(p, saved))
+  const pair = compare && linkedQuotePair(choices)
+  if (compare && !pair) throw Error('Please reselect both linked versions on a quote without those products.')
+  if (pair && quoteCurrency(quote) !== 'HKD') requireQuoteRate(quoteCurrency(quote), quoteRates(quote), pair.group.title)
   const rows = await prepareCatalogueLines(collection(db, 'client_quotes', quote.id, 'items'),
-    choices, quoteCurrency(quote), quoteRates(quote))
+    pair ? pair.members : choices, quoteCurrency(quote), quoteRates(quote), pair)
   return rows.map(({ data }) => ({ ...data, id: crypto.randomUUID() }))
 }
 

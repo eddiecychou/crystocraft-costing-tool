@@ -5,6 +5,7 @@ import { Package, X } from 'lucide-react'
 import { rangeQuoteSubtitle } from '../../rangeQuote'
 import GiftVariation from '../GiftVariation'
 import GiftConfiguration from './GiftConfiguration'
+import { tierCost } from '../../quoteGiftPair.js'
 import { isGiftItem, optionAdjustment } from '../../giftVariations.js'
 import ProductImagePicker from './ProductImagePicker'
 
@@ -28,24 +29,13 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
   const tiers = baseTiers
 
   // Recurring unit cost in quote currency (excludes tooling)
-  const rate = rates[currency] || 1
-  const baseCost = item.unit_cost_hkd ? item.unit_cost_hkd / (currency === 'HKD' ? 1 : rate) : null
+  const rate = currency === 'HKD' ? 1 : rates[currency] || 1
+  const costBreaks = item.quote_cost_breaks
+  const firstCost = costBreaks?.steps.findLast(step => tiers[0]?.quantity >= step.min_qty)?.hkd ?? item.unit_cost_hkd
+  const baseCost = firstCost ? firstCost / rate : null
+  const minimumCost = costBreaks ? Math.min(...costBreaks.steps.map(step => step.hkd)) / rate : baseCost
   const recurringCost = baseCost == null ? null : baseCost + optionAdjustment(item.gift_options, 'cost')
-  const toolingHKD = item.tooling_cost_hkd || 0
-  const hasTooling = toolingHKD > 0
-
-  // All-in cost per unit at a given tier qty (recurring + amortised tooling)
-  function allInCost(tierQty) {
-    if (recurringCost == null) return null
-    const toolingPerUnit = hasTooling && tierQty > 0 ? (toolingHKD / tierQty) / (currency === 'HKD' ? 1 : rate) : 0
-    return recurringCost + toolingPerUnit
-  }
-
-  function calcMargin(price, tierQty) {
-    const cost = allInCost(tierQty)
-    if (cost == null || !price) return null
-    return ((price - cost) / price) * 100
-  }
+  const hasTooling = item.tooling_cost_hkd > 0
 
   function updateTier(index, field, value, commit = false) {
     const parsed = field === 'remarks' || (!commit && value === '') ? value : Number(value)
@@ -121,7 +111,10 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
             )}
             <p className="text-xs text-ink-60">
               {item.is_custom ? <span className="text-amber-600">Custom item — not in catalogue</span> : item.product_collection === 'range_products' ? rangeQuoteSubtitle(item.product_category) : item.product_category}
-              {recurringCost != null && (
+              {costBreaks && <span className="block mt-1">
+                BOM cost by quantity{hasTooling && ' · ' + currency + ' ' + (item.tooling_cost_hkd / rate).toFixed(2) + ' tooling / samples included'}
+              </span>}
+              {!costBreaks && recurringCost != null && (
                 <span className="ml-2 text-ink-60">
                   · Cost: {currency} {recurringCost.toFixed(2)}
                   {hasTooling && <span className="text-amber-500"> +tooling</span>}
@@ -134,8 +127,11 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
               </button>
             )}
             {isGiftItem(item) && <>
-              <GiftVariation item={item} onSave={onVariation} />
-              {onConfigure && <GiftConfiguration {...{item, currency, baseCost, onConfigure, onSelectOption}} />}
+              {item.gift_pair ? <p className="mt-1 text-sm font-medium text-brand-700">{item.gift_variation}</p>
+                : <GiftVariation item={item} onSave={onVariation} />}
+              {costBreaks?.minimum > 0 && tiers.some(t => t.quantity > 0 && t.quantity < costBreaks.minimum) &&
+                <p className="mt-1 text-xs text-amber-800">Estimated below {costBreaks.minimum.toLocaleString()} pcs. Confirm the supplier minimum before quoting.</p>}
+              {onConfigure && <GiftConfiguration {...{item, currency, baseCost, minimumCost, onConfigure, onSelectOption}} />}
             </>}
             {item.product_collection === 'range_products' && (!tiers[0]?.quantity || !tiers[0]?.price) && (
               <p className="text-xs text-amber-700 mt-1">Enter and review the quantity and price before export.</p>
@@ -160,8 +156,7 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
           <tbody>
             {tiers.map((tier, i) => {
               const livePrice = tier.price
-              const tierAllIn = allInCost(tier.quantity)
-              const margin = calcMargin(livePrice, tier.quantity)
+              const { cost: tierAllIn, margin, belowMinimum } = tierCost(item, tier.quantity, rate, livePrice)
               const colSpan = 2 + (recurringCost != null ? 2 : 0) + 2
               return (
               <Fragment key={i}>
@@ -203,13 +198,13 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
                   </td>
                   {recurringCost != null && (
                     <td data-label="All-in cost" className="quote-tier-cost text-right pt-1.5 pb-0 whitespace-nowrap text-xs text-ink-60">
-                      {tierAllIn != null ? tierAllIn.toFixed(2) : '—'}
+                      {belowMinimum && '≈ '}{tierAllIn != null ? tierAllIn.toFixed(2) : '—'}
                     </td>
                   )}
                   {recurringCost != null && (
                     <td data-label="Margin" className="text-right pt-1.5 pb-0 whitespace-nowrap">
                       {margin != null ? (
-                        <span className={`text-xs font-semibold ${marginColor(margin)}`}>{margin.toFixed(1)}%</span>
+                        <span className={`text-xs font-semibold ${marginColor(margin)}`}>{belowMinimum && '≈ '}{margin.toFixed(1)}%</span>
                       ) : <span className="text-xs text-platinum">—</span>}
                     </td>
                   )}

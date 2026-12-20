@@ -6,7 +6,7 @@ export { documentVersion } from './quoteSnapshot.js'
 
 const headerFields = ['client_name', 'contact_name', 'contact_email', 'contact_phone', 'contact_address',
   'quote_date', 'quote_no', 'ref_no', 'status', 'notes', 'show_total', 'bank_account_id', 'bank_snapshot']
-const lineFields = ['product_unit', 'custom_image', 'item_remarks', 'product_name', 'gift_variation', 'gift_options', 'gift_choice', 'tiers', 'sort_order']
+const lineFields = ['product_unit', 'custom_image', 'item_remarks', 'product_name', 'gift_variation', 'gift_options', 'gift_choice', 'gift_pair', 'tiers', 'sort_order']
 const pick = (row, fields) => Object.fromEntries(fields.filter(k => Object.hasOwn(row, k)).map(k => [k, row[k]]))
 const data = snap => ({ ...snap.data(), id: snap.id })
 const sameDocument = (a,b) => canonical(a) === canonical(b)

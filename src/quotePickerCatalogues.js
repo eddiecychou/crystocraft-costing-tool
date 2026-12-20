@@ -4,9 +4,11 @@ import { createPickerLoader } from './hooks/usePickerRows'
 import { rangeQuoteChoices } from './rangeQuote'
 
 function giftChoice(snapshot) {
-  const { name, category, description, heroImage, unit, status } = snapshot.data()
+  const { name, category, description, heroImage, unit, status, active, portal_group: group } = snapshot.data()
+  // Firestore map keys have no defined order. Compare only the version fields.
+  const portal_group = group && { title: group.title, ids: group.ids, labels: group.labels }
   return { id: snapshot.id, name, category, description, heroImage, unit, status,
-    source: 'products', key: 'products:' + snapshot.id }
+    active, portal_group, source: 'products', key: 'products:' + snapshot.id }
 }
 
 async function colorNames(docs) {
