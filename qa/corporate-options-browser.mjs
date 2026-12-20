@@ -183,6 +183,8 @@ try {
     await tile.getByText('Demo Smart Tracker').waitFor()
     assert.equal(await page.locator('#corp-card-solo, #corp-card-extra').count(),0)
     const adj=uid==='trade'?4:0
+    await tile.getByText('HKD '+(58+adj)+' at 300 pcs').waitFor()
+    await tile.getByText('HKD '+(55+adj)+' at 500 pcs').waitFor()
     await tile.getByText('HKD '+(52+adj)+' at 1,000 pcs').waitFor()
     await tile.getByText('HKD '+(40+adj)+' at 200 pcs').waitFor()
     await page.getByPlaceholder('Search products…').fill('Tracker only')

@@ -1,6 +1,9 @@
 import { coverageLabel, HIDDEN, PUBLISHED } from '../domain/corporateCoverage'
+import CorporateCardPrices from '../components/CorporateCardPrices'
+import { optionPrices } from '../domain/corporateOptions'
+import { DEFAULT_MARKUP } from '../pricingCore'
 import { completeGroups } from '../domain/corporateGroup'
-import { visibleCorporate } from '../domain/corporatePublication'
+import { visibleCorporate, publishedBasis } from '../domain/corporatePublication'
 import { useCan } from '../access'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -199,15 +202,13 @@ export default function Products() {
   )
 }
 
-const fmtTierPrice = (val, cur) => {
-  const dp = cur === 'HKD' ? 1 : 2
-  return (Number(val) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: dp })
-}
-
 function ProductCard({ product: p, coverage, title, label, secondary }) {
   const [cardRef, inView] = useInViewOnce()
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
-  const [tiers, setTiers] = useState(publishedTiers)
+  const [legacyTiers, setTiers] = useState(null)
+  const tiers = publishedTiers ?? legacyTiers
+  const options = tiers && p.corporate_options?.length
+    ? optionPrices(p, tiers, publishedBasis(p), DEFAULT_MARKUP) : []
   const tiersRequested = useRef(false)
   const status = productStatusOf(p.status)
   const isRetired = status.value === 'retired'
@@ -268,7 +269,7 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
           onImageError={requestGallery}
           fallback={<Package size={40} strokeWidth={1.25} className="text-platinum" />} />
       </div>}
-      <div className="p-4 flex flex-col gap-1 flex-1">
+      <div className={label ? "px-3 py-2 flex flex-col gap-1" : "p-4 flex flex-col gap-1 flex-1"}>
         {title && !secondary && <>
           <h3 className="text-ink text-sm leading-tight">{title}</h3>
           <p className="text-xs text-ink-60 mb-2">{p.category}</p>
@@ -281,24 +282,8 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
         {!label && <p className="text-xs text-ink-60">{p.category}</p>}
         {!label && p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
 
-        {coverage && <p className="text-xs mt-2 text-ink-60">Portal · {coverage}</p>}
-        {/* Pricing tiers */}
-        {tiers && tiers.length > 0 && (
-          <div className="mt-2 pt-2 border-t border-warm-grey flex flex-wrap gap-x-3 gap-y-1">
-            {tiers.map(t => (
-              // price_hkd (written fresh on every publish, always in HKD) is the single
-              // source of truth. Legacy sell_price/sell_currency fields are ignored —
-              // they were never updated on publish and caused stale/mislabelled prices.
-              <span key={t.quantity} className="text-xs text-ink-80">
-                <span className="font-semibold text-ink">HKD {fmtTierPrice(t.price_hkd, 'HKD')}</span>
-                <span className="text-ink-60"> @ {t.quantity.toLocaleString()} pcs</span>
-              </span>
-            ))}
-          </div>
-        )}
-        {tiers && tiers.length === 0 && (
-          <p className="mt-2 pt-2 border-t border-warm-grey text-xs text-platinum italic">No pricing set</p>
-        )}
+        {coverage && <p className="text-xs text-ink-60">Portal · {coverage}</p>}
+        <CorporateCardPrices tiers={tiers} options={options} />
       </div>
     </Link>
   )

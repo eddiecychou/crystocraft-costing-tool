@@ -1,11 +1,11 @@
-import CorporateVersions from './CorporateVersions'
+import CorporateCardPrices from '../components/CorporateCardPrices'
 import { versionCards } from '../domain/corporateGroup'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { Link } from 'react-router-dom'
 import { Package } from 'lucide-react'
-import { useRates, convertFromHKD, fmtMoney } from '../currency'
+import { useRates } from '../currency'
 import { isNew, newFirst } from '../newArrivals'
 import CollectionBand from './CollectionBand'
 import { collectionProducts } from '../catalogueCollections'
@@ -25,7 +25,7 @@ export default function CorporateShop({ profile }) {
   const [visibleCount, setVisibleCount] = useState(() => Number(sessionStorage.getItem('cs-visible')) || PAGE_SIZE)
   const filtersMounted = useRef(false)
   const rates = useRates()
-  const cur = profile?.base_currency || 'USD'
+  const byId = useMemo(() => new Map(products.map(p => [p.id, p])), [products])
   const sensitive = !!profile?.sensitive
 
   const imagesFor = p => p.images.map(im => ({ url: im.file_url, caption: im.caption }))
@@ -118,7 +118,7 @@ export default function CorporateShop({ profile }) {
       ) : (
         <div className="mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(p => (
-            <CorpCard key={p.id} p={p} cur={cur} rates={rates} profile={profile}
+            <CorpCard key={p.id} p={p} byId={byId} rates={rates} profile={profile}
               images={imagesFor(p)} />
           ))}
         </div>
@@ -139,13 +139,9 @@ export default function CorporateShop({ profile }) {
   )
 }
 
-function CorpCard({ p, cur, rates, profile, images: initialImages }) {
+function CorpCard({ p, byId, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
   const displayImage = images[0]?.url || null
-  const displayTiers = p.options?.length ? p.options.flatMap(option => option.tiers) : p.tiers || []
-  const hkds = displayTiers.map(t => Number(t.price_hkd)).filter(v => v > 0)
-  const fromPrice = hkds.length ? convertFromHKD(Math.min(...hkds), profile, rates) : null
-
   return (
     <Link id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`}
       onClick={() => sessionStorage.setItem('cs-last-id', p.id)}
@@ -166,10 +162,15 @@ function CorpCard({ p, cur, rates, profile, images: initialImages }) {
         {!p.versions && p.options?.length > 0 && <p className="text-xs text-brand-600">{p.options.length} {p.options.length === 1 ? 'option' : 'options'}</p>}
         {!p.versions && p.description && <p className="text-xs text-ink-60 line-clamp-2">{p.description}</p>}
         <div className="mt-auto pt-1.5">
-          {p.versions ? <CorporateVersions versions={p.versions} profile={profile} rates={rates} />
-            : fromPrice === undefined ? <span className="text-xs text-ink-60">…</span>
-            : fromPrice == null ? <span className="text-xs text-ink-60 italic">Enquire for pricing</span>
-            : <span className="text-sm text-ink"><span className="text-xs text-ink-60">from </span>{fmtMoney(fromPrice, cur)}</span>}
+          {p.versions ? <div className="space-y-2">
+            {p.versions.map(v => {
+              const member = byId.get(v.id)
+              return <div key={v.id} className="text-xs text-ink">
+                <span className="block font-medium break-words">{v.label}</span>
+                <CorporateCardPrices tiers={member?.tiers ?? []} options={member?.options} buyer={profile || {}} rates={rates} />
+              </div>
+            })}
+          </div> : <CorporateCardPrices tiers={p.tiers ?? []} options={p.options} buyer={profile || {}} rates={rates} />}
         </div>
       </div>
     </Link>

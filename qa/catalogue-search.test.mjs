@@ -271,6 +271,7 @@ test('OC collapses only complete groups and keeps exact version links, filters a
     prices_published_at: 1,
     prices_signature: JSON.stringify({ tiers:[[100,7]], cost:[[1,2,'HKD',[],0,'']], rates:{HKD:1} }),
   })
+  products[1].pricing_summary.unshift({quantity:300,price_hkd:3.5})
   const data = { products: [products[1],products[0],products[2]] }
   fixtures.reset(data)
   await mount(s)
@@ -278,7 +279,7 @@ test('OC collapses only complete groups and keeps exact version links, filters a
   assert.match(host.textContent, /City finder/)
   const links = () => [...host.querySelectorAll('article a')]
   assert.deepEqual(links().map(a => a.getAttribute('href')), group.ids.map(id => '/products/'+id))
-  assert.match(links()[1].textContent, /Tracker only.*HKD 5 @ 101 pcs/)
+  assert.match(links()[1].textContent, /Tracker only.*HKD 5 at 101 pcs.*HKD 3.5 at 300 pcs/)
   await search('CITY FINDER')
   assert.equal(links().length,3)
   for (const query of ['tracker only','fictional solo']) {
