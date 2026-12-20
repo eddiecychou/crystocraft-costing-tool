@@ -70,12 +70,12 @@ export default function CatalogueDownload({ range=false, cards, products, profil
     }
   }
   return <div className="mt-3">
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="buyer-downloads flex flex-wrap items-center gap-3">
       <button type="button" className="btn-secondary inline-flex gap-2 items-center" onClick={()=>download('xlsx')} disabled={!!progress}>
-        <Download size={16}/>Download Excel catalogue
+        <Download size={16}/><span>Download Excel<span className="sr-only sm:not-sr-only"> catalogue</span></span>
       </button>
       <button type="button" className="btn-secondary inline-flex gap-2 items-center" onClick={()=>download('pdf')} disabled={!!progress}>
-        <FileText size={16}/>Download PDF catalogue
+        <FileText size={16}/><span>Download PDF<span className="sr-only sm:not-sr-only"> catalogue</span></span>
       </button>
       {progress ? <button type="button" className="text-brand underline text-sm" onClick={()=>owner.current?.abort()}>Cancel</button>
         : <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={photos} onChange={e=>setPhotos(e.target.checked)}/>Include photos</label>}

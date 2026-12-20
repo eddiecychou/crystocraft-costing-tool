@@ -9,7 +9,8 @@
 // portal-wide display. See HomePage.jsx for the image imports.
 
 export const heroContent = {
-  heading: 'Explore the Crystocraft Collection',
+  heading: 'Explore the',
+  emphasis: 'Crystocraft Collection',
   supporting: 'Discover collectible figurines, custom corporate gifts and premium crystal embellishment materials for your next project.',
   // The hero button's DEFAULT (customer with no published proposal). HomePage
   // swaps this for "View your proposal" → /shop/brand-portal when there is one.

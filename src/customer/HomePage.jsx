@@ -200,34 +200,21 @@ export default function HomePage({ profile }) {
     : { label: heroContent.primaryCta.label, to: heroContent.primaryCta.to }
 
   return (
-    <div>
-      {/* Hero — full-bleed edge-to-edge banner (breaks out of CustomerLayout's
-          max-w-6xl content column on purpose: mx-[calc(50%-50vw)] + w-screen
-          is the standard full-bleed-inside-a-centered-container technique).
-          Matches the wide-banner treatment on crystocraft.com and
-          swarovski.com — a boxed half-width photo read as visually weak by
-          comparison (owner, 2026-08-11). */}
-      <section className="relative w-screen mx-[calc(50%-50vw)] h-[60vh] min-h-[380px] max-h-[640px] -mt-6 overflow-hidden">
+    <div className="buyer-home">
+      <section className="buyer-hero -mt-6">
         <picture>
           <source media="(max-width: 639px)" srcSet={heroMobileImage} />
-          <img src={heroImage} alt="" width="1200" height="900" fetchpriority="high"
-            className="absolute inset-0 w-full h-full object-cover" />
+          <img src={heroImage} alt="" width="1200" height="900" fetchpriority="high" />
         </picture>
-        {/* Flat tint across the whole photo (not just the bottom gradient)
-            — a bright, high-frequency close-up crystal texture like this
-            one still fights white text even where the gradient alone was
-            lightest (owner, 2026-08-11: text hard to read). */}
-        <div className="absolute inset-0 bg-ink/35" />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/40 to-transparent" />
-        <div className="absolute inset-0 flex items-end">
-          <div className="max-w-6xl w-full mx-auto px-4 pb-10 md:pb-14">
-            <p className="text-xs uppercase tracking-widest text-white/70 font-label mb-2">
-              {profile?.company_name ? `Welcome back, ${profile.company_name}` : 'Welcome back'}
-            </p>
-            <h1 className="text-4xl md:text-6xl text-white leading-tight mb-3 max-w-2xl">{heroContent.heading}</h1>
-            <p className="text-sm md:text-base text-white/85 leading-relaxed mb-6 max-w-xl">{heroContent.supporting}</p>
-            <Link to={heroCta.to} className="btn-reversed w-full sm:w-auto">{heroCta.label}</Link>
-          </div>
+        <div className="buyer-intro">
+          <p className="eyebrow break-words">
+            {profile?.company_name ? `Welcome back, ${profile.company_name}` : 'Welcome back'}
+          </p>
+          <h1>{heroContent.heading} <em>{heroContent.emphasis}</em></h1>
+          <p className="buyer-summary">{heroContent.supporting}</p>
+          <Link to={heroCta.to} className="btn-primary">
+            {heroCta.label} <ArrowRight size={18} aria-hidden="true" />
+          </Link>
         </div>
       </section>
 

@@ -6,6 +6,7 @@ import { Home, Gem, Package, Heart, ClipboardList, Images, Receipt, Sparkles, Mo
 import { useCart, useFavourites } from './store'
 import { hasBrandPortalContent } from '../customerProposal'
 import logo from '../assets/logo.png'
+import './storefront.css'
 
 export default function CustomerLayout({ children, profile }) {
   const navigate = useNavigate()
@@ -60,31 +61,31 @@ export default function CustomerLayout({ children, profile }) {
   const moreHasBadge = moreNav.some(n => n.badge > 0)
   const moreActive = moreNav.some(n => location.pathname === n.to || location.pathname.startsWith(n.to + '/'))
   return (
-    <div className="min-h-screen flex flex-col bg-ivory">
-      {/* Glass nav (V3): sticky, translucent ink + blur where supported; a
-          solid ink fallback for browsers without backdrop-filter. */}
-      <header className="sticky top-0 z-40 text-white shrink-0 bg-ink supports-[backdrop-filter]:bg-ink/75 supports-[backdrop-filter]:backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
-          <Link to="/shop" className="flex items-center gap-3 min-w-0">
-            <img src={logo} alt="Crystocraft" className="h-7 w-auto brightness-0 invert shrink-0" />
-            <span className="text-xs text-ivory/50 uppercase tracking-widest hidden sm:inline">Wholesale Catalogue</span>
-          </Link>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="text-ivory/60 hidden sm:inline truncate">
-              {profile?.company_name || profile?.email} · {profile?.base_currency}
-            </span>
-            <button onClick={handleSignOut} className="text-ivory/50 hover:text-red-400 transition-colors">Sign out</button>
+    <div className="buyer-shop min-h-screen flex flex-col">
+      <header className="sticky top-0 z-40 shrink-0 bg-white border-b border-line">
+        <div className="buyer-mast text-white">
+          <div className="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-4">
+            <Link to="/shop" className="flex items-center gap-4 shrink-0">
+              <img src={logo} alt="Crystocraft" className="h-7 w-auto brightness-0 invert shrink-0" />
+              <span className="text-xs text-white/85 uppercase tracking-widest hidden md:inline">Wholesale Catalogue</span>
+            </Link>
+            <div className="flex items-center gap-4 text-sm min-w-0">
+              <span className="text-white/90 hidden sm:inline truncate">
+                {profile?.company_name || profile?.email} · {profile?.base_currency}
+              </span>
+              <button onClick={handleSignOut} className="text-white/90 hover:underline underline-offset-4 whitespace-nowrap min-h-11 transition-colors">Sign out</button>
+            </div>
           </div>
         </div>
         {/* Desktop / tablet: the full horizontal strip. Hidden on mobile,
             which gets the bottom tab bar instead. */}
         <div className="relative max-w-6xl mx-auto hidden md:block">
-          <nav ref={navRef} className="no-scrollbar px-4 flex gap-1 overflow-x-auto">
+          <nav ref={navRef} className="buyer-nav no-scrollbar px-4 flex overflow-x-auto">
             {nav.map(({ to, label, Icon, badge, end }) => (
               <NavLink key={to} to={to} end={end}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 px-3 py-3 min-h-[44px] text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                    isActive ? 'border-brand-500 text-white' : 'border-transparent text-ivory/50 hover:text-ivory'}`}>
+                  `flex items-center gap-1.5 px-2 py-4 min-h-[44px] text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                    isActive ? 'border-brand-500 text-brand-600' : 'border-transparent text-ink hover:text-brand-600'}`}>
                 <Icon size={16} strokeWidth={1.75} /> {label}
                 {badge > 0 && (
                   <span className="ml-0.5 text-2xs bg-brand-500 text-white rounded-full px-1.5 py-0.5 leading-none">{badge}</span>
@@ -102,12 +103,12 @@ export default function CustomerLayout({ children, profile }) {
 
       {/* ── Mobile bottom tab bar — same pattern as the Operation Center's
           Layout.jsx: primary tabs + a "More" sheet, safe-area aware. ── */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 flex pb-[env(safe-area-inset-bottom)] bg-ink supports-[backdrop-filter]:bg-ink/75 supports-[backdrop-filter]:backdrop-blur-md">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-line flex pb-[env(safe-area-inset-bottom)] bg-white">
         {primaryNav.map(({ to, short, Icon, badge, end }) => (
           <NavLink key={to} to={to} end={end}
             className={({ isActive }) =>
               `flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-2 min-h-[56px] transition-colors ${
-                isActive ? 'text-white' : 'text-ivory/40'}`}>
+                isActive ? 'text-brand-600 bg-brand-50' : 'text-ink-70'}`}>
             <span className="relative">
               <Icon size={20} strokeWidth={1.75} />
               {badge > 0 && (
@@ -119,7 +120,7 @@ export default function CustomerLayout({ children, profile }) {
         ))}
         <button onClick={() => setMoreOpen(o => !o)}
           className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-2 min-h-[56px] transition-colors ${
- moreActive || moreOpen ? 'text-white' : 'text-ivory/40'}`}>
+ moreActive || moreOpen ? 'text-brand-600 bg-brand-50' : 'text-ink-70'}`}>
           <span className="relative">
             <MoreHorizontal size={20} strokeWidth={1.75} />
             {moreHasBadge && <span className="absolute -top-1 -right-1.5 w-1.5 h-1.5 rounded-full bg-brand-500" />}
