@@ -1,4 +1,4 @@
-import CorporateCardPrices from '../components/CorporateCardPrices'
+import { corporateCardRange } from './corporateCardRange'
 import { versionCards } from '../domain/corporateGroup'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -116,7 +116,7 @@ export default function CorporateShop({ profile }) {
           <p className="text-sm text-ink-60">No products match your search or filters.</p>
         </div>
       ) : (
-        <div className="mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="mosaic-grid auto-rows-fr grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(p => (
             <CorpCard key={p.id} p={p} byId={byId} rates={rates} profile={profile}
               images={imagesFor(p)} />
@@ -141,12 +141,13 @@ export default function CorporateShop({ profile }) {
 
 function CorpCard({ p, byId, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
+  const { count, price, caption } = corporateCardRange(p, byId, profile, rates)
   const displayImage = images[0]?.url || null
   return (
     <Link id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`}
       onClick={() => sessionStorage.setItem('cs-last-id', p.id)}
       className="mosaic-tile flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
-      <div className="aspect-square bg-white flex items-center justify-center overflow-hidden border-b border-ivory-dark relative">
+      <div className="aspect-square shrink-0 bg-white flex items-center justify-center overflow-hidden border-b border-ivory-dark relative">
         <CardImageCarousel images={images} alt={p.name}
           imgClassName="object-cover group-hover:scale-105 transition-transform duration-300"
           fallback={<Package size={32} strokeWidth={1.25} className="text-platinum" />} />
@@ -156,21 +157,18 @@ function CorpCard({ p, byId, rates, profile, images: initialImages }) {
         <FavHeart item={{ type: 'corporate', has_options: !!p.options?.length || !!p.versions, id: p.id, name: p.name, code: '', image: displayImage || '' }}
           className="absolute top-1.5 right-1.5" />
       </div>
-      <div className="p-3 flex flex-col gap-1 flex-1">
-        <h3 className="text-sm leading-tight text-ink line-clamp-2" title={p.group_title || p.name}>{p.group_title || p.name}</h3>
+      <div className="p-2 sm:p-3 flex flex-col gap-1 flex-1">
+        <h3 className="text-xs sm:text-sm leading-tight sm:leading-tight min-h-[2.5em] text-ink line-clamp-3 break-words" title={p.group_title || p.name}>{p.group_title || p.name}</h3>
         <p className="text-xs text-ink-60">{p.category}</p>
-        {!p.versions && p.options?.length > 0 && <p className="text-xs text-brand-600">{p.options.length} {p.options.length === 1 ? 'option' : 'options'}</p>}
-        {!p.versions && p.description && <p className="text-xs text-ink-60 line-clamp-2">{p.description}</p>}
-        <div className="mt-auto pt-1.5">
-          {p.versions ? <div className="space-y-2">
-            {p.versions.map(v => {
-              const member = byId.get(v.id)
-              return <div key={v.id} className="text-xs text-ink">
-                <span className="block font-medium break-words">{v.label}</span>
-                <CorporateCardPrices tiers={member?.tiers ?? []} options={member?.options} buyer={profile || {}} rates={rates} />
-              </div>
-            })}
-          </div> : <CorporateCardPrices tiers={p.tiers ?? []} options={p.options} buyer={profile || {}} rates={rates} />}
+        <div className="mt-auto pt-2">
+          <p className="text-sm font-medium text-ink tabular-nums [overflow-wrap:anywhere]">
+            {price ? <>{price}<span className="text-xs text-ink-60"> / pc</span></> : 'Enquire for pricing'}
+          </p>
+          <p className="text-xs text-ink-60 mt-0.5 min-h-4">{caption}</p>
+          <p className="mt-2 border-t border-ivory-dark pt-2 text-xs text-brand-600 flex justify-between">
+            <span>{count > 1 ? 'View ' + count + ' options' : 'View details'}</span>
+            <span aria-hidden="true">→</span>
+          </p>
         </div>
       </div>
     </Link>

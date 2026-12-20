@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { corporateCardRange } from '../src/customer/corporateCardRange.js'
 import { validateOptions, optionPrices, optionKey } from '../src/domain/corporateOptions.js'
 import { priceFromPublication, publishedBasis } from '../src/domain/corporatePublication.js'
 import { countCorporateCoverage, coverageLabel } from '../src/domain/corporateCoverage.js'
@@ -81,4 +82,32 @@ test('no price guesses for unavailable publications, missing tiers or empty buye
   assert.deepEqual(prices(tiers,null,2),[tiers,[]])
   assert.deepEqual(prices(tiers,basis,null),[tiers,[]])
   assert.deepEqual(prices(tiers,basis,2),[tiers,[{quantity:100,price_hkd:25.25}]])
+})
+
+test('portal card includes all available version breaks and only selectable option prices', () => {
+  const tier = (quantity, price_hkd) => ({quantity, price_hkd})
+  const cover = {versions:[{id:'kit'}, {id:'device'}]}
+  const members = new Map([
+    ['kit',{tiers:[tier(300,58),tier(1000,52)]}],
+    ['device',{tiers:[tier(200,99)],options:[{tiers:[tier(200,40)]},{tiers:[tier(200,48)]}]}],
+  ])
+  const profile = {base_currency:'USD'}
+  const range = () => corporateCardRange(cover, members, profile, {USD:8})
+  assert.deepEqual(range(), {count:3, price:'USD 5.00–7.25', caption:'Varies by quantity'})
+  members.get('device').options[0].tiers = []
+  assert.deepEqual(range(), {count:3, price:'USD 6.00–7.25', caption:'Some prices on request'})
+  members.delete('device')
+  assert.equal(range().price,'USD 6.50–7.25')
+  members.clear()
+  assert.equal(range().price,null)
+})
+
+test('buyer card honours locked FX, collapses identical displayed prices and never substitutes HKD', () => {
+  const p = {tiers:[{quantity:100,price_hkd:80},{quantity:100,price_hkd:80.001}]}
+  const view = profile => corporateCardRange(p, new Map(), profile, {USD:8})
+  assert.deepEqual(view({base_currency:'EUR',fx_rate:0.92}),{count:1,price:'EUR 9.20',caption:'At 100 pcs'})
+  assert.equal(view({base_currency:'GBP'}).price,null)
+  assert.equal(view({base_currency:'HKD'}).price,'HKD 80')
+  p.tiers = [{price_hkd:0},{price_hkd:NaN}]
+  assert.equal(view({base_currency:'USD'}).price,null)
 })
