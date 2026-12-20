@@ -1,3 +1,5 @@
+import CorporateOptionPicker from './CorporateOptionPicker'
+import { optionKey, optionName } from '../domain/corporateOptions'
 import { useState } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { useParams, Link } from 'react-router-dom'
@@ -23,7 +25,9 @@ export default function CorporateDetail({ profile }) {
   const { data, loading, error, retry } = useCustomerCatalogue(profile, id)
   const p = loading ? undefined : data?.products[0] || null
   const images = p?.images || []
-  const tiers = p?.tiers || []
+  const [choice, setChoice] = useState(null)
+  const selected = p?.options?.find(o => choice?.id === id && optionKey(o) === choice.key) || p?.options?.[0]
+  const tiers = selected?.tiers || p?.tiers || []
   const [lightboxIndex, setLightboxIndex] = useState(null)
   const rates = useRates()
   const cart = useCart()
@@ -53,7 +57,9 @@ export default function CorporateDetail({ profile }) {
     ...gallery.map(im => ({ url: im.file_url, caption: im.caption || '' })),
   ]
 
-  const inCart = cart?.has({ type: 'corporate', id: p.id })
+  const line = { type: 'corporate', id: p.id, name: selected ? optionName(p.name, selected) : p.name,
+    ...(selected && { option_key: optionKey(selected) }) }
+  const inCart = cart?.has(line)
   const tierQtys = tiers.map(t => Number(t.quantity) || 0).filter(q => q > 0)
   const minQty = tierQtys.length ? Math.min(...tierQtys) : 0
 
@@ -68,12 +74,12 @@ export default function CorporateDetail({ profile }) {
             <img src={displayHero} alt={p.name} className="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
                  onClick={() => setLightboxIndex(0)} />
           ) : <Package size={56} className="text-platinum" />}
-          <FavHeart item={{ type: 'corporate', id: p.id, name: p.name, code: '', image: displayHero || '' }} className="absolute top-3 right-3" />
+          <FavHeart item={{ type: 'corporate', has_options: !!selected, id: p.id, name: p.name, code: '', image: displayHero || '' }} className="absolute top-3 right-3" />
         </div>
         {/* One vertical rhythm down the right column (UI-POLISH §4.1) — the
             header (eyebrow + title + copy) then space-y-5 for the rest,
             instead of an mt-3/mt-4/mt-5/mt-6 cascade. */}
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <div>
             {p.category && <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">{p.category}</p>}
             <h1 className="text-xl md:text-2xl text-ink">{p.name}</h1>
@@ -87,8 +93,11 @@ export default function CorporateDetail({ profile }) {
             {minQty > 0 && <span className="block mt-1 font-medium">Minimum order: {minQty.toLocaleString()} pcs per design.</span>}
           </div>
 
+          {selected && <CorporateOptionPicker options={p.options} selected={selected} profile={profile} rates={rates} cur={cur}
+            onSelect={o => setChoice({ id, key: optionKey(o) })} />}
+
           <div>
-            <button onClick={() => cart?.add({ type: 'corporate', id: p.id, name: p.name, code: '', image: displayHero || '', qty: minQty || 1, moq: minQty })}
+            <button onClick={() => cart?.add({ ...line, code: '', image: displayHero || '', qty: minQty || 1, moq: minQty })}
               disabled={inCart}
               className={`btn-primary ${inCart ? 'opacity-60 pointer-events-none' : ''}`}>
               {inCart ? <><Check size={16} /> In enquiry</> : <><Plus size={16} /> Add to enquiry</>}
@@ -106,7 +115,7 @@ export default function CorporateDetail({ profile }) {
             </div>
           )}
 
-          {tiers.length > 0 && (
+          {!selected && tiers.length > 0 && (
             <div>
               <p className="label mb-2">Indicative ex-factory prices ({cur})</p>
               <div className="card divide-y divide-ivory-dark">

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { validateOptions, optionPrices, optionKey } from '../src/domain/corporateOptions.js'
 import { priceFromPublication, publishedBasis } from '../src/domain/corporatePublication.js'
 import { countCorporateCoverage, coverageLabel } from '../src/domain/corporateCoverage.js'
 import { customerCurrency, convertFromHKD } from '../src/domain/customerCurrency.js'
@@ -51,4 +52,33 @@ test('counts only visible external logins and separates saved, automatic, empty 
     accounts:new Map(), groups, rates:{USD:8} }
   assert.deepEqual(countCorporateCoverage(input), {visible:5,saved:1,automatic:2,enquiry:2,currency:1})
   assert.deepEqual(countCorporateCoverage({...input,product:{}}), {visible:5,saved:1,automatic:0,enquiry:4,currency:0})
+})
+
+test('optional combinations, negative packaging differences and validation at every quantity', () => {
+  const rows = [{pattern:' Stars ',with:0,without:-2},{pattern:'Dots',with:1.25,without:null}]
+  const basis = [{quantity:100,costHKD:12},{quantity:500,costHKD:8}]
+  const clean = validateOptions(rows,basis)
+  assert.equal(clean[0].pattern,'Stars')
+  const tiers = [{quantity:100,price_hkd:24},{quantity:500,price_hkd:16}]
+  const options = optionPrices({corporate_options:clean},tiers,basis,2)
+  assert.deepEqual(options.map(o=>o.tiers.map(t=>t.price_hkd)),[[20,12],[24,16],[27,19]])
+  assert.equal(new Set(options.map(optionKey)).size,3)
+  assert.throws(()=>validateOptions([...rows,{...rows[0],pattern:'stars'}]),/distinct/)
+  for (const without of [-8,Infinity,0.1234,'12',undefined]) {
+    assert.throws(()=>validateOptions([{...rows[0],without}],basis))
+  }
+  assert.throws(()=>validateOptions([{...rows[0],with:null}]),/base cost/)
+  assert.throws(()=>validateOptions([{...rows[0],with:null,without:null}]),/one amount/)
+  assert.deepEqual(validateOptions([]),[])
+})
+
+test('no price guesses for unavailable publications, missing tiers or empty buyer terms', () => {
+  const gift={corporate_options:[{pattern:'Stars',without:0,with:2}]}
+  const basis=[{quantity:100,costHKD:12}]
+  const tiers=[{quantity:100,price_hkd:21.25},{quantity:250,price_hkd:18.25}]
+  const prices=(terms,costs,mk)=>optionPrices(gift,terms,costs,mk).map(o=>o.tiers)
+  assert.deepEqual(prices([],basis,2),[[],[]])
+  assert.deepEqual(prices(tiers,null,2),[tiers,[]])
+  assert.deepEqual(prices(tiers,basis,null),[tiers,[]])
+  assert.deepEqual(prices(tiers,basis,2),[tiers,[{quantity:100,price_hkd:25.25}]])
 })

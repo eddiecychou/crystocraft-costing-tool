@@ -1,3 +1,5 @@
+import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
+import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
 import { checkCorporateCoverage } from '../corporateCoverage'
 import { loadAccountPricing } from '../accountPricing'
@@ -73,6 +75,8 @@ function PricingTiersEditor({ id }) {
   const [adding, setAdding]         = useState(false)
 
   // Publish state
+  const [optionsDirty, setOptionsDirty] = useState(false)
+  const [savingOptions, setSavingOptions] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [publishMsg, setPublishMsg] = useState(null)
 
@@ -128,7 +132,11 @@ function PricingTiersEditor({ id }) {
   }
   const pricedTiers = tiers.map(tier => ({ ...tier, costHKD: totalUnitCostAtQty(components, rates, tier.quantity) }))
   const invalidCost = pricedTiers.some(tier => !Number.isFinite(tier.costHKD))
-  const publishBlock = rateBlock || (invalidCost ? 'Check the preferred supplier costs and currencies before publishing.' : '')
+  let optionBlock = ''
+  try { validateOptions(product?.corporate_options ?? [], pricedTiers) }
+  catch (e) { optionBlock = e.message }
+  if (optionsDirty || savingOptions) optionBlock = 'Save or cancel your options before publishing base prices.'
+  const publishBlock = optionBlock || rateBlock || (invalidCost ? 'Check the preferred supplier costs and currencies before publishing.' : '')
 
   // Signature of everything that feeds published prices (cost inputs, the qty
   // ladder, and the group markups). Compared to what was stored at last publish
@@ -240,7 +248,9 @@ function PricingTiersEditor({ id }) {
           price_hkd: Math.ceil(t.costHKD * DEFAULT_MARKUP),
         })),
       }, { merge: true })
-      setProduct(p => ({ ...p, prices_published_at: new Date(), prices_signature: signature }))
+      setProduct(p => ({ ...p, prices_published_at: new Date(), prices_signature: signature,
+        pricing_summary: pricedTiers.map(t => ({ quantity: Number(t.quantity), price_hkd: Math.ceil(t.costHKD * DEFAULT_MARKUP) })),
+      }))
       setPublishMsg(`Published prices to ${customers.length} customer${customers.length === 1 ? '' : 's'}.`)
       setTimeout(() => setPublishMsg(null), 4000)
     } catch (e) {
@@ -414,6 +424,10 @@ function PricingTiersEditor({ id }) {
         </form>
       </div>
 
+      {product && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
+        onBusy={setSavingOptions} onDirty={setOptionsDirty}
+        onSaved={options => setProduct(p => ({ ...p, corporate_options: options }))} />}
+
       {/* Customer price preview by pricing group */}
       {tiers.length > 0 && (
         <div className="card p-5 mb-6">
@@ -473,6 +487,7 @@ function PricingTiersEditor({ id }) {
             </button>
           </div>
         </div>
+        {product?.corporate_options?.length > 0 && <p className="text-xs mt-3 text-amber-800">Publishing base prices replaces saved buyer prices. Use Save options above for pattern or packaging changes only.</p>}
         {publishMsg && <p className={`text-xs mt-3 ${publishMsg.startsWith('Error') ? 'text-red-500' : 'text-green-600'}`}>{publishMsg}</p>}
       </div>
 

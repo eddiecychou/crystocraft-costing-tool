@@ -4,20 +4,21 @@ import { after, afterEach, test } from 'node:test'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
 
 const dom = new JSDOM('<body><div id="root"></div></body>')
 globalThis.window = dom.window
 globalThis.document = dom.window.document
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
+const { MemoryRouter, Route, Routes } = await import('react-router-dom')
 
 // Render the actual OC editor. Fake the Firestore boundary only.
 const substitutes = {
   '../firebase': 'export const db = {}',
   './firebase': 'export const db = {}',
   '../accountPricing': 'export const loadAccountPricing = async () => ({})',
-  'firebase/firestore': 'export const { doc, collection, query, orderBy, where, getDoc, getDocFromServer, getDocsFromServer, getDocs, onSnapshot, updateDoc, setDoc, writeBatch, addDoc, deleteDoc, serverTimestamp, deleteField } = globalThis.corporatePricingFixture',
+  'firebase/firestore': 'export const { doc, collection, query, orderBy, where, getDoc, getDocFromServer, getDocsFromServer, getDocs, onSnapshot, runTransaction, updateDoc, setDoc, writeBatch, addDoc, deleteDoc, serverTimestamp, deleteField } = globalThis.corporatePricingFixture',
 }
 const { outputFiles } = await build({
   entryPoints: ['src/pages/PricingTiers.jsx'],
@@ -77,6 +78,11 @@ globalThis.corporatePricingFixture = {
     return () => {}
   },
   updateDoc: save, setDoc: save,
+  runTransaction: async (_db, work) => {
+    const pending = []
+    await work({ get: async path => snapshot(path, records.get(path)), update: (...args) => pending.push(args) })
+    for (const args of pending) await save(...args)
+  },
   writeBatch() {
     const pending = []
     return { set: (...args) => pending.push(args), commit: () => Promise.all(pending.map(args => save(...args))) }
@@ -190,4 +196,40 @@ test('on-demand pricing coverage includes new logins and preserves negotiated pr
   assert.match(host.textContent,/1 saved · 1 calculated/)
   assert.deepEqual(records.get(buyerPricePath),originalBuyerPrice)
   assert.deepEqual(writes,[])
+})
+
+async function fillOption(label, value) {
+  const input = host.querySelector('input[aria-label="'+label+'"]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+}
+
+test('save patterns independently, reload and prevent stale edits without replacing buyer terms', async () => {
+  await open(() => ({USD:8}))
+  await act(async () => button(/Add pattern/).click())
+  await fillOption('Pattern 1','Stars')
+  await fillOption('With packaging 1','3.25')
+  assert.equal(button().disabled, true)
+  await act(async () => button(/^Save options$/).click())
+  assert.deepEqual(writes,[productPath])
+  const saved = records.get(productPath)
+  assert.deepEqual(saved,{...originalProduct, corporate_options:[{pattern:'Stars', without:0, with:3.25}]})
+  assert.deepEqual(records.get(buyerPricePath), originalBuyerPrice)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(MemoryRouter, {
+    initialEntries: ['/'+productPath], future: { v7_startTransition: true, v7_relativeSplatPath: true },
+  }, React.createElement(Routes, null, React.createElement(Route, {
+    path: '/products/:id', element: React.createElement(PricingTiers),
+  })))))
+  assert.equal(host.querySelector('input[aria-label="With packaging 1"]').value,'3.25')
+  await fillOption('Pattern 1','Stripes')
+  records.set(productPath,{...saved, corporate_options:[]})
+  await act(async () => button(/^Save options$/).click())
+  assert.match(host.textContent,/Another editor/)
+  assert.equal(host.querySelector('input[aria-label="Pattern 1"]').value,'Stripes')
+  assert.deepEqual(writes,[productPath])
+  assert.deepEqual(records.get(agreedQuotePath),agreedQuote)
 })

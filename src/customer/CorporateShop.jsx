@@ -139,7 +139,8 @@ export default function CorporateShop({ profile }) {
 function CorpCard({ p, cur, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
   const displayImage = images[0]?.url || null
-  const hkds = (p.tiers || []).map(t => Number(t.price_hkd)).filter(v => v > 0)
+  const displayTiers = p.options?.length ? p.options.flatMap(option => option.tiers) : p.tiers || []
+  const hkds = displayTiers.map(t => Number(t.price_hkd)).filter(v => v > 0)
   const fromPrice = hkds.length ? convertFromHKD(Math.min(...hkds), profile, rates) : null
 
   return (
@@ -153,12 +154,13 @@ function CorpCard({ p, cur, rates, profile, images: initialImages }) {
         {isNew(p) && (
           <span className="absolute top-1.5 left-1.5 badge-active" title="New arrival">New</span>
         )}
-        <FavHeart item={{ type: 'corporate', id: p.id, name: p.name, code: '', image: displayImage || '' }}
+        <FavHeart item={{ type: 'corporate', has_options: !!p.options?.length, id: p.id, name: p.name, code: '', image: displayImage || '' }}
           className="absolute top-1.5 right-1.5" />
       </div>
       <div className="p-3 flex flex-col gap-1 flex-1">
         <h3 className="text-sm leading-tight text-ink line-clamp-2" title={p.name}>{p.name}</h3>
         <p className="text-xs text-ink-60">{p.category}</p>
+        {p.options?.length > 0 && <p className="text-xs text-brand-600">{p.options.length} {p.options.length === 1 ? 'option' : 'options'}</p>}
         {p.description && <p className="text-xs text-ink-60 line-clamp-2">{p.description}</p>}
         <div className="mt-auto pt-1.5">
           {fromPrice === undefined ? <span className="text-xs text-ink-60">…</span>

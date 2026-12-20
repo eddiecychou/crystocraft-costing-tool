@@ -110,6 +110,7 @@ export default function EnquiryPage({ profile }) {
           type: i.type, id: i.id, name: i.name || '', code: i.code || '', design_no: i.design_no || '', format_code: i.format_code || '',
           image: i.image || '', qty: Number(i.qty) || 1, note: i.note || '',
           finish: i.finish || '', color: i.color || '', color_name: i.color_name || '',
+          ...(i.type === 'corporate' && i.option_key ? { option_key: i.option_key } : {}),
           ...(i.type === 'crystal_component' ? crystalEnquirySnapshot(i) : {}),
           ...(i.type === 'crystal_fabric' ? fabricEnquirySnapshot(i) : {}),
           ...(i.type === 'swatch_sample' && i.swatch_sample_id ? { swatch_sample_id:i.swatch_sample_id, swatch_revision:i.swatch_revision || null } : {}),

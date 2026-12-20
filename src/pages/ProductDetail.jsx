@@ -107,7 +107,7 @@ export default function ProductDetail() {
       // Create new product with "(Copy)" suffix, reset timestamps
       // A copy has no publication or buyer-specific prices of its own.
       const { id: _id, prices_signature: _signature, prices_published_at: _published,
-        pricing_summary: _summary, ...productData } = product
+        pricing_summary: _summary, corporate_options: _options, ...productData } = product
       const newRef = await addDoc(collection(db, 'products'), {
         ...productData,
         name: `${product.name} (Copy)`,
@@ -283,10 +283,12 @@ export default function ProductDetail() {
           {canManagePricing && (
             <div className="card p-4">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm text-ink-80">Pricing Tiers</h2>
+                <h2 className="text-sm text-ink-80">Pricing &amp; options</h2>
                 <Link to={`/products/${id}/pricing`} onClick={remember} className="btn-secondary text-xs py-1 px-3">Manage Pricing</Link>
               </div>
-              <p className="text-sm text-ink-60 text-center py-2">Set up components and suppliers first, then add pricing tiers.</p>
+              <p className="text-sm text-ink-60 text-center py-2">{Array.isArray(product.corporate_options) && product.corporate_options.length
+                ? product.corporate_options.map(row => row?.pattern).join(' · ')
+                : 'Manage quantity tiers, patterns and packaging choices.'}</p>
             </div>
           )}
         </div>

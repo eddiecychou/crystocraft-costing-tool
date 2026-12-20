@@ -5,6 +5,8 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { doc, getDoc, getDocs, collection, setDoc, updateDoc, runTransaction } from 'firebase/firestore'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
+import { saveCustomerEnquiry } from '../netlify/functions/lib/customerEnquiry.js'
+import { optionKey } from '../src/domain/corporateOptions.js'
 import { migrateAccountPricing } from '../netlify/functions/lib/accountPricingMigration.js'
 import { approveClaimed } from '../netlify/functions/lib/portalApproval.js'
 import { approveLegacyAccount } from '../netlify/functions/lib/approveLegacyAccount.js'
@@ -293,4 +295,44 @@ test('Corporate Gifts uses a frozen publication only for missing prices after ap
  assert.deepEqual(await visit(uid),[])
  await profile.update({status:'suspended'})
  await visit(uid,403)
+})
+
+test('configured gifts keep buyer prices private and validate distinct selections on enquiry and retry',async()=>{
+ const product=db.doc('products/fictional-configured'), uid='option-buyer'
+ const profile={role:'customer',status:'approved',base_currency:'евро'}
+ const gift={name:'Fictional pen',active:true,prices_published_at:FieldValue.serverTimestamp(),
+   prices_signature:JSON.stringify({tiers:[[100,20],[500,30]],cost:[[1,20,'HKD',[{min_qty:500,unit_cost:15}],0,'']],rates:{HKD:1}}),
+   corporate_options:[{pattern:'Stars',without:0,with:3},{pattern:'Dots',without:null,with:5}]}
+ const negotiated={tiers:[{quantity:100,price_hkd:29.75}],markup:1.5,notes:'PRIVATE'}
+ const saved=product.collection('customer_prices').doc(uid)
+ await Promise.all([product.set(gift), saved.set(negotiated), db.doc('users/'+uid).set(profile)])
+ async function read(buyer,pid){
+   const {product:p,images,price}=(await loadCorporateCatalogue(db,pid,buyer)).find(r=>r.product.id===product.id)
+   return projectCorporateProduct(p,images,price,{sensitive:false})
+ }
+ const result=await read(uid,product.id)
+ assert.deepEqual(result,await read(uid,null))
+ assert.deepEqual(result.options.map(o=>o.tiers.map(t=>t.price_hkd)),[[29.75],[34.75],[37.75]])
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE|cost|signature|markup|delta|corporate_options/)
+ const fresh='option-new'
+ await db.doc('account_pricing/'+fresh).set({corp_markup_override:2})
+ assert.deepEqual((await read(fresh,product.id)).options.map(o=>o.tiers.map(t=>t.price_hkd)),[[40,30],[46,36],[50,40]])
+ assert.deepEqual((await saved.get()).data(), negotiated)
+ const legacy = product.collection('customer_prices').doc('option-legacy')
+ await legacy.set({tiers:negotiated.tiers})
+ await db.doc('account_pricing/option-legacy').set({corp_markup_override:1.5})
+ assert.deepEqual((await read('option-legacy',product.id)).options, result.options)
+ await legacy.set({tiers:[]})
+ assert.ok((await read('option-legacy',product.id)).options.every(o=>o.tiers.length===0))
+ assert.equal((await product.collection('customer_prices').doc(fresh).get()).exists,false)
+ const request={enquiryId:'fictional-configured-enquiry',enquiry:{uid,currency:'EUR',attachments:[],message:'',
+   items:result.options.slice(0,2).map(o=>({type:'corporate',id:product.id,qty:100,option_key:optionKey(o),name:'Spoof',unit_price:1}))}}
+ assert.equal((await saveCustomerEnquiry(db,uid,request)).created,true)
+ const lines=(await db.doc('enquiries/'+request.enquiryId).get()).data().items
+ assert.deepEqual(lines.map(l=>l.name),['Fictional pen · Stars · Without packaging','Fictional pen · Stars · With packaging'])
+ assert.ok(lines.every(l=>l.unit_price===null))
+ await product.update({corporate_options:[]})
+ assert.equal((await saveCustomerEnquiry(db,uid,request)).created,false)
+ await assert.rejects(saveCustomerEnquiry(db,uid,{...request,enquiryId:'stale-options'}),/no longer available/)
+ assert.equal((await db.doc('enquiries/stale-options').get()).exists,false)
 })

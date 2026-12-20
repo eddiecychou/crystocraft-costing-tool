@@ -209,6 +209,9 @@ await ok('supply write crystal_swatch_notes', assertSucceeds(setDoc(doc(supply, 
 // ---- staff(supply) DENIED — no customers/quotes/pricing/finance/uc ------
 await ok('catalogue editors cannot forge a publication on create', assertFails(setDoc(doc(supply, 'products/new-copy'), { prices_signature: 'fake' })))
 await ok('catalogue editors cannot change a publication', assertFails(updateDoc(doc(supply, 'products/p1'), { prices_published_at: serverTimestamp() })))
+await ok('catalogue editor cannot change option costs', assertFails(updateDoc(doc(supply, 'products/p1'), { corporate_options: [] })))
+await ok('pricing can configure product options', assertSucceeds(updateDoc(doc(broad, 'products/p1'), {
+  corporate_options: [{ pattern:'Stars', without:0, with:4 }] })))
 await ok('pricing can publish', assertSucceeds(updateDoc(doc(broad, 'products/p1'), { prices_signature: 'sample', prices_published_at: serverTimestamp() })))
 await ok('catalogue editors can still edit ordinary fields', assertSucceeds(updateDoc(doc(supply, 'products/p1'), { name: 'Updated widget' })))
 await ok('catalogue editors cannot drop pricing on replacement', assertFails(setDoc(doc(supply, 'products/p1'), { name: 'Overwritten' })))

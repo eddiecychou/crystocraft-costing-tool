@@ -1,11 +1,26 @@
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { loadCustomerCatalogue } from '../customerCatalogueApi'
 import { Gem, Package, Heart } from 'lucide-react'
 import { useFavourites, useCart } from './store'
 
 export default function FavouritesPage({ profile }) {
   const fav = useFavourites()
   const cart = useCart()
+  const navigate = useNavigate()
+  const [checking, setChecking] = useState(null)
+  async function addFavourite(item, to) {
+    if (item.type !== 'corporate') return cart?.add(item)
+    // Old favourites have no option metadata. Check only the clicked product.
+    setChecking(item.id)
+    try {
+      const gift = (await loadCustomerCatalogue(item.id)).products.find(p => p.id === item.id)
+      if (gift && !gift.options?.length) cart?.add(item)
+      else navigate(to)
+    } catch { navigate(to) }
+    finally { setChecking(null) }
+  }
   const saved = fav?.items || []
   const needsRange = saved.some(i => i.type === 'figurine')
   const { data, error, loading, retry } = useCustomerCatalogue(profile, null, true, needsRange)
@@ -36,9 +51,8 @@ export default function FavouritesPage({ profile }) {
         {items.map(it => {
           const to = it.type === 'crystal_component' ? '/shop/crystal-components/'+it.id : it.type === 'figurine' ? `/shop/figurine/${it.id}` : `/shop/corporate/${it.id}`
           const Icon = it.type === 'figurine' ? Gem : Package
-          // Figurines need plating/colour chosen on the detail page, so only
-          // corporate (single-SKU) favourites can report an in-enquiry state here.
-          const inCart = !['figurine','crystal_component'].includes(it.type) && cart?.has({ type: it.type, id: it.id })
+          const chooseOptions = ['figurine','crystal_component'].includes(it.type) || it.has_options
+          const inCart = !chooseOptions && cart?.has({ type: it.type, id: it.id })
           return (
             <div key={`${it.type}-${it.id}`} className="mosaic-tile group flex flex-col">
               <Link to={to}
@@ -52,15 +66,15 @@ export default function FavouritesPage({ profile }) {
                 <div className="mt-auto pt-2 flex items-center gap-2">
                   {inCart ? (
                     <span className="text-xs px-3 min-h-[40px] inline-flex items-center rounded-none border border-ivory-dark text-ink-60">In enquiry</span>
-                  ) : ['figurine','crystal_component'].includes(it.type) ? (
+                  ) : chooseOptions ? (
                     <Link to={to}
                       className="text-xs px-3 min-h-[40px] inline-flex items-center rounded-none border border-brand-500 text-brand-600 hover:bg-brand-50">
                       Select options
                     </Link>
                   ) : (
-                    <button onClick={() => cart?.add(it)}
+                    <button disabled={checking !== null} onClick={() => addFavourite(it, to)}
                       className="text-xs px-3 min-h-[40px] inline-flex items-center rounded-none border border-brand-500 text-brand-600 hover:bg-brand-50">
-                      Add to enquiry
+                      {checking === it.id ? 'Checking…' : 'Add to enquiry'}
                     </button>
                   )}
                   <button onClick={() => fav?.toggle(it)} className="text-xs text-ink-60 hover:text-red-500 ml-auto min-h-[40px] inline-flex items-center px-1">Remove</button>

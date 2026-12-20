@@ -9,6 +9,7 @@ const sameItem = (a, t, id) => a.type === t && a.id === id
 // Two variations of the same design are therefore distinct lines.
 export const cartKey = i => i.type === 'figurine' && i.order_mode
   ? JSON.stringify([i.type, i.id, i.finish_sku || i.finish || '', i.color || '', i.order_mode])
+  : i.type === 'corporate' && i.option_key ? JSON.stringify([i.type, i.id, i.option_key])
   : i.type==='crystal_fabric' ? fabricCartKey(i) : i.type==='crystal_component' ? JSON.stringify([i.type,i.id,i.variant_id||'',i.swatch_sample_id||'']) : `${i.type}:${i.id}:${i.finish || ''}:${i.color || ''}`
 
 // MOQ groups every variation AND format that shares one design body. The design
@@ -106,7 +107,8 @@ export function FavouritesProvider({ uid, children }) {
     const exists = items.some(i => sameItem(i, item.type, item.id))
     const next = exists
       ? items.filter(i => !sameItem(i, item.type, item.id))
-      : [...items, { type: item.type, id: item.id, name: item.name, code: item.code || '', image: item.image || '' }]
+      : [...items, { type: item.type, id: item.id, name: item.name, code: item.code || '', image: item.image || '',
+          ...(item.type === 'corporate' && item.has_options ? { has_options: true } : {}) }]
     await setDoc(doc(db, 'favourites', uid), { items: next, updatedAt: serverTimestamp() }, { merge: true })
   }
   const has = (type, id) => items.some(i => sameItem(i, type, id))

@@ -6,7 +6,9 @@ import {loadAvailabilityComponents} from './availabilityComponents.js'
 import {resolveRangeSelection} from '../../../src/domain/customerRangeSelection.js'
 import {quantityIssue, positiveWhole} from '../../../src/domain/enquiryQuantity.js'
 import {availableOf, availabilityComponent, buildableFromComponents, refApplies, resolveRef} from '../../../src/availability.js'
-import {convertFromUSD, DEFAULT_RATES} from '../../../src/domain/customerCurrency.js'
+import {optionKey, optionName, publishedOptions} from '../../../src/domain/corporateOptions.js'
+import {visibleCorporate} from '../../../src/domain/corporatePublication.js'
+import {customerCurrency, convertFromUSD, DEFAULT_RATES} from '../../../src/domain/customerCurrency.js'
 
 class EnquiryError extends Error {
   constructor(message, status) { super(message); this.status = status }
@@ -15,7 +17,7 @@ const invalid = () => { throw new EnquiryError('Please review the enquiry and tr
 const conflict = message => { throw new EnquiryError(message, 409) }
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
 const lineTypes = new Set(['figurine','corporate','crystal_component','crystal_fabric','swatch_sample','swatch','custom'])
-const fields = ('type id name code design_no format_code image qty note finish color color_name customer_price_usd pcs_per_carton cartons moq status unit_price line_total source_collection variant_id product_revision variant_revision description_snapshot origin supply unit image_path application swatch_sample_id swatch_revision order_mode finish_sku variant_index').split(' ')
+const fields = ('type id name code design_no format_code image qty note finish color color_name customer_price_usd pcs_per_carton cartons moq status unit_price line_total source_collection variant_id product_revision variant_revision description_snapshot origin supply unit image_path application swatch_sample_id swatch_revision order_mode finish_sku variant_index option_key').split(' ')
 
 function cleanLine(item) {
   if (!item || !lineTypes.has(item.type) || !validCatalogueId(item.id) || !Number.isFinite(item.qty) || item.qty <= 0) invalid()
@@ -71,7 +73,7 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
       if (existing.get('uid') !== uid || existing.get('request_hash') !== requestHash) conflict('This enquiry reference has already been used. Reopen My Enquiry before sending.')
       return {enquiryId, created:false}
     }
-    const currency = profile.base_currency || 'USD'
+    const currency = customerCurrency(profile.base_currency)
     if (enquiry.currency !== currency) conflict('Your account currency changed. Please review the enquiry again.')
     const range = items.filter(i => i.type === 'figurine')
     const ids = [...new Set(range.map(i => i.id))]
@@ -91,7 +93,17 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
       availability.set(id, {verified:(product.critical_components || []).every(r => resolveRef(r, parts)),
         buildable:limits.qty, byPlating:limits.byPlating, byVariant:limits.byVariant})
     }
+    const optionIds = [...new Set(items.filter(i => i.type === 'corporate' && i.option_key).map(i => i.id))]
+    const gifts = optionIds.length ? await tx.getAll(...optionIds.map(id => db.doc('products/' + id))) : []
+    const configured = new Map(gifts.map(d => [d.id, d.data()]))
     const saved = items.map(item => {
+      if (item.type === 'corporate' && item.option_key) {
+        const gift = configured.get(item.id)
+        const option = publishedOptions(gift).find(o => optionKey(o) === item.option_key)
+        if (!visibleCorporate(gift) || !option)
+          conflict('A pattern or packaging choice is no longer available. Remove it and choose again.')
+        return { ...item, name: optionName(gift.name, option), customer_price_usd:null, unit_price:null, line_total:null }
+      }
       if (item.type !== 'figurine') return {...item, customer_price_usd:null, unit_price:null, line_total:null}
       const line = resolveRangeSelection(item, visible)
       if (!line || !item.order_mode || item.status !== line.status || item.customer_price_usd !== line.customer_price_usd) {

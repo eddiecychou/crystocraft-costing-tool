@@ -1,4 +1,6 @@
 import { priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { optionPrices } from '../../../src/domain/corporateOptions.js'
+import { effectiveMarkup } from '../../../src/pricingCore.js'
 import { customerContext, privateJson, validId } from './customerAccess.js'
 
 import { projectRangeProduct, rangeFeaturedItem } from './customerRange.js'
@@ -15,6 +17,10 @@ export function projectCorporateProduct(p, images, price, viewer) {
       visibility: im.visibility === 'public' ? 'public' : 'private', is_hero: im.is_hero === true,
       branded_for_customer_id: str(im.branded_for_customer_id) }))
   const hero = gallery.find(im => im.file_url === p.heroImage) || gallery.find(im => im.is_hero) || gallery[0]
+  const tiers = (Array.isArray(price?.tiers) ? price.tiers : []).filter(t => numeric(t?.price_hkd) > 0)
+    .map(t => ({ quantity: numeric(t.quantity), price_hkd: numeric(t.price_hkd), lead_time_days: numeric(t.lead_time_days) }))
+    .sort((a, b) => a.quantity - b.quantity)
+  const options = p.corporate_options?.length ? optionPrices(p, tiers, publishedBasis(p), price?.markup) : []
   return {
     id: str(p.id), name: str(p.name), product_code: str(p.product_code), category: str(p.category),
     description: str(p.description), marketing_description: str(p.marketing_description),
@@ -23,9 +29,8 @@ export function projectCorporateProduct(p, images, price, viewer) {
     videos: Array.isArray(p.videos) ? p.videos.filter(v => typeof v === 'string') : [], video_url: str(p.video_url),
     blog_links: Array.isArray(p.blog_links) ? p.blog_links.map(l => ({ url: str(l?.url), label: str(l?.label) })) : [],
     heroImage: hero?.file_url || null, images: gallery,
-    tiers: (Array.isArray(price?.tiers) ? price.tiers : []).filter(t => numeric(t.price_hkd) > 0)
-      .map(t => ({ quantity: numeric(t.quantity), price_hkd: numeric(t.price_hkd), lead_time_days: numeric(t.lead_time_days) }))
-      .sort((a, b) => a.quantity - b.quantity),
+    tiers,
+    ...(options.length ? { options } : {}),
   }
 }
 
@@ -109,27 +114,42 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true) {
     const visible = docs.slice(i, i + 20).filter(d => d.exists && visibleCorporate(d.data()))
     if (!visible.length) continue
     const refs = visible.map(d => d.ref.collection('customer_prices').doc(uid))
+    const fieldMask = visible.some(d => d.data().corporate_options?.length) ? ['tiers', 'markup'] : ['tiers']
     const [prices, galleries] = await Promise.all([
-      priced ? db.getAll(...refs, { fieldMask: ['tiers'] }) : [],
+      priced ? db.getAll(...refs, { fieldMask }) : [],
       Promise.all(visible.map(d => d.ref.collection('images').select(...imageFields).get())),
     ])
     const byPath = new Map(prices.map(d => [d.ref.path, d.data()]))
     if (priced && refs.some(ref => !byPath.has(ref.path))) throw new Error('Incomplete price read')
-    visible.forEach((d, index) => results.push({
-      product: { ...d.data(), id: d.id },
-      images: galleries[index].docs.map(im => ({ ...im.data(), id: im.id })),
-      price: byPath.get(refs[index].path),
-    }))
+    visible.forEach((d, index) => {
+      const product = { ...d.data(), id: d.id }
+      const saved = byPath.get(refs[index].path)
+      results.push({
+        product,
+        images: galleries[index].docs.map(im => ({ ...im.data(), id: im.id })),
+        price: saved === undefined ? undefined : {
+          tiers: saved.tiers,
+          ...(product.corporate_options?.length && { markup: numeric(saved.markup) }),
+        },
+      })
+    })
   }
   // Missing document only. Even an explicitly empty or partial price list
   // belongs to this buyer and must never be filled with different terms.
-  const missing = priced ? results.filter(r => r.price === undefined && r.product.prices_published_at) : []
-  if (missing.length) {
+  // A legacy saved ladder may lack its multiplier. Use the buyer's current
+  // terms for option adjustments only. Never replace any saved base tier.
+  const needsTerms = priced ? results.filter(r => r.product.prices_published_at &&
+    (r.price === undefined || (r.product.corporate_options?.length && r.price?.tiers?.length && !(r.price.markup > 0)))) : []
+  if (needsTerms.length) {
     const [account, settings] = await Promise.all([
       db.doc('account_pricing/' + uid).get(), db.doc('settings/pricing_groups').get(),
     ])
-    for (const record of missing) {
-      record.price = priceFromPublication(publishedBasis(record.product), account.data(), settings.data()?.groups ?? [])
+    const groups = settings.data()?.groups ?? []
+    for (const record of needsTerms) {
+      if (record.price === undefined)
+        record.price = priceFromPublication(publishedBasis(record.product), account.data(), groups)
+      if (record.price && record.product.corporate_options?.length && Array.isArray(groups))
+        record.price.markup = effectiveMarkup(account.data(), groups)
     }
   }
   return results

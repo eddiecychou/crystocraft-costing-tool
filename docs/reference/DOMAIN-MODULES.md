@@ -1,3 +1,7 @@
+# Corporate Gifts options
+
+`src/domain/corporateOptions.js` validates pattern rows and packaging adjustments, prices available combinations against the frozen publication and buyer tiers, and identifies enquiry choices. See [product options](../plans/V8.20-CORPORATE-PRODUCT-OPTIONS.md).
+
 # V8.19 unified Crystal Fabric range
 
 src/domain/crystalFabric.js projects one Fabric range from published crystal_swatches
