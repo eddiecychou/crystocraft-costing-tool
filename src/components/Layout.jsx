@@ -176,7 +176,7 @@ export default function Layout({ children, user }) {
   }, [])
 
   return (
-    <div className="flex h-screen-dynamic bg-ivory" data-print-shell>
+    <div className="oc-admin flex h-screen-dynamic bg-ivory" data-print-shell>
 
       {/* Sidebar — desktop only.
           data-print-hide/data-print-root below: CataloguePreview.jsx's print
