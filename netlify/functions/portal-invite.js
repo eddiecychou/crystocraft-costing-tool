@@ -1,3 +1,4 @@
+import { CUSTOMER_CURRENCIES as INVITE_CURRENCIES, customerCurrency } from '../../src/domain/customerCurrency.js'
 import { approveClaimed, canReviewProfile, decisionConflict, recordApprovalDelivery, retryApprovalDelivery, stageApproval } from './lib/portalApproval.js'
 import { validId } from './lib/customerAccess.js'
 import { prepareEmailApplication, emailApplicationStatus } from './lib/portalSignupRetry.js'
@@ -75,18 +76,19 @@ function tokensMatch(presentedRaw, storedHash) {
 
 const normEmail = e => String(e || '').trim().toLowerCase()
 
-// Same currency list as src/currency.js's CUSTOMER_CURRENCIES — duplicated
-// rather than imported (this file can't share a runtime/module graph with
-// the client bundle) and the same field semantics as AccountEdit.jsx's own
-// "Pricing" card save logic (saveForm), which this exists to pre-seed:
+// Match AccountEdit pricing defaults.
 // ws_discount_pct is "% of list price", non-positive/blank defaults to 100
 // (full price, no discount); corp_markup_override blank/non-numeric
 // defaults to 0 (no override); fx_rate only applies off-USD and is null
 // (use the live rate) when not set.
-const INVITE_CURRENCIES = ['USD', 'EUR', 'HKD', 'GBP', 'AUD', 'CAD', 'SGD']
+function signupCurrency(value) {
+  const code = customerCurrency(value)
+  return INVITE_CURRENCIES.includes(code) ? code : 'USD'
+}
+
 function sanitizePricing(p) {
   if (!p || typeof p !== 'object') return null
-  const baseCurrency = INVITE_CURRENCIES.includes(p.baseCurrency) ? p.baseCurrency : 'USD'
+  const baseCurrency = signupCurrency(p.baseCurrency)
   const fxRateNum = Number(p.fxRate)
   return {
     base_currency: baseCurrency,
@@ -362,7 +364,7 @@ async function applyForAccount(body) {
   const email = normEmail(body?.email)
   const companyName = String(body?.companyName || '').trim().slice(0, 200)
   const contactName = String(body?.contactName || '').trim().slice(0, 200)
-  const currency = String(body?.currency || 'USD').trim().slice(0, 10)
+  const currency = signupCurrency(body?.currency)
   if (!EMAIL_RE.test(email)) return json({ error: 'invalid_email' }, 400)
   if (!companyName) return json({ error: 'Company name is required.' }, 400)
 
@@ -393,7 +395,7 @@ async function applyForAccount(body) {
 async function applyForAccountGoogle(body, uid, email) {
   const companyName = String(body?.companyName || '').trim().slice(0, 200)
   const contactName = String(body?.contactName || '').trim().slice(0, 200)
-  const currency = String(body?.currency || 'USD').trim().slice(0, 10)
+  const currency = signupCurrency(body?.currency)
   if (!companyName) return json({ error: 'Company name is required.' }, 400)
 
   const db = getFirestore()
@@ -512,7 +514,7 @@ async function saveAccessApplication({
       email,
       company_name: companyName,
       contact_name: name,
-      base_currency: currency,
+      base_currency: signupCurrency(currency),
       ws_discount_pct: 0,
       customer_id: existing?.customer_id || null,
       invitation_id: ref.id,

@@ -17,7 +17,7 @@
     "test:quote-pdf": "npm run test:supplier-quote && node --test qa/quote-pdf-units.test.mjs",
     "test:range-order-form": "node --test qa/range-order-form.test.mjs",
     "test:range-costing": "node --test qa/range-costing.test.mjs",
-    "test:corporate-pricing": "node --test qa/corporate-pricing-rates.test.mjs",
+    "test:corporate-pricing": "node --test qa/corporate-pricing-rates.test.mjs qa/corporate-coverage.test.mjs",
     "test:quote-excel": "node --test qa/quote-excel-units.test.mjs",
     "test:quote-rates": "node --test qa/quote-form-rates.test.mjs qa/quote-tier-totals.test.mjs",
     "test:invoice-units": "node --test qa/invoice-units.test.mjs",

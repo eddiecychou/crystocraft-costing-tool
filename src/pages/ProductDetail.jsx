@@ -105,7 +105,9 @@ export default function ProductDetail() {
     setDuplicating(true)
     try {
       // Create new product with "(Copy)" suffix, reset timestamps
-      const { id: _id, ...productData } = product
+      // A copy has no publication or buyer-specific prices of its own.
+      const { id: _id, prices_signature: _signature, prices_published_at: _published,
+        pricing_summary: _summary, ...productData } = product
       const newRef = await addDoc(collection(db, 'products'), {
         ...productData,
         name: `${product.name} (Copy)`,

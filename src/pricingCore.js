@@ -47,3 +47,14 @@ export function totalUnitCostAtQty(components, rates, qty) {
   if (recurring == null || tooling == null) return null
   return recurring + (qty > 0 ? tooling / qty : 0)
 }
+
+// Effective markup for a storefront user: a per-customer override wins, else the
+// assigned group's markup, else the global default.
+export function effectiveMarkup(user, groups) {
+  const ov = Number(user?.corp_markup_override)
+  if (Number.isFinite(ov) && ov > 0) return ov
+  const g = (groups || []).find(g => g.id === user?.pricing_group)
+  const gm = Number(g?.markup)
+  if (Number.isFinite(gm) && gm > 0) return gm
+  return DEFAULT_MARKUP
+}

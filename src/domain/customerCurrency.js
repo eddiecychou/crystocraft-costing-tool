@@ -1,6 +1,14 @@
 // Customer-facing currencies (RMB intentionally excluded for the storefront).
 export const CUSTOMER_CURRENCIES = ['USD', 'EUR', 'HKD', 'GBP', 'AUD', 'CAD', 'SGD']
 
+// Older sign-ups could persist a translated option label. Never guess a
+// conversion for unknown currencies or change a customer's fixed FX rate.
+export function customerCurrency(value) {
+  if (typeof value !== 'string' || !value.trim()) return 'USD'
+  const code = value.trim().toUpperCase()
+  return code === 'ЕВРО' ? 'EUR' : code
+}
+
 // Rates are stored in settings/exchange_rates as HKD per 1 unit of currency.
 // HKD is the pivot: 1 USD = rates.USD HKD, etc.
 export const DEFAULT_RATES = { RMB: 1.09, USD: 7.78, EUR: 8.60, HKD: 1 }
@@ -37,7 +45,7 @@ export const convertFromUSD = (amountUSD, profile, rates) => {
   if (amountUSD == null) return null
   const fx = Number(profile?.fx_rate)
   if (Number.isFinite(fx) && fx > 0) return Number(amountUSD) * fx
-  return fromUSD(amountUSD, profile?.base_currency || 'USD', rates)
+  return fromUSD(amountUSD, customerCurrency(profile?.base_currency), rates)
 }
 
 // Convert a HKD amount into the customer's display currency, honouring the same
@@ -52,7 +60,7 @@ export const convertFromHKD = (amountHKD, profile, rates) => {
     const usd = Number(amountHKD) / (rates.USD || DEFAULT_RATES.USD)  // HKD → USD (pegged)
     return usd * fx                                                   // USD → display (locked)
   }
-  return fromHKD(amountHKD, profile?.base_currency || 'USD', rates)
+  return fromHKD(amountHKD, customerCurrency(profile?.base_currency), rates)
 }
 
 export { wsPriceFactor } from './wholesalePrice.js'

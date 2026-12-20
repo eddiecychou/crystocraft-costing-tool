@@ -207,6 +207,11 @@ await ok('supply write crystal_swatch_notes', assertSucceeds(setDoc(doc(supply, 
 }
 
 // ---- staff(supply) DENIED — no customers/quotes/pricing/finance/uc ------
+await ok('catalogue editors cannot forge a publication on create', assertFails(setDoc(doc(supply, 'products/new-copy'), { prices_signature: 'fake' })))
+await ok('catalogue editors cannot change a publication', assertFails(updateDoc(doc(supply, 'products/p1'), { prices_published_at: serverTimestamp() })))
+await ok('pricing can publish', assertSucceeds(updateDoc(doc(broad, 'products/p1'), { prices_signature: 'sample', prices_published_at: serverTimestamp() })))
+await ok('catalogue editors can still edit ordinary fields', assertSucceeds(updateDoc(doc(supply, 'products/p1'), { name: 'Updated widget' })))
+await ok('catalogue editors cannot drop pricing on replacement', assertFails(setDoc(doc(supply, 'products/p1'), { name: 'Overwritten' })))
 await ok('supply DENIED customers',     assertFails(getDoc(doc(supply, 'customers/c1'))))
 await ok('supply DENIED marketing backup read', assertFails(getDoc(doc(supply, 'product_marketing_history/run_p1'))))
 await ok('supply DENIED marketing backup create', assertFails(setDoc(doc(supply, 'product_marketing_history/run_p2'), { product_id: 'p2' })))

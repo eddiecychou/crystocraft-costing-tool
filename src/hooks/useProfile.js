@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
+import { customerCurrency } from '../domain/customerCurrency.js'
 import { db } from '../firebase'
 
 // Loads the users/{uid} role doc for the signed-in user.
@@ -16,7 +17,12 @@ export function useProfile(user) {
     setProfile(undefined)
     return onSnapshot(
       doc(db, 'users', user.uid),
-      snap => setProfile(snap.exists() ? { id: snap.id, ...snap.data() } : { missing: true }),
+      snap => {
+        if (!snap.exists()) return setProfile({ missing: true })
+        const data = snap.data()
+        if (data.role === 'customer') data.base_currency = customerCurrency(data.base_currency)
+        setProfile({ id: snap.id, ...data })
+      },
       () => setProfile({ missing: true, error: true }),
     )
   }, [user])

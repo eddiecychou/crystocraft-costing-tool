@@ -17,7 +17,7 @@ const substitutes = {
   '../firebase': 'export const db = {}',
   './firebase': 'export const db = {}',
   '../accountPricing': 'export const loadAccountPricing = async () => ({})',
-  'firebase/firestore': 'export const { doc, collection, query, orderBy, getDoc, getDocFromServer, getDocs, onSnapshot, updateDoc, setDoc, writeBatch, addDoc, deleteDoc, serverTimestamp, deleteField } = globalThis.corporatePricingFixture',
+  'firebase/firestore': 'export const { doc, collection, query, orderBy, where, getDoc, getDocFromServer, getDocsFromServer, getDocs, onSnapshot, updateDoc, setDoc, writeBatch, addDoc, deleteDoc, serverTimestamp, deleteField } = globalThis.corporatePricingFixture',
 }
 const { outputFiles } = await build({
   entryPoints: ['src/pages/PricingTiers.jsx'],
@@ -57,13 +57,15 @@ const save = async (path, patch) => {
 }
 const ref = (_db, ...path) => path.join('/')
 globalThis.corporatePricingFixture = {
+  where: () => null,
+  getDocsFromServer: async path => list(path),
   doc: ref, collection: ref, query: path => path, orderBy: () => null,
   getDoc: async path => {
     assert.notEqual(path, 'settings/exchange_rates', 'Publication must use a server read')
     return snapshot(path, records.get(path))
   },
   getDocFromServer: async path => {
-    assert.equal(path, 'settings/exchange_rates')
+    if (path !== 'settings/exchange_rates') return snapshot(path, records.get(path))
     return snapshot(path, await readRates())
   },
   getDocs: async path => {
@@ -171,4 +173,21 @@ test('HKD-only quotes can publish while unrelated rates are loading or invalid',
   await act(async () => pending.resolve({ USD: 8, RMB: 0, HKD: 25 }))
   assert.equal(button().textContent, 'Re-publish')
   assert.match(host.textContent, /Up to date/)
+})
+
+test('on-demand pricing coverage includes new logins and preserves negotiated prices', async () => {
+  await open(() => ({USD:8}))
+  records.set('users/pending',{role:'customer',status:'pending'})
+  records.set('users/test',{role:'customer',status:'approved',account_type:'internal'})
+  records.set('users/recent',{role:'customer',status:'approved',base_currency:'евро'})
+  await act(async () => button(/^Check coverage$/).click())
+  assert.match(host.textContent,/1 of 2 approved customer logins see a price/)
+  records.set(productPath, {...originalProduct, pricing_summary:null, prices_signature:JSON.stringify({
+    cost:[[1,10,'HKD',[],0,'']], tiers:[[100,null]], rates:{HKD:1},
+  })})
+  await act(async () => button(/^Refresh coverage$/).click())
+  assert.match(host.textContent,/2 of 2 approved customer logins see a price/)
+  assert.match(host.textContent,/1 saved · 1 calculated/)
+  assert.deepEqual(records.get(buyerPricePath),originalBuyerPrice)
+  assert.deepEqual(writes,[])
 })

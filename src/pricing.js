@@ -23,16 +23,7 @@ export async function loadPricingGroups() {
   return Array.isArray(d.groups) ? d.groups : []
 }
 
-// Effective markup for a storefront user: a per-customer override wins, else the
-// assigned group's markup, else the global default.
-export function effectiveMarkup(user, groups) {
-  const ov = Number(user?.corp_markup_override)
-  if (Number.isFinite(ov) && ov > 0) return ov
-  const g = (groups || []).find(g => g.id === user?.pricing_group)
-  const gm = Number(g?.markup)
-  if (Number.isFinite(gm) && gm > 0) return gm
-  return DEFAULT_MARKUP
-}
+export { effectiveMarkup } from './pricingCore.js'
 
 export function markupLabel(user, groups) {
   const ov = Number(user?.corp_markup_override)

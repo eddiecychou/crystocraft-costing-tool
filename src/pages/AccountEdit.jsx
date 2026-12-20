@@ -5,6 +5,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { doc, getDoc, serverTimestamp, collection, getDocs, query, where, addDoc } from 'firebase/firestore'
 import { db, auth } from '../firebase'
 import { useCustomers, getCustomer, saveCustomer, CUSTOMER_COUNTRIES, CRM_CATEGORIES, CUSTOMER_SOURCES } from '../domain/customer'
+import { customerCurrency } from '../domain/customerCurrency.js'
 import { CUSTOMER_CURRENCIES, useRates, fromUSD } from '../currency'
 import { CustomerPicker, TypeBadge } from './CustomerAccounts'
 import ContactPicker from '../components/ContactPicker'
@@ -66,7 +67,7 @@ export default function AccountEdit() {
         const d = { id: s.id, ...s.data(), ...pricing }
         setU(d)
         setMods(Array.isArray(d.modules) ? d.modules : resolveModules(d))
-        setCur(d.base_currency || 'USD')
+        setCur(customerCurrency(d.base_currency))
         setFxRate(d.fx_rate ?? '')
         setDisc(Number(d.ws_discount_pct) > 0 ? d.ws_discount_pct : 100)
         setOverride(d.corp_markup_override ?? '')

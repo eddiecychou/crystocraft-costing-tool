@@ -1,3 +1,5 @@
+import { useRole } from '../access'
+import { checkCorporateCoverage } from '../corporateCoverage'
 import { loadAccountPricing } from '../accountPricing'
 import { formatOcDateTime } from '../ocTime.js'
 import { useState, useEffect, useMemo } from 'react'
@@ -26,7 +28,37 @@ export default function PricingTiers() {
   return <PricingTiersEditor key={id} id={id} />
 }
 
+function PricingCoverage({ id }) {
+  const [result, setResult] = useState(null)
+  const [checking, setChecking] = useState(false)
+  async function check() {
+    setChecking(true)
+    setResult(null)
+    try { setResult(await checkCorporateCoverage(id)) }
+    catch { setResult({ failed: true }) }
+    finally { setChecking(false) }
+  }
+  return (
+    <section className="card p-5 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm text-ink-80">Portal pricing coverage</h2>
+        <button type="button" className="btn-secondary text-xs" disabled={checking} onClick={check}>
+          {checking ? 'Checking…' : result?.failed ? 'Retry' : result ? 'Refresh coverage' : 'Check coverage'}
+        </button>
+      </div>
+      <div className="text-xs mt-2 text-ink-60" aria-live="polite">
+        {result?.failed ? 'Coverage unavailable. Please retry.' : result ? result.visible ? <>
+          <p className="text-sm font-medium text-ink">{result.saved + result.automatic} of {result.visible} approved customer logins see a price · {result.enquiry} see “Enquire for pricing”</p>
+          <p>{result.saved} saved · {result.automatic} calculated from the last publication</p>
+          {result.currency > 0 && <p className="text-amber-800">{result.currency} need a currency or exchange rate check.</p>}
+        </> : 'No approved customer logins can see this card.' : 'Counts external customer logins that can see this product. Checking does not publish prices.'}
+      </div>
+    </section>
+  )
+}
+
 function PricingTiersEditor({ id }) {
+  const role = useRole()
   const [product, setProduct]       = useState(null)
   const [components, setComponents] = useState([])
   const [tiers, setTiers]           = useState([])
@@ -231,6 +263,7 @@ function PricingTiersEditor({ id }) {
       <Link to={`/products/${id}`} className="text-sm text-brand-600 hover:underline">← {product?.name}</Link>
       <h1 className="text-2xl text-ink mt-1 mb-6">Pricing</h1>
 
+      {role === 'admin' && product && <PricingCoverage key={product.prices_published_at?.valueOf()} id={id} />}
       {/* Cost Summary */}
       <div className="card p-5 mb-6">
         <div className="flex items-center justify-between mb-4">

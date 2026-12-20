@@ -2,6 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Corporate Gifts store optional publication fields on products:
+    // prices_signature (JSON string), prices_published_at (server timestamp),
+    // pricing_summary (list). Only a pricing-enabled product editor publishes.
     // Internal file model: customers/{customerId}/files/{fileId} records the
     // original filename/MIME/size/SHA256, immutable storage customer, status,
     // category/front-back/set, saved contact IDs, title/notes/source/referrer,
@@ -413,7 +416,18 @@ service cloud.firestore {
     match /products/{productId} {
       allow read: if can('products') || can('quotes')
         || (isB0016Mcp() && productId == 'mcp_a844ebe21ba90961027c05752f5a8554c7a7d4bd');
-      allow write: if can('products');
+      // The last publication can now supply missing buyer prices. A catalogue
+      // editor without pricing rights must not forge or change that source.
+      function validCorporatePublication(changed) {
+        let data = request.resource.data;
+        return !changed.hasAny(['prices_signature', 'prices_published_at', 'pricing_summary'])
+          || (can('pricing') && data.prices_signature is string && data.prices_signature.size() > 0
+            && data.prices_published_at == request.time && data.get('pricing_summary', []) is list);
+      }
+      allow create: if can('products') && validCorporatePublication(request.resource.data.keys());
+      allow update: if can('products') &&
+        validCorporatePublication(request.resource.data.diff(resource.data).affectedKeys());
+      allow delete: if can('products');
       // Customer views use the allowlisted /api/customer-catalogue projection.
       match /images/{imageId} {
         allow read: if can('products') || can('quotes');

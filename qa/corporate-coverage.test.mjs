@@ -1,0 +1,54 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { priceFromPublication, publishedBasis } from '../src/domain/corporatePublication.js'
+import { countCorporateCoverage, coverageLabel } from '../src/domain/corporateCoverage.js'
+import { customerCurrency, convertFromHKD } from '../src/domain/customerCurrency.js'
+
+const snapshot = { tiers: [[100, 20], [500, null]], rates: { RMB: 1.1, USD: 8, HKD: 1 },
+  cost: [[2, 8, 'RMB', [{ min_qty: 500, unit_cost: 6 }], 100, 'USD'], [1, 2, 'HKD', [], 0, '']] }
+const published = (patch = {}) => ({ prices_published_at: { toMillis: () => 2 }, prices_signature: JSON.stringify({ ...snapshot, ...patch }) })
+const product = published()
+const groups = [{ id: 'trade', markup: 1.5 }]
+
+test('locked publication with quantity tiers, tooling and private group/override precedence', () => {
+  const basis = publishedBasis(product)
+  const price = account => priceFromPublication(basis, account, groups).tiers
+  assert.deepEqual(price({ pricing_group: 'trade' }), [
+    { quantity: 100, price_hkd: 42, lead_time_days: 20 },
+    { quantity: 500, price_hkd: 26, lead_time_days: null },
+  ])
+  assert.equal(price({ corp_markup_override: 3, pricing_group: 'trade' })[0].price_hkd, 83)
+  assert.equal(price(undefined)[0].price_hkd, 56)
+  assert.equal(coverageLabel(product), 'Published pricing')
+})
+
+test('no recovery from a copy, draft, corrupt, incomplete, inconsistent or rate-less publication', () => {
+  for (const p of [{}, { ...product, prices_signature: '{' }, { ...product, createdAt: { toMillis: () => 3 } },
+    { ...product, pricing_summary: [{ quantity: 100, price_hkd: 1 }] }, published({ rates: { USD: 8 } }),
+    published({ cost: [[1, null]] }), published({ tiers: [[10, null], [10, null]] }), published({ tiers: [] }), published({ cost: [[1, 0, 'USD', [], 0, '']] })]) {
+    assert.equal(publishedBasis(p), null)
+  }
+  assert.equal(coverageLabel({ ...product, active: false }), 'Hidden from portal')
+  assert.equal(coverageLabel({ ...product, status: 'retired' }), 'Hidden from portal')
+})
+
+test('localized euro maps to EUR and respects fixed rates without relabelling unknown currencies', () => {
+  assert.equal(customerCurrency(' Евро '), 'EUR')
+  assert.equal(customerCurrency('eur'), 'EUR')
+  assert.equal(convertFromHKD(860, {base_currency:'евро'}, {EUR:8.6}), 100)
+  assert.equal(convertFromHKD(800, {base_currency:'евро',fx_rate:0.9}, {USD:8,EUR:8.6}), 90)
+  assert.equal(convertFromHKD(860, {base_currency:'unknown'}, {EUR:8.6}), null)
+})
+
+test('counts only visible external logins and separates saved, automatic, empty and currency gaps', () => {
+  const buyer = (id, fields) => ({ id, status:'approved',role:'customer',...fields })
+  const buyers = [buyer('new'), buyer('negotiated'), buyer('empty'), buyer('currency',{base_currency:'CAD'}),
+    buyer('staff',{role:'staff'}), buyer('qa',{account_type:'internal'}), buyer('pending',{status:'pending'}),
+    buyer('screened',{sensitive:true,customer_id:'other'}), buyer('own',{sensitive:true,customer_id:'own'})]
+  const input = { product, buyers, companies:new Map([['own',{sensitive:true}]]),
+    images:[{file_url:'safe',visibility:'private',branded_for_customer_id:'own'}],
+    prices:new Map([['negotiated',{tiers:[{price_hkd:12}]}],['empty',{tiers:[]}]]),
+    accounts:new Map(), groups, rates:{USD:8} }
+  assert.deepEqual(countCorporateCoverage(input), {visible:5,saved:1,automatic:2,enquiry:2,currency:1})
+  assert.deepEqual(countCorporateCoverage({...input,product:{}}), {visible:5,saved:1,automatic:0,enquiry:4,currency:0})
+})

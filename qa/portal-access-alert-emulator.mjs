@@ -195,7 +195,7 @@ for (const google of [false, true])
           token = google ? 'google' : undefined
         const r = await call(
           action,
-          { ...input, email: google ? 'spoofed@example.invalid' : email },
+          { ...input, currency: google ? 'евро' : 'gbp', email: google ? 'spoofed@example.invalid' : email },
           token
         )
         assert.equal(r.code, 200)
@@ -203,6 +203,7 @@ for (const google of [false, true])
         const inv = await sole('portal_invitations'),
           user = await sole('users'),
           job = await sole('portal_access_alerts')
+        assert.equal(user.get('base_currency'), google ? 'EUR' : 'GBP')
         assert.equal(inv.get('claimed_uid'), user.id)
         assert.equal(user.get('status'), 'pending')
         assert.equal(inv.get('status'), 'claimed')

@@ -259,3 +259,25 @@ test('Range swatches only read shown recipes, reuse colours and refresh new code
   assert.equal(host.querySelectorAll('[title*="(mix) · Clear"]').length,0)
   assert.equal(fixtures.crystalQueries.length,3)
 })
+
+test('Corporate pricing review intersects search, excludes hidden items and reads no private roster', async () => {
+  const s = surfaces.find(s => s.page === 'adminCorp')
+  await mount(s)
+  const data = fixtures.catalogueData()
+  Object.assign(data.products.find(p => p.id === 'bottle-1'), {
+    prices_published_at: 1, pricing_summary: [{quantity:100,price_hkd:4}],
+    prices_signature: JSON.stringify({ tiers: [[100, 7]], cost: [[1, 2, 'HKD', [], 0, '']], rates: { HKD: 1 } }),
+  })
+  await act(async () => fixtures.publish(data))
+  await search('bottle')
+  await click('Needs pricing review')
+  assert.deepEqual(ids(s), ['bottle-2', 'bottle-late'])
+  await click('Needs pricing review')
+  assert.deepEqual(ids(s), [...s.match].sort())
+  assert.equal(fixtures.reads.some(path => /users|customer_prices|account_pricing/.test(path)), false)
+})
+test('product editors without pricing rights do not see the coverage filter', async () => {
+  const s = surfaces.find(s => s.page === 'adminCorp')
+  await mount(s, '/', {}, { role: 'staff', modules: ['products'] })
+  assert.doesNotMatch(host.textContent, /Needs pricing review|Portal pricing/)
+})

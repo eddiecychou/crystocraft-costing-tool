@@ -1,5 +1,7 @@
+import { coverageLabel, HIDDEN, PUBLISHED } from '../domain/corporateCoverage'
+import { useCan } from '../access'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { collection, query, orderBy, onSnapshot, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Link } from 'react-router-dom'
@@ -64,7 +66,24 @@ export default function Products() {
     }
   }, [loading, products])
 
+  const can = useCan()
+  const canPrice = can('pricing')
+  const [needsPricing, setNeedsPricing] = useState(() => sessionStorage.getItem('pf-needs-pricing') === '1')
+  const coverage = useMemo(() => {
+    if (!canPrice) return null
+    const labels = new Map(), review = new Set()
+    let published = 0
+    for (const product of products) {
+      const label = coverageLabel(product)
+      labels.set(product.id, label)
+      if (label === PUBLISHED) published++
+      else if (label !== HIDDEN) review.add(product.id)
+    }
+    return { published, labels, review }
+  }, [products, canPrice])
+
   const filtered = products.filter(p => {
+    if (coverage && needsPricing && !coverage.review.has(p.id)) return false
     const matchSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase())
     const matchCat    = !filterCat || p.category === filterCat
     const matchStatus = !filterStatus || productStatusOf(p.status).value === filterStatus
@@ -76,7 +95,7 @@ export default function Products() {
     if (!filtersMounted.current) { filtersMounted.current = true; return }
     setVisibleCount(PAGE_SIZE)
     sessionStorage.setItem('pf-visible', String(PAGE_SIZE))
-  }, [search, filterCat, filterStatus])
+  }, [search, filterCat, filterStatus, needsPricing])
 
   return (
     <div className="p-6">
@@ -89,6 +108,19 @@ export default function Products() {
         </div>
         <Link to="/products/new" className="btn-primary text-sm">+ New</Link>
       </div>
+
+      {coverage && !loading && (
+        <div className="flex flex-wrap gap-2 items-center mb-4 text-sm">
+          <span className="text-ink-70">Portal pricing · {coverage.published} of {coverage.published + coverage.review.size} products have published prices</span>
+          <button type="button" aria-pressed={needsPricing} className={needsPricing ? 'tag-active' : 'tag-clickable'}
+            onClick={() => {
+              sessionStorage.setItem('pf-needs-pricing', needsPricing ? '0' : '1')
+              setNeedsPricing(!needsPricing)
+            }}>
+            Needs pricing review ({coverage.review.size}){needsPricing ? ' ×' : ''}
+          </button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-2 mb-5">
@@ -118,7 +150,7 @@ export default function Products() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {visible.map(p => <ProductCard key={p.id} product={p} />)}
+          {visible.map(p => <ProductCard key={p.id} product={p} coverage={coverage?.labels.get(p.id)} />)}
         </div>
       )}
       {visible.length < filtered.length && (
@@ -142,7 +174,7 @@ const fmtTierPrice = (val, cur) => {
   return (Number(val) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: dp })
 }
 
-function ProductCard({ product: p }) {
+function ProductCard({ product: p, coverage }) {
   const [cardRef, inView] = useInViewOnce()
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
   const [tiers, setTiers] = useState(publishedTiers)
@@ -214,6 +246,7 @@ function ProductCard({ product: p }) {
         <p className="text-xs text-ink-60">{p.category}</p>
         {p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
 
+        {coverage && <p className="text-xs mt-2 text-ink-60">Portal · {coverage}</p>}
         {/* Pricing tiers */}
         {tiers && tiers.length > 0 && (
           <div className="mt-2 pt-2 border-t border-warm-grey flex flex-wrap gap-x-3 gap-y-1">

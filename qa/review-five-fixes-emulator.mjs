@@ -6,6 +6,7 @@ import { doc, getDoc, getDocs, collection, setDoc, updateDoc, runTransaction } f
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
 import { migrateAccountPricing } from '../netlify/functions/lib/accountPricingMigration.js'
+import { approveClaimed } from '../netlify/functions/lib/portalApproval.js'
 import { approveLegacyAccount } from '../netlify/functions/lib/approveLegacyAccount.js'
 import { createCustomerCatalogueHandler, hasCorporateBrandedImages, loadCorporateBrandedImages, loadCorporateCatalogue, loadFeaturedProducts, projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
 import { customerDependencies } from '../netlify/functions/lib/customerAccess.js'
@@ -240,4 +241,56 @@ test('multiple batches match prices by path across missing documents and out-of-
   .filter(im=>im.branded_for_customer_id==='batch-company').map(im=>({...im,product_id:r.product.id,product_name:r.product.name})))
  assert.deepEqual(brand,oldPhotos)
  assert.equal(brand.length,1)
+})
+
+test('Corporate Gifts uses a frozen publication only for missing prices after approval', async () => {
+ const uid='qa-price-new', existing='qa-price-agreed', productId='qa-covered-gift'
+ const product=db.doc('products/'+productId)
+ const published={
+  prices_published_at:FieldValue.serverTimestamp(),name:'Fictional box',active:true,
+  prices_signature:JSON.stringify({tiers:[[100,15],[500,30]],cost:[[2,10,'USD',[{min_qty:500,unit_cost:8}],100,'HKD']],groups:[],rates:{HKD:1,USD:8}}),
+ }
+ const negotiated={tiers:[{quantity:50,price_hkd:99.55}],markup:3.234,notes:'PRIVATE'}
+ const saved=product.collection('customer_prices').doc(existing)
+ const unset=product.collection('customer_prices').doc(uid)
+ const profile=db.doc('users/'+uid)
+ const invite=db.doc('portal_invitations/'+uid)
+ const approved={role:'customer',status:'approved'}
+ await Promise.all([
+  product.set(published), saved.set(negotiated),
+  product.collection('pricing_tiers').doc('draft').set({quantity:900,price_hkd:90000}),
+  profile.set({...approved,status:'pending',invitation_id:uid}), db.doc('users/'+existing).set(approved),
+  invite.set({status:'claimed',claimed_uid:uid,customer_id:id,contact_email:'fictional@example.invalid'}),
+  db.doc('account_pricing/'+uid).set({pricing_group:'trade'}),
+  db.doc('settings/pricing_groups').set({groups:[{id:'trade',markup:1.5}]}),
+ ])
+ const handler=createCustomerCatalogueHandler({
+  ...customerDependencies(db,{verifyIdToken:async token=>({uid:token})}),
+  load:(pid,login,priced)=>loadCorporateCatalogue(db,pid,login,priced),
+ })
+ const visit=async (login,status=200,detail=true)=>{
+  const response=await handler(new Request('https://example.test/api/customer-catalogue?view=products'+(detail?'&id='+productId:''),{headers:{Authorization:'Bearer '+login}}))
+  assert.equal(response.status,status)
+  if(status!==200)return
+  const item=(await response.json()).products.find(p=>p.id===productId)
+  assert.doesNotMatch(JSON.stringify(item),/PRIVATE|markup|costHKD|signature|pricing_group|rates|90000/)
+  return item.tiers
+ }
+ await visit(uid,403)
+ const approve=()=>approveClaimed(invite,id,'qa-admin',{expectedUid:uid,pricing:{base_currency:'EUR'}})
+ assert.equal((await approve()).status,'approved')
+ assert.equal((await approve()).status,409)
+ assert.equal((await profile.get()).get('base_currency'),'EUR')
+ const expected=[{quantity:100,price_hkd:242,lead_time_days:15},{quantity:500,price_hkd:193,lead_time_days:30}]
+ assert.deepEqual(await visit(uid),expected)
+ assert.deepEqual(await visit(uid,200,false),expected)
+ assert.equal((await visit(existing))[0].price_hkd,99.55)
+ assert.deepEqual((await saved.get()).data(),negotiated)
+ assert.equal((await unset.get()).exists,false)
+ await db.doc('account_pricing/'+uid).update({corp_markup_override:2.5})
+ assert.equal((await visit(uid))[0].price_hkd,403)
+ await unset.set({tiers:[]})
+ assert.deepEqual(await visit(uid),[])
+ await profile.update({status:'suspended'})
+ await visit(uid,403)
 })

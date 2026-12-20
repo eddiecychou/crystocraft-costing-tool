@@ -1,3 +1,4 @@
+import { priceFromPublication, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
 import { customerContext, privateJson, validId } from './customerAccess.js'
 
 import { projectRangeProduct, rangeFeaturedItem } from './customerRange.js'
@@ -6,10 +7,6 @@ import { isGifImageUrl } from '../../../src/imageDownloadUrl.js'
 // Explicit projection, including nested objects. Never spread a Firestore record.
 const str = v => typeof v === 'string' ? v : ''
 const numeric = v => v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null
-const visibleCorporate = p => !!p && p.active !== false && !['retired', 'discontinued'].includes(p.status)
-const visibleCorporateImage = (im, viewer) => im.file_url && (!im.visibility || ['public', 'private'].includes(im.visibility))
-  && (!viewer.sensitive || !im.branded_for_customer_id || im.branded_for_customer_id === viewer.customerId)
-
 export function projectCorporateProduct(p, images, price, viewer) {
   if (!visibleCorporate(p)) return null
   const gallery = images.filter(im => visibleCorporateImage(im, viewer))
@@ -117,11 +114,23 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true) {
       Promise.all(visible.map(d => d.ref.collection('images').select(...imageFields).get())),
     ])
     const byPath = new Map(prices.map(d => [d.ref.path, d.data()]))
+    if (priced && refs.some(ref => !byPath.has(ref.path))) throw new Error('Incomplete price read')
     visible.forEach((d, index) => results.push({
       product: { ...d.data(), id: d.id },
       images: galleries[index].docs.map(im => ({ ...im.data(), id: im.id })),
       price: byPath.get(refs[index].path),
     }))
+  }
+  // Missing document only. Even an explicitly empty or partial price list
+  // belongs to this buyer and must never be filled with different terms.
+  const missing = priced ? results.filter(r => r.price === undefined && r.product.prices_published_at) : []
+  if (missing.length) {
+    const [account, settings] = await Promise.all([
+      db.doc('account_pricing/' + uid).get(), db.doc('settings/pricing_groups').get(),
+    ])
+    for (const record of missing) {
+      record.price = priceFromPublication(publishedBasis(record.product), account.data(), settings.data()?.groups ?? [])
+    }
   }
   return results
 }

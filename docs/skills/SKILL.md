@@ -142,6 +142,7 @@ Each entry: pages · logic modules · edge functions · collections · spec. Thi
 the fast path from a request to the exact code.
 
 ### Catalogue — Corp Gift products
+- [Corporate pricing coverage](../plans/V8.20-CORPORATE-PRICING-COVERAGE.md) — shared publication validation, automatic buyer tiers for missing documents, approval and currency checks, admin coverage and rules-first release order.
 - Pages: `Products.jsx`, `ProductDetail.jsx`, `ProductForm.jsx`, `MarketingCopyBulk.jsx` (Settings → Products → Marketing Copy), `BulkCategoryEditor.jsx`
 - Logic: `src/domain/customer.js` (owns `products/{id}`), `src/marketingRegeneration.js` + `src/marketingCopyReview.js` (V8.18 live all-product copy review, individual approval + atomic backup; `marketingRegenerationList.js` is historical only), `src/pricing.js`, `src/useProductDefaults.js`, `src/productSource.js`, `src/formatMoq.js`, `src/productCategories.js` (shared catalogue category/marketing-length constants)
 - Edge fns: `generate-marketing-copy`, `rewrite-section`, `enhance-image`, `scrape-images`, `create-corp-gift-product` (user-scoped MCP draft writer), `create-corp-gift-product-with-quote` (user-scoped atomic product/component/quote writer), `mcp-product-supply` (restricted supplier search + dry-run-first atomic add of component/quote/audit to an existing MCP Concept), `mcp-catalogue` (local-MCP catalogue read/readiness and dry-run preparation; local stdio server/setup in `mcp/product-writer/`)
