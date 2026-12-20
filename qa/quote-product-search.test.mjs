@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { quoteItemToOrderLine, rangeQuoteChoices, rangeQuoteItem, quoteItemKey } from '../src/rangeQuote.js'
-import { filterQuoteChoices } from '../src/quoteProductSearch.js'
+import { filterQuoteChoices, quotePickerRows } from '../src/quoteProductSearch.js'
 
 const variants = rangeQuoteChoices({ id: 'r1', design_name: 'Butterfly', design_code: '0002', variants: [
   { sku: 'D0002-C', brand_name: 'Bohemia', ws_price_usd: 4.11 },
@@ -55,4 +55,23 @@ test('Range variations keep plating prices and crystal SKUs through quote and PI
   assert.match(order[0].description,/Chrome · Ruby \+ Rosaline/)
   assert.match(order[2].description,/Gold · Ruby/)
   assert.deepEqual(filterQuoteChoices(rows,'ruby',[quoteItemKey(lines[0])]),rows.slice(1))
+})
+
+test('a linked pair is searchable by shared title, either label or product name in saved order', () => {
+  const portal_group = {title:'Demo luggage strap',ids:['a','b'],labels:['Buckle','TSA lock']}
+  const [a,b] = portal_group.ids.map((id,i) => ({ id, key:'products:'+id, source:'products',
+    category:'Travel', name:i?'Original locking belt':'Travel band', portal_group }))
+  for (const term of ['', '  LUGGAGE strap ', 'TSA', 'band', 'original locking']) {
+    assert.deepEqual(quotePickerRows([b,a],term),[{group:portal_group,members:[a,b]}])
+  }
+  assert.deepEqual(quotePickerRows([b,a],'band',[a.key]),[])
+  assert.deepEqual(quotePickerRows([b,a],'',[a.key]),[{members:[b]}])
+  for (const other of [{...b,active:false},{...b,category:'Different'},
+    {...b,portal_group:{...portal_group,labels:['New','Old']}},{...b,portal_group:null}]) {
+    assert.deepEqual(quotePickerRows([a,other],'band'),[{members:[a]}])
+  }
+  const large = {...portal_group,ids:['a','b','c'],labels:['Buckle','TSA','Other']}
+  const rows = [a,b,{...a,id:'c',key:'products:c'}].map(p=>({...p,portal_group:large}))
+  assert.deepEqual(quotePickerRows(rows,''),rows.map(p=>({members:[p]})))
+  assert.deepEqual(quotePickerRows(variants,'asfour'),[{members:[variants[1]]}])
 })

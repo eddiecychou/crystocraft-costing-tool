@@ -6,11 +6,15 @@ import { optionAdjustment } from './giftVariations.js'
 
 // Opt in only for two complete, reciprocal catalogue versions. No matching by
 // title, no changes to ordinary selections and no automated product linking.
+export function* linkedQuotePairs(choices) {
+  const gifts = choices.filter(p => p.source === 'products' && visibleCorporate(p) && p.portal_group?.ids?.length === 2)
+  const groups = new Map(gifts.map(p => [p.id, p.portal_group]))
+  yield* completeGroups(gifts, groups)
+}
+
 export function linkedQuotePair(choices) {
-  if (choices.length !== 2 || !choices.every(p => p.source === 'products' && visibleCorporate(p))) return null
-  const groups = new Map(choices.map(p => [p.id, p.portal_group]))
-  const [pair] = completeGroups(choices, groups)
-  return pair?.members.length === 2 ? pair : null
+  if (choices.length !== 2) return null
+  return linkedQuotePairs(choices).next().value ?? null
 }
 
 // Freeze only the rolled-up unit costs and the references used to calculate

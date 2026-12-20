@@ -10,6 +10,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing'
 import { createQuoteDuplicateHandler } from '../netlify/functions/lib/quoteDuplicate.js'
+import { seedGiftPairs } from './linked-gift-groups.mjs'
 import { createQuoteConversionRepository } from '../netlify/functions/lib/quoteConversionRepository.js'
 import { createQuoteConversionHandler } from '../netlify/functions/lib/quoteConversionHandler.js'
 const out = 'qa/out/quote-conversion-recovery',
@@ -368,6 +369,56 @@ try {
     assert.equal(transferred.docs[0].data().qty_ordered,300)
     assert.equal(transferred.docs[0].data().unit_price,index === 0 ? 58 : 40)
     reports.push({width, case:'Linked tracker BOM costs, selection, saved PI and reload',pass:true})
+    // Quote nine independent comparisons together. Reverse all choices at
+    // the second width, including pairs whose buyer labels are identical.
+    await reset()
+    await copySource.update({quote_currency:'HKD',item_count:0,show_total:true})
+    await colours.doc('item').delete()
+    const pairs = await seedGiftPairs(db)
+    await page.goto(sourceUrl)
+    const chosen = []
+    for (const [i,{title,versions}] of pairs.entries()) {
+      await button('+ Add Products').click()
+      const search = page.getByPlaceholder('Search products…')
+      await search.fill(i===0 ? 'A sample 0' : title)
+      const group = page.getByRole('region',{name:title,exact:true})
+      await group.waitFor()
+      if (i===0) await snap('linked-gift-search')
+      await group.getByRole('button',{name:'Quote as alternatives'}).click()
+      await choices.nth(i*2+1).waitFor()
+      const pick = (i+index)%2
+      await choices.nth(i*2+pick).check()
+      chosen.push(versions[pick])
+    }
+    const expectedTiers = pairs.flatMap(p=>p.versions.flatMap(v=>v.tiers))
+    const checkMargins = async () => {
+      assert.deepEqual(await page.locator('td[data-label="All-in cost"]').allTextContents(),
+        expectedTiers.map(t=>t.cost.toFixed(2)))
+      assert.deepEqual(await page.locator('td[data-label="Margin"]').allTextContents(),
+        expectedTiers.map(t=>t.margin.toFixed(1)+'%'))
+    }
+    await checkMargins()
+    await button('Save Changes').click()
+    await page.getByText(/All changes saved/).waitFor()
+    await page.reload()
+    await choices.nth(17).waitFor()
+    await checkMargins()
+    assert.equal((await colours.get()).size,18)
+    await page.getByRole('link',{name:'Convert to PI',exact:true}).click()
+    await page.getByPlaceholder('Description',{exact:true}).nth(8).waitFor()
+    await save()
+    const orders = await db.collection('orders').get()
+    assert.equal(orders.size,1)
+    const pi = await orders.docs[0].ref.collection('lines').get()
+    assert.equal(pi.size,9)
+    for (const {id,description,unit,tiers} of chosen) {
+      const line = pi.docs.find(d=>d.data().matched_product_ref.id===id)?.data()
+      assert.ok(line,id)
+      assert.deepEqual([line.description,line.unit,line.qty_ordered,line.unit_price],
+        [description,unit,tiers[0].quantity,tiers[0].price])
+      assert.doesNotMatch(JSON.stringify(line),/quote_cost_breaks|tooling_cost_hkd|preferredId|gift_pair/)
+    }
+    reports.push({width,case:'Nine linked pairs, 22 margins before and after reload, nine selected PI records',pass:true})
     // Same product, two prices. Close the losing tab and recover its own draft.
     await reset()
     const lines = db.collection('client_quotes/fictional-quote/items')

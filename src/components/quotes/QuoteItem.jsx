@@ -130,7 +130,7 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
               {item.gift_pair ? <p className="mt-1 text-sm font-medium text-brand-700">{item.gift_variation}</p>
                 : <GiftVariation item={item} onSave={onVariation} />}
               {costBreaks?.minimum > 0 && tiers.some(t => t.quantity > 0 && t.quantity < costBreaks.minimum) &&
-                <p className="mt-1 text-xs text-amber-800">Estimated below {costBreaks.minimum.toLocaleString()} pcs. Confirm the supplier minimum before quoting.</p>}
+                <p className="mt-1 text-xs text-amber-800">Estimated below {costBreaks.minimum.toLocaleString()} {item.product_unit || 'pcs'}. Confirm the supplier minimum before quoting.</p>}
               {onConfigure && <GiftConfiguration {...{item, currency, baseCost, minimumCost, onConfigure, onSelectOption}} />}
             </>}
             {item.product_collection === 'range_products' && (!tiers[0]?.quantity || !tiers[0]?.price) && (

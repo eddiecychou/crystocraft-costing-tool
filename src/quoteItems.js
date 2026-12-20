@@ -64,7 +64,7 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
       const quotes = await getDocsFromServer(collection(component.ref, 'supplier_quotes'))
       const preferred = quotes.docs.filter(quote => quote.data().is_preferred)
       const qty = Number(component.data().qty_per_product ?? 1)
-      return { preferred: preferred[0]?.data(), qty: pair ? qty : qty || 1, componentId: component.id,
+      return { preferred: preferred[0]?.data(), unit: component.data().unit, qty: pair ? qty : qty || 1, componentId: component.id,
         preferredId: preferred.length === 1 ? preferred[0].id : null }
     }))
   } catch {
@@ -81,7 +81,9 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
     product_category: choice.category || '',
     product_description: choice.description || '',
     hero_image: choice.heroImage || null,
-    product_unit: choice.unit || 'pcs',
+    // A complete supplier set (e.g. cutlery) is one sellable set. Never
+    // infer a unit from an individual part of a multi-component BOM.
+    product_unit: choice.unit || (pair && parts.length === 1 && parts[0].qty === 1 && parts[0].unit === 'set' ? 'set' : 'pcs'),
     tiers: tiers.length ? tiers.map(tier => {
       const hkd = tier.price_hkd || 0
       let price = hkd

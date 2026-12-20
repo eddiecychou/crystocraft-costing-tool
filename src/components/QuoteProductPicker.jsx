@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { linkedQuotePair } from '../quoteGiftPair.js'
 import { Check, Package } from 'lucide-react'
 import { sameQuoteChoice } from '../quotePickerCatalogues'
-import { filterQuoteChoices } from '../quoteProductSearch'
+import { quotePickerRows } from '../quoteProductSearch'
 
 export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, onAdd, onClose }) {
   const [lists, setLists] = useState({})
@@ -39,13 +39,7 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
   }
 
   const checkingSelection = selected.some(p => !lists[p.source])
-  const groups = new Map()
-  for (const choice of filterQuoteChoices(candidates || [], search, existingKeys)) {
-    const key = choice.group || choice.key
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(choice)
-  }
-  const filtered = [...groups.values()]
+  const filtered = quotePickerRows(candidates || [], search, existingKeys)
 
   function toggle(p) {
     setAddError('')
@@ -57,13 +51,13 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
   }
 
   const pair = linkedQuotePair(selected)
-  async function addSelection(compare = false) {
-    if (pendingAdd.current || checkingSelection || !selected.length) return
+  async function addSelection(compare = false, products = selected) {
+    if (pendingAdd.current || checkingSelection || !products.length) return
     pendingAdd.current = true
     setAdding(true)
     setAddError('')
     try {
-      await onAdd(selected, compare ? selected : selected.filter(p => lists[p.source].reused), compare)
+      await onAdd(products, compare ? products : products.filter(p => lists[p.source].reused), compare)
     } catch (error) {
       setAddError(error?.code || !error?.message
         ? 'Could not confirm the save. Retry to check which products were saved.'
@@ -72,6 +66,27 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
       pendingAdd.current = false
       setAdding(false)
     }
+  }
+
+  function productButton(p, label) {
+    const isSelected = selected.some(x => x.key === p.key)
+    const image = p.source === 'range_products' ? p.image : p.heroImage
+    return (
+      <button type="button" key={p.key} onClick={() => toggle(p)} disabled={adding} aria-pressed={isSelected}
+        className={`flex items-center gap-3 p-3 w-full text-left rounded-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300 ${isSelected ? 'bg-brand-50 border border-brand-200' : 'hover:bg-ivory border border-transparent'}`}>
+        <div className="w-12 h-12 rounded-none bg-ivory-dark shrink-0 overflow-hidden flex items-center justify-center">
+          {image ? <img src={image} alt="" className="w-full h-full object-cover" />
+            : <Package size={18} strokeWidth={1.5} className="text-platinum" />}
+        </div>
+        <div className="flex-1 min-w-0">
+          {label && <p className="text-sm font-medium text-brand-700 break-words">{label}</p>}
+          <p className={label ? 'text-xs text-ink-70 break-words' : 'text-sm font-medium text-ink'}>{p.name}</p>
+          {!label && <p className="text-xs text-ink-60 break-words">{p.source === 'range_products' ? [p.sku, p.detail, p.category].filter(Boolean).join(' · ') : p.category}</p>}
+          {p.source === 'range_products' && <p className="text-xs text-ink-60">{Number(p.usdPrice) > 0 ? `Wholesale USD ${Number(p.usdPrice).toFixed(2)}` : 'No listed price — enter one in quote'}</p>}
+        </div>
+        {isSelected && <Check size={18} className="text-brand-600" />}
+      </button>
+    )
   }
 
   return (
@@ -108,8 +123,21 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
             <p className="text-sm text-red-600 text-center py-8">{catalogue === 'products' ? 'Corporate gifts' : 'Crystocraft Range'} could not be loaded.</p>
           ) : filtered.length === 0 ? (
             <p className="text-sm text-ink-60 text-center py-8">{rangeId && !search ? 'No further variations available for this design.' : 'No products found.'}</p>
-          ) : filtered.map(options => {
+          ) : filtered.map(({ group, members: options }) => {
             const p = options[0]
+            if (group) return (
+              <section key={p.key} aria-label={group.title} className="border border-warm-grey mb-2 p-3">
+                <h3 className="text-sm font-medium text-ink break-words">{group.title}</h3>
+                {options.map((option, i) => productButton(option, group.labels[i]))}
+                {selected.length < 2 && selected.every(row => options.some(option => option.key === row.key)) && <>
+                  <button type="button" className="btn-secondary text-xs w-full min-h-11 mt-1"
+                    disabled={adding || checkingSelection} onClick={() => addSelection(true, options)}>
+                    Quote as alternatives
+                  </button>
+                  <p className="text-xs text-ink-60 mt-2">Compare both versions with their own costs. Choose one for the PI.</p>
+                </>}
+              </section>
+            )
             if (p.group) return (
               <section key={p.group} className="p-3 border-b border-warm-grey">
                 <div className="flex gap-3 items-center">
@@ -131,23 +159,7 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
                 </div>
               </section>
             )
-            const isSelected = selected.some(x => x.key === p.key)
-            const image = p.source === 'range_products' ? p.image : p.heroImage
-            return (
-              <button type="button" key={p.key} onClick={() => toggle(p)} disabled={adding} aria-pressed={isSelected}
-                className={`flex items-center gap-3 p-3 w-full text-left rounded-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300 ${isSelected ? 'bg-brand-50 border border-brand-200' : 'hover:bg-ivory border border-transparent'}`}>
-                <div className="w-12 h-12 rounded-none bg-ivory-dark shrink-0 overflow-hidden flex items-center justify-center">
-                  {image ? <img src={image} alt="" className="w-full h-full object-cover" />
-                    : <Package size={18} strokeWidth={1.5} className="text-platinum" />}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-ink">{p.name}</p>
-                  <p className="text-xs text-ink-60 break-words">{p.source === 'range_products' ? [p.sku, p.detail, p.category].filter(Boolean).join(' · ') : p.category}</p>
-                  {p.source === 'range_products' && <p className="text-xs text-ink-60">{Number(p.usdPrice) > 0 ? `Wholesale USD ${Number(p.usdPrice).toFixed(2)}` : 'No listed price — enter one in quote'}</p>}
-                </div>
-                {isSelected && <Check size={18} className="text-brand-600" />}
-              </button>
-            )
+            return productButton(p)
           })}
         </div>
 
