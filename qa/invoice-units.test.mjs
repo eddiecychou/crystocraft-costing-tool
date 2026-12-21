@@ -646,7 +646,8 @@ test('PI print and Excel show only the chosen gift configuration and its final u
  }finally{fixture.lines=saved}
 })
 
-test('Sales print options switch the entire remittance block and reset on reopen', async () => {
+for (const [kind, prefix] of [['sales','si'], ['pi','pi']]) {
+test(kind + ' print options switch the entire remittance block and reset on reopen', async () => {
  const original = structuredClone(fixture.order)
  const requests = []
  const base = {active:true, currency:'HKD', bank_name:'Example Bank', notes:'Private QA'}
@@ -660,47 +661,52 @@ test('Sales print options switch the entire remittance block and reset on reopen
   ]
  }
  try {
-  await withPage('sales', async host => {
-   const select = host.querySelector('#si-bank')
+  await withPage(kind, async host => {
+   const select = host.querySelector('#'+prefix+'-bank')
    const receipt = host.querySelector('.si-receipt input')
-   const totals = host.querySelector('.si-totals').textContent
+   const totals = host.querySelector('.'+prefix+'-totals').textContent
    assert.deepEqual(requests,[{currency:'HKD',activeOnly:true}])
    assert.equal(select.value,'2')
    assert.equal(select.options.length,2)
-   assert.match(host.querySelector('.si-bank').textContent,/QA-111.*FPS/s)
-   assert.match(host.textContent,/RECEIVED BY/)
+   assert.match(host.querySelector('.'+prefix+'-bank').textContent,/QA-111.*FPS/s)
+   assert.match(host.textContent,kind==='sales' ? /RECEIVED BY/ : /CONFIRMED BY/)
    await act(async()=>{
     select.value='1'
     select.dispatchEvent(new dom.window.Event('change',{bubbles:true}))
-    receipt.click()
+    if (kind==='sales') receipt.click()
    })
-   assert.match(host.querySelector('.si-bank').textContent,/QA-838.*Quote invoice number/s)
-   assert.doesNotMatch(host.querySelector('.si-bank').textContent,/QA-111|FPS|Private QA/)
+   assert.match(host.querySelector('.'+prefix+'-bank').textContent,/QA-838.*Quote invoice number/s)
+   assert.doesNotMatch(host.querySelector('.'+prefix+'-bank').textContent,/QA-111|FPS|Private QA/)
    assert.doesNotMatch(host.textContent,/RECEIVED BY/)
+   if (kind==='pi') {
+    assert.equal(receipt,null)
+    assert.match(host.textContent,/CONFIRMED BY/)
+   }
    assert.match(host.textContent,/ISSUED BY/)
-   assert.equal(host.querySelector('.si-totals').textContent,totals)
+   assert.equal(host.querySelector('.'+prefix+'-totals').textContent,totals)
    const before = printed
    await act(async()=>host.querySelector('.print-btn').click())
    assert.equal(printed,before+1)
   })
-  await withPage('sales',async host=>{
-   assert.equal(host.querySelector('#si-bank').value,'2')
-   assert.match(host.textContent,/RECEIVED BY/)
+  await withPage(kind,async host=>{
+   assert.equal(host.querySelector('#'+prefix+'-bank').value,'2')
+   assert.match(host.textContent,kind==='sales' ? /RECEIVED BY/ : /CONFIRMED BY/)
   })
   assert.deepEqual(fixture.order,original)
  } finally { delete fixture.banks }
 })
 
-test('Sales print warns when bank details are absent or unavailable', async () => {
+test(kind + ' print warns when bank details are absent or unavailable', async () => {
  try {
   for(const failed of [false,true]){
    fixture.bankError=failed
-   await withPage('sales',async host=>{
-    assert.ok(host.querySelector('#si-bank').disabled)
+   await withPage(kind,async host=>{
+    assert.ok(host.querySelector('#'+prefix+'-bank').disabled)
     assert.match(host.textContent,failed ? /Bank details unavailable/ : /No active account/)
-    assert.equal(host.querySelector('.si-bank'),null)
+    assert.equal(host.querySelector('.'+prefix+'-bank'),null)
     assert.match(host.textContent,/print without bank details/)
    })
   }
  } finally { delete fixture.bankError }
 })
+}

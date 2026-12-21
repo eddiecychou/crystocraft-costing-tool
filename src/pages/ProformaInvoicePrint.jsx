@@ -7,7 +7,8 @@ import { getOrder, getOrderLines, computeOrderTotals, orderUc } from '../shippin
 import { loadCustomers, primaryContact, contactAddress } from '../domain/customer'
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase'
-import { listBankAccounts, accountForCurrency, formatBankDetails } from '../bankAccounts'
+import InvoicePrintOptions, { loadPrintBanks } from '../components/shipping/InvoicePrintOptions'
+import { formatBankDetails } from '../bankAccounts'
 import { downloadCsv } from '../exportCsv'
 import { amountInWords } from '../constants'
 import { pdfFileTitle } from '../pdfFilename'
@@ -57,11 +58,8 @@ function ProformaInvoiceDocument({ id }) {
   const [order, setOrder] = useState(null)
   const [lines, setLines] = useState([])
   const [customer, setCustomer] = useState(null)
-  const [bank, setBank] = useState(null)
-  // The company chop, uploaded once in Settings → Quote branding and already
-  // used on quotations. Reused rather than given its own setting: it is the
-  // same company signing the same customer's document, and two places to
-  // upload it is two places for it to be out of date.
+  const [banks, setBanks] = useState(null)
+  // Reuse the company stamp from quote branding.
   const [stampUrl, setStampUrl] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -124,12 +122,9 @@ function ProformaInvoiceDocument({ id }) {
         setOrder(o)
         setLines(ls)
         setCustomer(customers.find((c) => c.id === o.customer_id) || null)
-        // Bank details are admin-gated; a non-admin can still print the PI, it
-        // just omits the remittance block rather than failing the whole page.
-        try {
-          const accounts = await listBankAccounts()
-          if (alive) setBank(accountForCurrency(accounts || [], o.currency))
-        } catch { /* no bank block */ }
+        const options = await loadPrintBanks(o.currency)
+        if (!alive) return
+        setBanks(options)
         // Same treatment as the bank block: a missing or unreadable chop prints
         // an unstamped invoice rather than failing the page.
         try {
@@ -201,10 +196,7 @@ function ProformaInvoiceDocument({ id }) {
   const colCount = hasImages ? 7 : 6
   const dest = order.destination || {}
   const destText = [dest.city, dest.country].filter(Boolean).join(', ')
-  const bankBlock = formatBankDetails(bank)
-  // A PI raised in one currency against a bank account in another is a real
-  // payment failure, so say so on screen rather than letting it print silently.
-  const currencyMismatch = bank && bank.currency && bank.currency !== cur
+  const bankBlock = formatBankDetails(banks?.selected)
 
   // The PI's line table as a CSV. `withPrices` is the whole point of the
   // feature: the factory needs codes, descriptions and quantities, and should
@@ -264,8 +256,6 @@ function ProformaInvoiceDocument({ id }) {
         .pi-doc { font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a1a; font-size: 10.5px; line-height: 1.45;
           background: #fff; padding: 32px clamp(16px, 5vw, 48px); }
         .pi-doc * { box-sizing: border-box; }
-        .print-btn { display: block; margin: 0 auto 18px; padding: 9px 26px; background: #1a1a1a; color: #fff;
-          border: none; border-radius: 6px; cursor: pointer; font-size: 13px; letter-spacing: .02em; }
         .pi-warn { max-width: 640px; margin: 0 auto 16px; padding: 8px 12px; background: #fff7ed; border: 1px solid #fed7aa;
           border-radius: 6px; color: #9a3412; font-size: 11px; text-align: center; }
         .pi-accent { height: 4px; background: #b8935a; border-radius: 2px; margin-bottom: 16px; }
@@ -367,8 +357,11 @@ function ProformaInvoiceDocument({ id }) {
         }
       `}</style>
 
-      <button className="print-btn" onClick={() => exportActivePi(() => window.print())}>Print / Save as PDF</button>
-      <button className="print-btn" onClick={() => exportActivePi(() => downloadOrderInvoiceExcel(order, lines, 'proforma', { subtotal, chargesTotal, discountAmount, total }))}>Download Excel</button>
+      <InvoicePrintOptions id="pi-bank" currency={cur} banks={banks}
+        onSelect={selected => setBanks({ ...banks, selected })}>
+        <button className="print-btn" onClick={() => exportActivePi(() => window.print())}>Print / Save as PDF</button>
+        <button className="print-btn" onClick={() => exportActivePi(() => downloadOrderInvoiceExcel(order, lines, 'proforma', { subtotal, chargesTotal, discountAmount, total }))}>Download Excel</button>
+      </InvoicePrintOptions>
 
       {/* CSV of the line table (XiangXia, 2026-07-23). Two buttons rather than a
           checkbox so the choice is one click and, more importantly, so the
@@ -384,13 +377,6 @@ function ProformaInvoiceDocument({ id }) {
       {showVoid && <DocumentVoidConfirmation label="Void PI" document={pi.no + (pi.revision ? ` · Rev ${pi.revision}` : '')}
         onCancel={() => setShowVoid(false)} onConfirm={voidPi} />}
       {reviewed && <PiVoidHistory entries={review.history} />}
-
-      {currencyMismatch && (
-        <div className="pi-warn">
-          This PI is in <strong>{cur}</strong> but the bank account shown is in <strong>{bank.currency}</strong>.
-          Set a default {cur} account in Settings → Bank Accounts before sending.
-        </div>
-      )}
 
       <div className="pi-accent" />
 
