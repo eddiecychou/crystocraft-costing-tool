@@ -32,7 +32,7 @@ const s = StyleSheet.create({
   // needs ~40pt of its own clearance above the page edge; flowing content
   // needs to stop well short of that or the last line on a page can run
   // into the footer text.
-  page: { paddingTop: 36, paddingBottom: 66, paddingHorizontal: 32, fontFamily: 'Questrial', color: C.black, fontSize: 9 },
+  page: { paddingTop: 28, paddingBottom: 66, paddingHorizontal: 32, fontFamily: 'Questrial', color: C.black, fontSize: 9 },
 
   // Header
   headerRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 },
@@ -55,7 +55,7 @@ const s = StyleSheet.create({
   th: { fontFamily: 'Work Sans', fontWeight: 600, fontSize: 7.5, color: C.grayDark, letterSpacing: 0.8 },
 
   // Item rows
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 2, borderBottomWidth: 0.6, borderBottomColor: C.border },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5, paddingHorizontal: 2, borderBottomWidth: 0.6, borderBottomColor: C.border },
   num: { width: W.num, fontSize: 8, color: C.grayMid, textAlign: 'center' },
   photoCell: { width: W.photo, alignItems: 'center', justifyContent: 'center' },
   // Dedicated spacer, not padding on photoCell — react-pdf/Yoga sizes a
@@ -93,10 +93,10 @@ const s = StyleSheet.create({
   bank: { fontSize: 8, color: C.grayDark, marginBottom: 10 },
   bankLabel: { fontFamily: 'Work Sans', fontWeight: 500, fontSize: 7, color: C.grayMid, letterSpacing: 1.2, marginBottom: 2 },
   bankLine: { fontSize: 8, color: C.grayDark },
-  terms: { fontSize: 7.5, color: C.grayMid, textAlign: 'center', marginBottom: 14 },
+  terms: { fontSize: 7.5, color: C.grayMid, textAlign: 'center', marginBottom: 6 },
 
   // Signatures
-  signRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, marginBottom: 12 },
+  signRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, marginBottom: 4 },
   signBox: { width: 255, position: 'relative' },
   signSpace: { height: 96 },
   stampImg: { position: 'absolute', bottom: 0, left: 4, width: 247, height: 94, objectFit: 'contain' },

@@ -240,7 +240,7 @@ function ProformaInvoiceDocument({ id }) {
   return (
     <div className="pi-doc">
       <style>{`
-        @page { size: A4 portrait; margin: 1.8cm; }
+        @page { size: A4 portrait; margin: 14mm 18mm; }
         @media print { body { margin: 0; } .print-btn, .pi-warn, .pi-tools, .no-print { display: none !important; } }
         .pi-tools { display: flex; justify-content: center; gap: 10px; margin: 0 auto 18px; flex-wrap: wrap; }
         .pi-tools button { padding: 7px 16px; background: #fff; color: #444; border: 1px solid #d8d8d8;
@@ -255,7 +255,7 @@ function ProformaInvoiceDocument({ id }) {
            instead of being stripped. Reported by the owner 2026-07-30, then
            again 2026-07-30 after the first (card-based) fix regressed this
            exact document on mobile.
-           PADDING is not the same risk and is added below unconditionally:
+           Screen padding is safe when print media is unavailable:
            it has no border, no shadow, and sits on the SAME white as the
            page itself, so there is nothing for a path that skips print media
            to bake in visibly — white space next to white space either way.
@@ -350,13 +350,20 @@ function ProformaInvoiceDocument({ id }) {
         /* Company footer pinned to the bottom of EVERY printed page rather
            than flowing after the signatures — which landed it mid-page on a
            short invoice and only on the last page of a multi-page one.
-           .pi-doc reserves clearance with padding-bottom so the last flowing
-           line can't collide with it. Screen keeps the plain in-flow footer.
+           Repeat only the footer clearance at each page break. The A4
+           margins already provide the top and side spacing.
            Matches the fixed footer QuotePDF got on 2026-08-27. */
         @media print {
           .pi-foot { position: fixed; left: 0; right: 0; bottom: 0; margin: 0;
             padding-top: 8px; background: #fff; }
-          .pi-doc { padding-bottom: 68px; }
+          .pi-doc { padding: 0 0 66px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+          .pi-meta-grid { margin: 10px 0 12px; }
+          .pi-words { margin: 8px 0 12px; }
+          .pi-bank, .pi-notes { margin-bottom: 12px; }
+          .pi-accent, .pi-head { margin-bottom: 10px; }
+          .pi-box, .pi-bank { padding-block: 8px; }
+          table.pi-lines td { padding-block: 5px; }
+          .pi-lineimg { max-width: 60px; }
         }
       `}</style>
 
