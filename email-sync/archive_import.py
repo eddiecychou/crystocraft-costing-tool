@@ -49,12 +49,15 @@ import mailbox
 import os
 import sys
 import time
+import tempfile
 
 import pypff
 
 from common import Firestore, load_customer_index, load_marketing_contact_index, load_env, match_and_upsert, sign_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get('OC_IMPORT_ROOT'):
+    HERE = os.path.join(os.environ['OC_IMPORT_ROOT'], 'email-sync')
 ARCHIVE_DIR = os.path.expanduser('~/Outlook Archives')
 PST_FILES = {'eddie': os.path.join(ARCHIVE_DIR, 'eddie.pst'), 'sales': os.path.join(ARCHIVE_DIR, 'sales.pst')}
 
@@ -79,13 +82,22 @@ BODY_MAX_CHARS = 4000  # matches common.MAX_BODY_CHARS; kept local to avoid an e
 def load_archive_state():
     path = os.path.join(HERE, 'archive_state.json')
     if os.path.exists(path):
-        return json.load(open(path))
+        with open(path) as stream:
+            return json.load(stream)
     return {'done': []}  # list of source ids already fully processed
 
 
 def save_archive_state(state):
-    with open(os.path.join(HERE, 'archive_state.json'), 'w') as f:
-        json.dump(state, f, indent=2)
+    fd, tmp = tempfile.mkstemp(dir=HERE, prefix='.archive-')
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(state, stream, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, os.path.join(HERE, 'archive_state.json'))
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 # ── PST → email.message.Message adapter ─────────────────────────────────
@@ -193,9 +205,10 @@ def process_pst(which, fs, customer_index, state, log, rescan=False, contact_ind
 
     log(f'{which}.pst: {len(folders)} folder(s) with messages to scan\n')
 
+    pending = state.setdefault('pending_pst', {})
     for folder_path, folder in folders:
         source_id = f'pst:{which}:{folder_path}'
-        if source_id in state['done'] and not rescan:
+        if source_id in state['done'] and source_id not in pending and not rescan:
             continue
 
         n = folder.get_number_of_sub_messages()
@@ -224,6 +237,13 @@ def process_pst(which, fs, customer_index, state, log, rescan=False, contact_ind
         log(f'[{folder_path}] {len(msgs)} readable of {n} ({skipped} skipped) in {time.time()-t0:.0f}s — matching...')
         match_and_upsert(fs, customer_index, msgs, source=f'pst:{which}', log=log, contact_index=contact_index)
 
+        if skipped:
+            # Keep any prior successful checkpoint, but pending takes precedence.
+            pending[source_id] = skipped
+            save_archive_state(state)
+            log(f'[{folder_path}] {skipped} unreadable, pending next archive scan')
+            continue
+        pending.pop(source_id, None)
         if source_id not in state['done']:
             state['done'].append(source_id)
         save_archive_state(state)
@@ -298,6 +318,13 @@ def main():
         for which in which_list:
             process_pst(which, fs, customer_index, state, log, rescan=args.rescan, contact_index=contact_index)
 
+    if args.pst or args.all:
+        pending = state.get('pending_pst', {})
+        remaining = sum(n for source, n in pending.items()
+                        if args.all or source.startswith(f'pst:{args.pst}:'))
+        if remaining:
+            log(f'Partial archive pass: {remaining} unreadable PST messages pending')
+            raise SystemExit(42)  # dedicated partial status for the weekly scheduler
     log('\nDone.')
 
 

@@ -19,10 +19,12 @@ LOG="rescan_$(date +%Y%m%d_%H%M%S).log"
   echo "=== Weekly rescan started $(date) ==="
   "$PYTHON" sync.py --rescan
   echo "--- sync.py done, starting archive_import.py ---"
-  "$PYTHON" archive_import.py --rescan --all
-  echo "=== Weekly rescan finished $(date) ==="
+  status=0
+  "$PYTHON" archive_import.py --rescan --all || status=$?
+  echo "=== Weekly rescan finished $(date) archive status $status ==="
 } > "$LOG" 2>&1
 
 # Keep the 8 most recent logs, prune older ones — this runs unattended for
 # months at a time with nobody rotating logs by hand.
 ls -t rescan_*.log 2>/dev/null | tail -n +9 | xargs -I{} rm -f {}
+exit "$status"
