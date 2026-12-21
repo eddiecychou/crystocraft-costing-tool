@@ -9,7 +9,7 @@ import { applyForAccountGoogle, VERIFIED_GOOGLE_MESSAGE } from '../portalInviteA
 
 function Shell({ children }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ivory px-4">
+    <div className="oc-auth min-h-screen flex items-center justify-center bg-ivory px-4">
       <div className="card w-full max-w-sm p-8">{children}</div>
     </div>
   )

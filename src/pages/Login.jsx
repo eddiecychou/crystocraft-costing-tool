@@ -279,7 +279,7 @@ export default function Login() {
 
 function Shell({ children }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ivory px-4 py-8">
+    <div className="oc-auth min-h-screen flex items-center justify-center bg-ivory px-4 py-8">
       <div className="w-full max-w-sm">
         <div className="card p-8">
           <div className="mb-8 text-center">

@@ -18,7 +18,7 @@ const MIN_PASSWORD_LENGTH = 8
 
 function Shell({ children }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ivory px-4">
+    <div className="oc-auth min-h-screen flex items-center justify-center bg-ivory px-4">
       <div className="card w-full max-w-sm p-8">
         <div className="mb-8 text-center">
           <img src={logo} alt="Crystocraft" className="h-10 w-auto mx-auto" />

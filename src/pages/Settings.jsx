@@ -72,16 +72,14 @@ export default function Settings() {
       {/* Page header + top-level tabs */}
       <div className="px-4 md:px-6 pt-4 md:pt-6 pb-0 border-b border-ivory-dark">
         <h1 className="text-xl md:text-2xl mb-4">Settings</h1>
-        <div className="flex gap-0">
+        <div role="group" aria-label="Settings sections" className="settings-tabs grid grid-cols-2 min-[480px]:grid-cols-3 xl:grid-cols-6 gap-1 pb-2">
           {TABS.map(t => (
             <button
               key={t.v}
+              type="button"
+              aria-pressed={tab === t.v}
               onClick={() => setTab(t.v)}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
- tab === t.v
-                  ? 'border-brand-600 text-brand-600'
-                  : 'border-transparent text-ink-60 hover:text-ink'
-              }`}
+              className="min-h-11 min-w-0 px-2 py-2 text-sm font-medium border-b-2 border-transparent text-ink-60 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1"
             >
               {t.label}
             </button>

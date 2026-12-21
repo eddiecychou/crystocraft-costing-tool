@@ -436,23 +436,87 @@
   .quote-tier-actions button { @apply flex items-center justify-center h-10 w-10 opacity-100; }
 }
 
-/* Signed-in staff only. Preserve print colours, product swatches and status indicators. */
+/* Shared screen palette. Document and print routes keep their own styles.
+   Preserve semantic status colours, crystal swatches and monospaced codes. */
 @media screen {
-  .oc-admin {
+  :is(.oc-admin, .oc-auth, .buyer-shop) {
     --oc-deep: #091d39;
     --oc-blue: #375c83;
     --oc-action: #103464;
+    --oc-hover: #1d4980;
+    --oc-paper: #f3f0e9;
+    --oc-tint: #eaf1f8;
+    --oc-line: #cbd6e1;
     --oc-garnet: #702639;
+    --oc-text: #182c44;
+    --oc-secondary: #465d76;
+    --oc-body: 'Work Sans', system-ui, sans-serif;
+    --oc-display: Georgia, 'Times New Roman', serif;
     --color-bronze: var(--oc-blue);
     --color-sapphire: var(--oc-action);
-    background-color: #f3f0e9;
-    color: #182c44;
+    background-color: var(--oc-paper);
+    color: var(--oc-text);
+    font-family: var(--oc-body);
   }
+
+  /* Keep the compact sizing of staff section labels and data tables. */
+  :where(.oc-admin, .oc-auth, .buyer-shop) :is(h1,h2,h3,h4,h5,h6) {
+    font-family: var(--oc-body);
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) h1,
+  :is(.oc-auth, .buyer-shop) :is(h2,h3):not(.eyebrow) {
+    font-family: var(--oc-display);
+    text-transform: none;
+    letter-spacing: -.022em;
+    line-height: 1.16;
+    overflow-wrap: anywhere;
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) h1:not(.text-white),
+  :is(.oc-auth, .buyer-shop) :is(h2,h3):not(.eyebrow,.text-white) { color: var(--oc-deep); }
+  :where(.oc-admin, .oc-auth, .buyer-shop) .text-ink { color: var(--oc-text); }
+  :where(.oc-admin, .oc-auth, .buyer-shop) .text-ink-80 { color: #394b60; }
+  :where(.oc-admin, .oc-auth, .buyer-shop) :is(.text-ink-60,.text-ink-70,.label) { color: var(--oc-secondary); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) :is(.text-bronze,.text-gold,.eyebrow) { color: var(--oc-blue); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) :is(.mosaic-grid,.bg-ivory,.input:disabled) { background-color: var(--oc-paper); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .facet-divider-glyph { background-color: var(--oc-garnet); }
+
+  :is(.oc-admin, .oc-auth, .buyer-shop) :is(.btn-primary,.tag-active),
+  :is(.oc-admin, .oc-auth, .buyer-shop) :is(button,a):where(.text-white):is(.bg-ink,.bg-brand-600) {
+    background-color: var(--oc-action);
+    border-color: var(--oc-action);
+    color: white;
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .btn-primary:not(:disabled):hover { background-color: var(--oc-hover); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .btn-secondary {
+    color: var(--oc-action);
+    border-color: var(--oc-line);
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .btn-secondary:not(:disabled):hover { background-color: var(--oc-tint); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) :is(.btn-primary,.btn-secondary,.btn-outline,.btn-ghost):focus {
+    --tw-ring-color: var(--oc-blue);
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .input:not([aria-invalid="true"]):focus {
+    --tw-ring-color: var(--oc-blue);
+    border-color: var(--oc-blue);
+  }
+  :is(.oc-admin, .oc-auth, .buyer-shop) input { accent-color: var(--oc-action); }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .input::placeholder { color: #637284; }
+
+  .oc-auth .card { border-color: var(--oc-line); }
+  .oc-auth .text-brand-600 { color: var(--oc-garnet); }
+  .oc-auth a:hover { color: var(--oc-action); }
+  .oc-auth :is(a,button):focus-visible { outline: 2px solid var(--oc-blue); outline-offset: 3px; }
+  .oc-auth :is(.bg-ivory-dark,.hover\:bg-ivory-dark:hover) { background-color: var(--oc-tint); }
+  .oc-auth .border-ivory-dark { border-color: var(--oc-line); }
+  .oc-auth button:not(.absolute) { min-height: 44px; }
+  @media (max-width: 767px) {
+    .oc-auth .input { font-size: 16px; }
+  }
+
   .oc-admin > aside,
   .oc-admin > [data-print-shell] > :is(header,nav) {
     background-color: var(--oc-deep);
     color: white;
-    font-family: 'Work Sans', system-ui, sans-serif;
   }
   .oc-admin > aside [class*="text-ivory/"],
   .oc-admin > [data-print-shell] > :is(header,nav) [class*="text-ivory/"] {
@@ -461,33 +525,17 @@
   .oc-admin > aside nav a:not([aria-current]):hover,
   .oc-admin > [data-print-shell] > nav :is(a,button):hover { color: white; }
   .oc-admin > aside nav a[aria-current="page"] {
-    background-color: #1d4980;
+    background-color: var(--oc-hover);
     box-shadow: inset 3px 0 #b3d7ed;
   }
   .oc-admin > [data-print-shell] > nav :is(a[aria-current="page"],button.text-white) {
     background-color: var(--oc-action);
     box-shadow: inset 0 3px #b3d7ed;
   }
-  .oc-admin :is(.btn-primary,.tag-active) {
-    background-color: var(--oc-action);
-    border-color: var(--oc-action);
-    --tw-ring-color: var(--oc-blue);
-  }
-  .oc-admin .btn-primary:enabled:hover { background-color: #1d4980; }
-  .oc-admin .btn-secondary { color: var(--oc-action); border-color: #cbd6e1; }
-  .oc-admin .btn-secondary:enabled:hover { background-color: #eaf1f8; }
-  .oc-admin :is(.text-bronze,.text-gold,.eyebrow) { color: var(--oc-blue); }
-  .oc-admin .facet-divider-glyph { background-color: var(--oc-garnet); }
-  .oc-admin .dashboard-workbench > header h1 {
-    color: var(--oc-deep);
-    font-family: Georgia, 'Times New Roman', serif;
-    letter-spacing: -.02em;
-    text-transform: none;
-  }
-  .oc-admin .dashboard-workbench :is(.text-ink-60,.label) { color: #465d76; }
   .oc-admin .dashboard-workbench .text-brand-600 { color: var(--oc-garnet); }
-  .oc-admin .dashboard-workbench .input:not([aria-invalid="true"]):focus {
-    --tw-ring-color: var(--oc-blue);
-    border-color: var(--oc-blue);
+  .oc-admin .settings-tabs button[aria-pressed="true"] {
+    color: var(--oc-action);
+    border-color: var(--oc-action);
+    background-color: var(--oc-tint);
   }
 }

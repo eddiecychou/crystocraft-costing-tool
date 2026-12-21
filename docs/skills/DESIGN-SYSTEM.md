@@ -1,4 +1,15 @@
-# Design System — the spec of what's actually shipped (V2.5)
+# Crystocraft screen design system
+
+## Shared appearance for staff, customers and account access
+
+The screen rules at the end of `src/index.css` take precedence over the older palette and typography below. Keep new screens inside the existing `.oc-admin`, `.buyer-shop` or `.oc-auth` layout. Buyer-specific layout rules in `src/customer/storefront.css` consume the same variables.
+
+- Use Georgia for page titles. Use Work Sans for body copy, controls and compact staff section headings. Keep code and number alignment intact.
+- Use `--oc-paper` for cream surfaces, `--oc-deep` for titles, `--oc-action` for primary controls and `--oc-blue` for secondary labels. Reserve `--oc-garnet` for small accents.
+- Preserve status colours, product swatches and print branding. Use shared button and input classes. Check the sign-in and registration states, staff and buyer views, and keyboard focus at desktop and phone widths.
+- The six Settings sections wrap in a two, three or six column grid. Check that every button remains visible without horizontal scrolling at 320 and 390 pixels, including Schema Audit and Component Codes.
+
+## Base styles and historical V2.5 reference
 
 > The written spec of the Crystocraft Design System **as it exists in code today**,
 > extracted from `tailwind.config.js` + `src/index.css`. This is the baseline any
