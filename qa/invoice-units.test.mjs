@@ -60,7 +60,7 @@ const stubs={
    if (action === 'si_status') return {status:body.no===f.voidedSi?'void':'issued'};
    throw Error('Unexpected fictional document request');
  }`,
- firebase:'export const db={},storage={};export const authHeader=async()=>{throw Error("No live requests")}',
+ firebase:'export const authedUser=async()=>null;export const db={},storage={};export const authHeader=async()=>{throw Error("No live requests")}',
  firestore:`const f=()=>globalThis.__invoiceFixture;export const doc=(...a)=>Object.assign(a,{id:typeof a.at(-1)==='string'?a.at(-1):'qa-new-line'});export const collection=(...a)=>a;export const query=(...a)=>a;export const orderBy=()=>{};export const where=()=>{};
  export {getDocs as getDocsFromServer};export const getDoc=async p=>({id:'qa-order',exists:()=>p.includes('orders')&&!f().missingOrder,data:()=>f().order});
  export const getDocFromServer=async p=>{const snap=await getDoc(p);const value=f().serverOrders?.length?f().serverOrders.shift():snap.data();return{...snap,data:()=>value}};
@@ -74,7 +74,12 @@ const stubs={
    commit:async()=>{for(const data of headers){f().writes.push(data);f().order={...f().order,...data}}}
  }};`,
  customer:'export const loadCustomers=async()=>[];export const useCustomers=()=>({customers:[]});export const primaryContact=()=>null;export const contactAddress=()=>"";export const saveCustomer=async()=>{throw Error("No customer creation")}',
- bankAccounts:'export const listBankAccounts=async()=>[];export const accountForCurrency=()=>null;export const formatBankDetails=()=>""',
+ bankAccounts:`export {accountForCurrency,formatBankDetails} from 'real-bank-helpers'
+ export async function listBankAccounts(opts){
+   const f=globalThis.__invoiceFixture
+   if(f.bankError) throw Error('Unavailable')
+   return f.banks?.(opts) || []
+ }`,
  criticalComponents:'export const buildProductIndex=()=>({});export const matchProductCode=()=>null',
  customerOrderHistoryApi:'export const myOcInvoiceDetail=(id,no)=>globalThis.__customerInvoice(id,no); export const myInvoiceDetail=async code=>({header:{code,amount:code==="RETURN"?-10:code==="ADJUSTED"?8:10,currency:"USD",status:code==="VOID"?"VOID":"CONFIRMED"},lines:[{item_code:"ERP",description:"Historical unit unavailable",qty:code==="RETURN"?-5:5,unit_price:2,amount:code==="RETURN"?-10:10}]})',
  router:`import React from 'react';export const useParams=()=>globalThis.__invoiceParams;export const useNavigate=()=>to=>globalThis.__invoiceFixture.destination=to;export const useSearchParams=()=>[new URLSearchParams(globalThis.__invoiceParams.search)];export const Link=({to,children,...props})=>React.createElement('a',{href:to,...props},children)`,
@@ -92,6 +97,7 @@ before(async()=>{
  scratch=await mkdtemp(join(tmpdir(),'oc-invoice-units-'))
  await build({stdin:{contents:`export {default as pi} from './src/pages/ProformaInvoicePrint.jsx';export {default as sales} from './src/pages/SalesInvoicePrint.jsx';export {default as registry} from './src/pages/UcRegistry.jsx';export {default as customer} from './src/customer/CustomerInvoicePrint.jsx';export {default as form} from './src/pages/ShipmentForm.jsx';export {LINE_TYPES,lineTypeOf,isPackable,normOrder,validateOrder,computeOrderTotals} from './src/shipping.js';export {invoicePaymentTotals} from './src/invoicePayments.js'`,resolveDir:rootDir},outfile:join(scratch,'pages.mjs'),bundle:true,platform:'node',format:'esm',jsx:'automatic',plugins:[{name:'invoice-network-boundaries',setup(b){
   b.onResolve({filter:/^(react(?:\/.*)?|exceljs|lucide-react)$/},a=>({path:require.resolve(a.path),external:true}))
+  b.onResolve({filter:/^real-bank-helpers$/},()=>({path:join(rootDir,'src/bankAccounts.js')}))
   b.onResolve({filter:/react-router-dom/},()=>({path:'router',namespace:'mock'}))
   b.onResolve({filter:/firebase\/firestore/},()=>({path:'firestore',namespace:'mock'}))
   b.onResolve({filter:/firebase\/storage/},()=>({path:'storage',namespace:'mock'}))
@@ -638,4 +644,63 @@ test('PI print and Excel show only the chosen gift configuration and its final u
    assert.notEqual(ws.getCell('B8').value,'Pouch')
   })
  }finally{fixture.lines=saved}
+})
+
+test('Sales print options switch the entire remittance block and reset on reopen', async () => {
+ const original = structuredClone(fixture.order)
+ const requests = []
+ const base = {active:true, currency:'HKD', bank_name:'Example Bank', notes:'Private QA'}
+ fixture.banks = opts => {
+  requests.push(opts)
+  return [
+   {...base,id:1,account_no:'QA-838',reference_note:'Quote invoice number'},
+   {...base,id:2,account_no:'QA-111',is_default:true,payment_methods:'FPS'},
+   {...base,id:3,account_no:'QA-222',currency:'USD'},
+   {...base,id:4,account_no:'QA-333',active:false},
+  ]
+ }
+ try {
+  await withPage('sales', async host => {
+   const select = host.querySelector('#si-bank')
+   const receipt = host.querySelector('.si-receipt input')
+   const totals = host.querySelector('.si-totals').textContent
+   assert.deepEqual(requests,[{currency:'HKD',activeOnly:true}])
+   assert.equal(select.value,'2')
+   assert.equal(select.options.length,2)
+   assert.match(host.querySelector('.si-bank').textContent,/QA-111.*FPS/s)
+   assert.match(host.textContent,/RECEIVED BY/)
+   await act(async()=>{
+    select.value='1'
+    select.dispatchEvent(new dom.window.Event('change',{bubbles:true}))
+    receipt.click()
+   })
+   assert.match(host.querySelector('.si-bank').textContent,/QA-838.*Quote invoice number/s)
+   assert.doesNotMatch(host.querySelector('.si-bank').textContent,/QA-111|FPS|Private QA/)
+   assert.doesNotMatch(host.textContent,/RECEIVED BY/)
+   assert.match(host.textContent,/ISSUED BY/)
+   assert.equal(host.querySelector('.si-totals').textContent,totals)
+   const before = printed
+   await act(async()=>host.querySelector('.print-btn').click())
+   assert.equal(printed,before+1)
+  })
+  await withPage('sales',async host=>{
+   assert.equal(host.querySelector('#si-bank').value,'2')
+   assert.match(host.textContent,/RECEIVED BY/)
+  })
+  assert.deepEqual(fixture.order,original)
+ } finally { delete fixture.banks }
+})
+
+test('Sales print warns when bank details are absent or unavailable', async () => {
+ try {
+  for(const failed of [false,true]){
+   fixture.bankError=failed
+   await withPage('sales',async host=>{
+    assert.ok(host.querySelector('#si-bank').disabled)
+    assert.match(host.textContent,failed ? /Bank details unavailable/ : /No active account/)
+    assert.equal(host.querySelector('.si-bank'),null)
+    assert.match(host.textContent,/print without bank details/)
+   })
+  }
+ } finally { delete fixture.bankError }
 })

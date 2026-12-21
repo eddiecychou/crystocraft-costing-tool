@@ -49,7 +49,10 @@ function InvoiceDocument({ id, requestedSi }) {
   const [order, setOrder] = useState(null)
   const [lines, setLines] = useState([])
   const [customer, setCustomer] = useState(null)
-  const [bank, setBank] = useState(null)
+  const [banks, setBanks] = useState([])
+  const [bankId, setBankId] = useState('')
+  const [bankUnavailable, setBankUnavailable] = useState(false)
+  const [showReceivedBy, setShowReceivedBy] = useState(true)
   // Same chop as the Proforma Invoice — one asset (Settings → Quote branding),
   // so every document the customer receives from us carries the same signature
   // rather than needing its own upload to go stale independently.
@@ -93,9 +96,12 @@ function InvoiceDocument({ id, requestedSi }) {
         setLines(ls)
         setCustomer(customers.find((c) => c.id === o.customer_id) || null)
         try {
-          const accounts = await listBankAccounts()
-          if (alive) setBank(accountForCurrency(accounts || [], o.currency))
-        } catch { /* non-admin: print without the remittance block */ }
+          const currency = o.currency?.trim().toUpperCase()
+          const accounts = currency ? await listBankAccounts({ currency, activeOnly: true }) : []
+          if (alive) setBanks(accounts.filter(a => a.active && a.currency === currency))
+        } catch {
+          if (alive) setBankUnavailable(true)
+        }
         // Missing/unreadable chop prints an unstamped invoice, not a failed page.
         try {
           const snap = await getDoc(doc(db, 'settings', 'quote_branding'))
@@ -153,14 +159,15 @@ function InvoiceDocument({ id, requestedSi }) {
   const colCount = hasImages ? 7 : 6
   const dest = order.destination || {}
   const destText = [dest.city, dest.country].filter(Boolean).join(', ')
+  // Choices belong to this keyed print view only. Never merge fields across banks.
+  const bank = bankId ? banks.find(a => String(a.id) === bankId) : accountForCurrency(banks, cur)
   const bankBlock = formatBankDetails(bank)
-  const currencyMismatch = bank && bank.currency && bank.currency !== cur
 
   return (
     <div className="si-doc">
       <style>{`
         @page { size: A4 portrait; margin: 1.8cm; }
-        @media print { body { margin: 0; } .print-btn, .si-warn { display: none !important; } }
+        @media print { body { margin: 0; } .si-options, .print-btn, .si-warn { display: none !important; } }
         /* Plain white, unconditionally — not gated behind @media print and not
            wrapped in a CARD (max-width/box-shadow/border, a different colour
            behind it). A card needs @media print to strip it back to a flat
@@ -179,7 +186,17 @@ function InvoiceDocument({ id, requestedSi }) {
         .si-doc { font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a1a; font-size: 10.5px; line-height: 1.45;
           background: #fff; padding: 32px clamp(16px, 5vw, 48px); }
         .si-doc * { box-sizing: border-box; }
-        .print-btn { display: block; margin: 0 auto 18px; padding: 9px 26px; background: #1a1a1a; color: #fff;
+        .si-options { max-width: 740px; margin: 0 auto 24px; padding: 16px; background: #f3f0e9;
+          color: #37383c; font: 14px/1.45 'Work Sans', system-ui, sans-serif; }
+        .si-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+        .si-controls select { flex: 1 1 260px; min-width: 0; width: 100%; min-height: 44px; font-size: 16px;
+          padding: 6px; background: white; border: 1px solid #d5d5d8; }
+        .si-receipt { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+        .si-receipt input { width: 16px; height: 16px; accent-color: #48494f; }
+        .si-options p { margin: 6px 0 14px; font-size: 13px; color: #54555c; }
+        .si-options .print-btn { min-height: 44px; background: #48494f; }
+        .si-options .print-btn:last-child { background: white; color: #37383c; border: 1px solid #d5d5d8; }
+        .print-btn { display: block; margin: 0; padding: 9px 26px; background: #1a1a1a; color: #fff;
           border: none; border-radius: 6px; cursor: pointer; font-size: 13px; letter-spacing: .02em; }
         .si-warn { max-width: 640px; margin: 0 auto 16px; padding: 8px 12px; border-radius: 6px; font-size: 11px; text-align: center; }
         .si-warn.amber { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; }
@@ -263,8 +280,29 @@ function InvoiceDocument({ id, requestedSi }) {
         .si-foot .nm { font-weight: 600; color: #555; }
       `}</style>
 
-      <button className="print-btn" onClick={() => exportActiveInvoice(() => window.print())}>Print / Save as PDF</button>
-      <button className="print-btn" onClick={() => exportActiveInvoice(() => downloadOrderInvoiceExcel(order, lines, 'sales', { subtotal, chargesTotal, discountAmount, total }))}>Download Excel</button>
+      <section className="si-options" aria-label="Invoice print options">
+        <div className="si-controls">
+          <label htmlFor="si-bank">Bank account ({cur})</label>
+          <select id="si-bank" value={bank?.id ?? ''} disabled={!banks.length}
+            onChange={e => setBankId(e.target.value)}>
+            {!banks.length && <option value="">{bankUnavailable ? 'Bank details unavailable' : 'No active account'}</option>}
+            {banks.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.label || a.bank_name} · {a.account_no || a.iban || a.beneficiary}{a.is_default ? ' (default)' : ''}
+              </option>
+            ))}
+          </select>
+          <label className="si-receipt">
+            <input type="checkbox" checked={showReceivedBy} onChange={e => setShowReceivedBy(e.target.checked)} />
+            Show “Received by”
+          </label>
+        </div>
+        <p>{!bankBlock && 'This invoice will print without bank details. '}These options apply only to this printout or PDF.</p>
+        <div className="si-controls">
+          <button className="print-btn" onClick={() => exportActiveInvoice(() => window.print())}>Print / Save as PDF</button>
+          <button className="print-btn" onClick={() => exportActiveInvoice(() => downloadOrderInvoiceExcel(order, lines, 'sales', { subtotal, chargesTotal, discountAmount, total }))}>Download Excel</button>
+        </div>
+      </section>
 
       {/* An invoice with no number is not an invoice — say so before it is sent,
           not after the customer asks what to quote on the remittance. */}
@@ -283,13 +321,6 @@ function InvoiceDocument({ id, requestedSi }) {
           this document to the books. Allocate one on the order before sending.
         </div>
       )}
-      {currencyMismatch && (
-        <div className="si-warn amber">
-          This invoice is in <strong>{cur}</strong> but the bank account shown is in <strong>{bank.currency}</strong>.
-          Set a default {cur} account in Settings → Bank Accounts before sending.
-        </div>
-      )}
-
       <div className="si-accent" />
 
       <div className="si-head">
@@ -450,10 +481,12 @@ function InvoiceDocument({ id, requestedSi }) {
             </div>
             <div className="line">ISSUED BY · {issuer.name}</div>
           </div>
-          <div>
-            <div className="space" />
-            <div className="line">RECEIVED BY · {order.customer_name || '—'}</div>
-          </div>
+          {showReceivedBy && (
+            <div>
+              <div className="space" />
+              <div className="line">RECEIVED BY · {order.customer_name || '—'}</div>
+            </div>
+          )}
         </div>
 
         <div className="si-foot">
