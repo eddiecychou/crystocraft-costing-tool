@@ -185,6 +185,8 @@ function InvoiceDocument({ id, requestedSi }) {
            with no breathing room at all.) */
         .si-doc { font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a1a; font-size: 10.5px; line-height: 1.45;
           background: #fff; padding: 32px clamp(16px, 5vw, 48px); }
+        /* A4 already has 18 mm margins. Keep the preview padding off the printed page. */
+        @media print { .si-doc { padding: 0; } }
         .si-doc * { box-sizing: border-box; }
         .si-options { max-width: 740px; margin: 0 auto 24px; padding: 16px; background: #f3f0e9;
           color: #37383c; font: 14px/1.45 'Work Sans', system-ui, sans-serif; }
