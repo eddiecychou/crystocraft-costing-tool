@@ -38,6 +38,7 @@ Usage:
   python3 archive_import.py --pst eddie          # eddie.pst only
   python3 archive_import.py --pst sales          # sales.pst only
   python3 archive_import.py --all                # everything
+  python3 archive_import.py --all --rescan       # also reconcile headerless Sent mail
 
 Reads email-sync/.env (same as sync.py).
 """
@@ -52,6 +53,8 @@ import time
 import tempfile
 
 import pypff
+
+from pst_recovery import SENT, SentIndex, message_id, resolve
 
 from common import Firestore, load_customer_index, load_marketing_contact_index, load_env, match_and_upsert, sign_in
 
@@ -179,14 +182,14 @@ def walk_pst_folder(folder, path=''):
         yield from walk_pst_folder(folder.get_sub_folder(i), here)
 
 
-def process_pst(which, fs, customer_index, state, log, rescan=False, contact_index=None):
+def process_pst(which, fs, customer_index, state, log, rescan=False, contact_index=None, sent_index=None):
     path = PST_FILES[which]
     if not os.path.exists(path):
         log(f'[skip] {path} not found')
         return
 
     pst = pypff.file()
-    pst.open(path)
+    pst.open(path, 'r')
     root = pst.get_root_folder()
 
     # collect leaf folders up front so each is its own resumable/checkpointed unit
@@ -214,10 +217,15 @@ def process_pst(which, fs, customer_index, state, log, rescan=False, contact_ind
         n = folder.get_number_of_sub_messages()
         msgs = []
         skipped = 0
+        headerless = []
+        recover_sent = sent_index is not None and folder_path.split('/')[-1].lower() in SENT
         t0 = time.time()
         for i in range(n):
             try:
                 pff_msg = folder.get_sub_message(i)
+                if recover_sent and not pff_msg.get_transport_headers():
+                    headerless.append(i)
+                    continue
                 msg = pst_to_email_message(pff_msg)
             except OSError:
                 # pst_to_email_message already guards the specific properties
@@ -234,7 +242,26 @@ def process_pst(which, fs, customer_index, state, log, rescan=False, contact_ind
             if (i + 1) % 5000 == 0:
                 log(f'  [{folder_path}] read {i + 1}/{n}...')
 
-        log(f'[{folder_path}] {len(msgs)} readable of {n} ({skipped} skipped) in {time.time()-t0:.0f}s — matching...')
+        if headerless:
+            # The mbox stage has already processed all canonical copies.
+            # Only enqueue unique, reconstructable messages from this PST.
+            existing = {message_id(m.get('Message-ID', '')) for m in msgs}
+
+            def enqueue(item, mid, method, msg):
+                if msg is not None and mid not in existing:
+                    msgs.append(msg)
+                    existing.add(mid)
+
+            try:
+                counts = resolve(folder, headerless, path, sent_index, enqueue)
+            except (OSError, AttributeError, ValueError) as exc:
+                # Missing native recipient support must not restart a weekly pass.
+                log(f'Outlook reader unavailable ({type(exc).__name__}), keeping items pending')
+                counts = {'pending': len(headerless)}
+            skipped += counts['pending']
+            log(f'[{folder_path}] Outlook recovery: {dict(counts)}')
+        log(f'[{folder_path}] {n-skipped} readable of {n} ({skipped} skipped) in '
+            f'{time.time()-t0:.0f}s — matching {len(msgs)} after deduplication...')
         match_and_upsert(fs, customer_index, msgs, source=f'pst:{which}', log=log, contact_index=contact_index)
 
         if skipped:
@@ -251,7 +278,7 @@ def process_pst(which, fs, customer_index, state, log, rescan=False, contact_ind
     pst.close()
 
 
-def process_mbox(fs, customer_index, state, log, rescan=False, contact_index=None):
+def process_mbox(fs, customer_index, state, log, rescan=False, contact_index=None, sent_index=None):
     mbox_dirs = sorted(glob.glob(os.path.join(ARCHIVE_DIR, '*.mbox')))
     for mbox_dir in mbox_dirs:
         mbox_file = os.path.join(mbox_dir, 'mbox')
@@ -262,11 +289,13 @@ def process_mbox(fs, customer_index, state, log, rescan=False, contact_index=Non
             continue
 
         log(f'\n{os.path.basename(mbox_dir)}...')
-        mb = mailbox.mbox(mbox_file)
+        mb = mailbox.mbox(mbox_file, create=False)
         msgs = []
         n = len(mb)
         for i, msg in enumerate(mb):
             msgs.append(msg)
+            if sent_index is not None and os.path.basename(mbox_dir).lower().startswith('sent'):
+                sent_index.add(msg, (mbox_file, i))
             if (i + 1) % 5000 == 0:
                 log(f'  read {i + 1}/{n}...')
 
@@ -311,12 +340,16 @@ def main():
 
     state = load_archive_state()
 
+    # Only a full scan guarantees the index covers the same imported mail.
+    sent_index = SentIndex() if args.all and args.rescan else None
     if args.mbox or args.all:
-        process_mbox(fs, customer_index, state, log, rescan=args.rescan, contact_index=contact_index)
+        process_mbox(fs, customer_index, state, log, rescan=args.rescan,
+                     contact_index=contact_index, sent_index=sent_index)
     if args.pst or args.all:
         which_list = [args.pst] if args.pst else ['eddie', 'sales']
         for which in which_list:
-            process_pst(which, fs, customer_index, state, log, rescan=args.rescan, contact_index=contact_index)
+            process_pst(which, fs, customer_index, state, log, rescan=args.rescan,
+                        contact_index=contact_index, sent_index=sent_index)
 
     if args.pst or args.all:
         pending = state.get('pending_pst', {})
