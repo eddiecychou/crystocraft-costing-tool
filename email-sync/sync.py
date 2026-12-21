@@ -37,6 +37,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
+from draft_replies import record_replies
 from common import Firestore, load_customer_index, load_marketing_contact_index, load_env, match_and_upsert, sign_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -124,10 +125,13 @@ def main():
     M.login(env['IMAP_USER'], env['IMAP_PASS'])
 
     all_new_msgs = []
+    inbox = []
     for folder in FOLDERS:
         print(f'Fetching {folder}...')
         last_uid = state['uids'].get(folder, 0)
         msgs, new_last_uid = fetch_new_messages(M, folder, last_uid, rescan=args.rescan)
+        if folder == 'INBOX':
+            inbox = msgs
         all_new_msgs.extend(msgs)
         # Still advance the checkpoint on a rescan (to whatever's newest seen)
         # so the next NORMAL run continues incrementally rather than re-doing
@@ -140,6 +144,9 @@ def main():
     print(f'\n{len(all_new_msgs)} new message(s) total. Matching against customers and marketing_contacts...')
     match_and_upsert(fs, customer_index, all_new_msgs, source='imap', contact_index=contact_index)
 
+    # Weekly rescans also reconcile replies imported before this feature or
+    # before a sender finished saving the outbound Message-ID.
+    print(f'Daily Drafts replies detected: {record_replies(fs, inbox)}')
     save_state(state)
 
     # Last-sync stamp, readable by the app (CustomerDetail.jsx's Email Summary

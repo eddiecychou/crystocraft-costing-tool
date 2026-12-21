@@ -98,3 +98,23 @@ test('failed CRM logging retains the original retry behaviour and does not claim
   assert.equal(calls('markDraftReplied').length, 2); assert.equal(calls('addInteraction').length, 2)
   assert.match(cards()[0].textContent, /Replied via Personal WhatsApp/)
 })
+
+test('SMTP hides missing event indicators and shows an automatic CC reply without manual writes', async () => {
+  f.sent = [
+    { ...f.sent[0], engagement: {}, sentVia: 'smtp_eddie_uart', repliedAt: new Date(),
+      repliedChannel: 'Email', emailReplyRecipient: 'CC' },
+    { ...f.sent[1], engagement: {}, sentVia: 'SMTP' },
+  ]
+  await remount()
+  for (const row of cards()) {
+    assert.match(row.textContent, /Tracking unavailable/)
+    assert.doesNotMatch(row.textContent, /Delivered|Opened|Clicked|Bounced|Complained/)
+  }
+  assert.match(cards()[0].textContent, /Replied via Email \(CC\)/)
+  assert.ok([...cards()[0].querySelectorAll('span')].some(el =>
+    el.textContent.includes('Replied') && el.classList.contains('bg-green-50')))
+  assert.equal(btn(cards()[0], 'Log a reply'), undefined)
+  assert.ok(btn(cards()[1], 'Log a reply'))
+  assert.deepEqual(calls('markDraftReplied'), [])
+  assert.deepEqual(calls('addInteraction'), [])
+})

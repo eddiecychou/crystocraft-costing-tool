@@ -148,6 +148,32 @@ Flow: a free-text topic → `draftTopic()` → one master message →
 memory)` produces 10–20 **personalized** draft emails for review → an admin
 edits and approves each → `reviewDailyDraft()` queues or dispatches one via Resend.
 
+**Sent history and mailbox replies.** The INBOX pass in `email-sync/sync.py`
+checks direct replies before advancing the UID checkpoint. The weekly rescan
+also checks earlier messages within the existing 90-day window. A sender
+must save the actual email Message-ID as `sentMessageId` on a sent draft,
+with `customerEmail` and optional `cc`. An API receipt ID is insufficient.
+Missing IDs, ambiguous matches, automatic replies and unrelated senders do
+not mark a reply. Keep manual entry for other channels and unmatched email.
+The native Resend path currently stores a provider receipt on the queue,
+so those drafts require manual reply logging unless the RFC ID is supplied.
+
+A verified inbound match writes only `repliedAt`, `repliedChannel` and
+`emailReplyRecipient` (To or CC) with an update-time precondition. Do not
+duplicate the synced message body in marketing or create another interaction.
+The Sent view reads the result when next loaded. SMTP has no Resend activity
+feed. Missing events show Tracking unavailable and any real warnings remain.
+
+Release the Mac sync separately from Netlify. Check the active scheduler
+runtime root and merge only the reply changes, retaining import safety and
+existing folder configuration. Do not replace a patched runtime with the repo
+copy. Test via `python3 -B email-sync/test_draft_replies.py` and
+`node --test qa/daily-drafts-sent.test.mjs`. Use `matches` for read-only
+verification. `record_replies` writes to OC. To preview one historical match,
+run `python3 -B email-sync/draft_replies.py DRAFT_ID` in the configured sync
+runtime. With authorization, add `--apply` to reconcile only that draft.
+Neither mode changes the shared mailbox checkpoint.
+
 **Eligibility (who gets drafted):** `marketingContact.js` `markContactOutreach` /
 `blockContactOutreach(id, until)` flags; `campaigns.js` `eligibleContacts` /
 `eligibleRetailCustomers`. The shared shop customer `online-crystocraft-o07` and

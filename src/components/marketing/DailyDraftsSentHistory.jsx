@@ -26,6 +26,7 @@ export default function DailyDraftsSentHistory({
       {sentDrafts.map(d => {
         const isReplyOpen = replyFormOpenId === d.id
         const isBusy = busyId === d.id
+        const smtp = /^smtp(?:$|[_:-])/i.test(d.sentVia || '')
         return (
           <div key={d.id} className="card p-3 space-y-2">
             <div className="flex items-center justify-between gap-4">
@@ -35,9 +36,14 @@ export default function DailyDraftsSentHistory({
                   <SourceBadge source={d.source} />
                 </div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  {ENGAGEMENT_BADGES.map(({ key, label, Icon }) => (
+                  {smtp && (
+                    <span className="text-2xs text-ink-60" title="SMTP sends have no Resend tracking. Replies are checked during email sync.">
+                      Tracking unavailable (SMTP)
+                    </span>
+                  )}
+                  {ENGAGEMENT_BADGES.filter(({ key }) => !smtp || d.engagement?.[key]).map(({ key, label, Icon }) => (
                     <span key={key} className={`inline-flex items-center gap-1 text-2xs rounded-none px-1.5 py-0.5 ${
- d.engagement?.[key]
+                      d.engagement?.[key]
                         ? ((key === 'bounced' || key === 'complained') ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')
                         : 'bg-ivory text-platinum'
                     }`}>
@@ -45,8 +51,9 @@ export default function DailyDraftsSentHistory({
                     </span>
                   ))}
                   {d.repliedAt && (
-                    <span className="inline-flex items-center gap-1 text-2xs rounded-none px-1.5 py-0.5 bg-brand-50 text-brand-700">
+                    <span className="inline-flex items-center gap-1 text-2xs rounded-none px-1.5 py-0.5 bg-green-50 text-green-700">
                       <CheckCircle2 size={11} /> Replied{d.repliedChannel ? ` via ${d.repliedChannel}` : ''}
+                      {d.emailReplyRecipient === 'CC' && d.repliedChannel === 'Email' && ' (CC)'}
                     </span>
                   )}
                 </div>

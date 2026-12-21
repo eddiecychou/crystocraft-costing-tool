@@ -109,7 +109,7 @@ class Firestore:
         self.refresh_token_fn = refresh_token_fn
 
     def _req(self, method, path, body=None, params='', _retried=False):
-        url = f'{self.base}/{path}{params}'
+        url = self.base + (path if path == ':runQuery' else '/' + path) + params
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
             'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/json',

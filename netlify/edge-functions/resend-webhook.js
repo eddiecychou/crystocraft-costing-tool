@@ -3,8 +3,8 @@
 // the matching outreach_drafts doc. Resend has NO visibility into actual
 // replies — those arrive as a normal inbound email at sales@uart.com.hk
 // (forwarded to the owner), completely outside Resend — so this only ever
-// covers what Resend itself can see. Real reply tracking is a manual
-// "Mark as replied" toggle in DailyDrafts.jsx.
+// covers what Resend itself can see. The mailbox sync matches direct email replies.
+// Daily Drafts also allows manual logging for other channels.
 //
 // PUBLIC endpoint — Resend calls this, not a signed-in app user, so (same
 // posture as subscribe.js/unsubscribe.js) it authenticates the CALLER via a
