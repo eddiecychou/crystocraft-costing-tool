@@ -2,6 +2,8 @@
 
 ## Shared appearance for staff, customers and account access
 
+Cool Charcoal uses #37383C for headings and navigation, #48494F for actions and #5E5F67 for emphasis. Keep these near 4–5% HSL saturation. Use #F3F0E9 for cream and #674951 for small accents. The variable names retain compatibility with existing views.
+
 The screen rules at the end of `src/index.css` take precedence over the older palette and typography below. Keep new screens inside the existing `.oc-admin`, `.buyer-shop` or `.oc-auth` layout. Buyer-specific layout rules in `src/customer/storefront.css` consume the same variables.
 
 - Use Georgia for page titles. Use Work Sans for body copy, controls and compact staff section headings. Keep code and number alignment intact.

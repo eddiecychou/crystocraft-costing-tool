@@ -8,12 +8,12 @@
   .buyer-shop .buyer-mast { background: var(--oc-deep); }
   .buyer-shop .buyer-nav { justify-content: space-between; }
   .buyer-shop h1 { font-size: clamp(1.875rem, 3vw, 2.625rem); overflow-wrap: anywhere; }
-  .buyer-shop .eyebrow.text-gold { color: #b3d7ed; }
+  .buyer-shop .eyebrow.text-gold { color: #d9d9dc; }
   .buyer-shop :is(.text-brand-600,.text-brand-700,.hover\:text-brand-600:hover),
   .buyer-shop .group:hover .group-hover\:text-brand-600 { color: var(--oc-action); }
   .buyer-shop :is(.bg-brand-500,.bg-brand-600) { background: var(--oc-action); }
   .buyer-shop :is(.tag-active,.border-brand-500,.border-brand-600) { border-color: var(--oc-action); }
-  .buyer-shop :is(.border-brand-300,.border-brand-400) { border-color: #9cb5cf; }
+  .buyer-shop :is(.border-brand-300,.border-brand-400) { border-color: #b1b2b8; }
   .buyer-shop nav .bg-brand-500, .buyer-shop .rounded-full.bg-brand-600 { background-color: var(--oc-garnet); }
   .buyer-shop .bg-gold\/10.border-gold\/40 { background-color: var(--oc-paper); border-color: #deddd8; }
   .buyer-shop :is(.bg-brand-50,.hover\:bg-brand-50:hover),
@@ -49,7 +49,7 @@
   .buyer-intro .eyebrow::before { content: ''; width: 2rem; flex: none; height: 1px; background: currentColor; }
   .buyer-intro h1 { font-size: clamp(2.125rem, 4.25vw, 3.85rem); letter-spacing: -.031em; line-height: 1.1; margin: 1.1rem 0; }
   .buyer-intro em { display: block; font-size: .84em; color: var(--oc-blue); letter-spacing: -.026em; }
-  .buyer-summary { font-size: clamp(1rem, 1.18vw, 1.125rem); line-height: 1.52; max-width: 30em; text-wrap: pretty; color: #394b60; }
+  .buyer-summary { font-size: clamp(1rem, 1.18vw, 1.125rem); line-height: 1.52; max-width: 30em; text-wrap: pretty; color: #434449; }
   .buyer-intro .btn-primary { margin-top: 1.5rem; min-height: 50px; gap: 1rem; }
   .buyer-home > section:not(.buyer-hero) { padding-block: clamp(2.5rem, 4vw, 4.5rem); }
   .buyer-home > section > h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); }

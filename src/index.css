@@ -440,16 +440,16 @@
    Preserve semantic status colours, crystal swatches and monospaced codes. */
 @media screen {
   :is(.oc-admin, .oc-auth, .buyer-shop) {
-    --oc-deep: #091d39;
-    --oc-blue: #375c83;
-    --oc-action: #103464;
-    --oc-hover: #1d4980;
+    --oc-deep: #37383c;
+    --oc-blue: #5e5f67;
+    --oc-action: #48494f;
+    --oc-hover: #56575e;
     --oc-paper: #f3f0e9;
-    --oc-tint: #eaf1f8;
-    --oc-line: #cbd6e1;
-    --oc-garnet: #702639;
-    --oc-text: #182c44;
-    --oc-secondary: #465d76;
+    --oc-tint: #efeff0;
+    --oc-line: #d5d5d8;
+    --oc-garnet: #674951;
+    --oc-text: #2d2e32;
+    --oc-secondary: #54555c;
     --oc-body: 'Work Sans', system-ui, sans-serif;
     --oc-display: Georgia, 'Times New Roman', serif;
     --color-bronze: var(--oc-blue);
@@ -475,7 +475,7 @@
   :is(.oc-admin, .oc-auth, .buyer-shop) h1:not(.text-white),
   :is(.oc-auth, .buyer-shop) :is(h2,h3):not(.eyebrow,.text-white) { color: var(--oc-deep); }
   :where(.oc-admin, .oc-auth, .buyer-shop) .text-ink { color: var(--oc-text); }
-  :where(.oc-admin, .oc-auth, .buyer-shop) .text-ink-80 { color: #394b60; }
+  :where(.oc-admin, .oc-auth, .buyer-shop) .text-ink-80 { color: #434449; }
   :where(.oc-admin, .oc-auth, .buyer-shop) :is(.text-ink-60,.text-ink-70,.label) { color: var(--oc-secondary); }
   :is(.oc-admin, .oc-auth, .buyer-shop) :is(.text-bronze,.text-gold,.eyebrow) { color: var(--oc-blue); }
   :is(.oc-admin, .oc-auth, .buyer-shop) :is(.mosaic-grid,.bg-ivory,.input:disabled) { background-color: var(--oc-paper); }
@@ -501,7 +501,7 @@
     border-color: var(--oc-blue);
   }
   :is(.oc-admin, .oc-auth, .buyer-shop) input { accent-color: var(--oc-action); }
-  :is(.oc-admin, .oc-auth, .buyer-shop) .input::placeholder { color: #637284; }
+  :is(.oc-admin, .oc-auth, .buyer-shop) .input::placeholder { color: #6a6b74; }
 
   .oc-auth .card { border-color: var(--oc-line); }
   .oc-auth .text-brand-600 { color: var(--oc-garnet); }
@@ -521,17 +521,17 @@
   }
   .oc-admin > aside [class*="text-ivory/"],
   .oc-admin > [data-print-shell] > :is(header,nav) [class*="text-ivory/"] {
-    color: #b9cde2;
+    color: #cdcdd1;
   }
   .oc-admin > aside nav a:not([aria-current]):hover,
   .oc-admin > [data-print-shell] > nav :is(a,button):hover { color: white; }
   .oc-admin > aside nav a[aria-current="page"] {
     background-color: var(--oc-hover);
-    box-shadow: inset 3px 0 #b3d7ed;
+    box-shadow: inset 3px 0 #d9d9dc;
   }
   .oc-admin > [data-print-shell] > nav :is(a[aria-current="page"],button.text-white) {
     background-color: var(--oc-action);
-    box-shadow: inset 0 3px #b3d7ed;
+    box-shadow: inset 0 3px #d9d9dc;
   }
   .oc-admin .dashboard-workbench .text-brand-600 { color: var(--oc-garnet); }
   .oc-admin .settings-tabs button[aria-pressed="true"] {
