@@ -459,7 +459,8 @@
     font-family: var(--oc-body);
   }
 
-  /* Keep the compact sizing of staff section labels and data tables. */
+  /* Keep compact staff headings and sans-serif labels inside monospaced cells. */
+  :is(.oc-admin, .oc-auth, .buyer-shop) .font-sans,
   :where(.oc-admin, .oc-auth, .buyer-shop) :is(h1,h2,h3,h4,h5,h6) {
     font-family: var(--oc-body);
   }
