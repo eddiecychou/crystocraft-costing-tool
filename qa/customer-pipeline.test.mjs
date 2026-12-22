@@ -82,7 +82,7 @@ before(async()=>{
    :a.path.endsWith('customerActivityApi')?'export const fetchCustomerActivity=async()=>({customers:[],checkedAt:new Date().toISOString()});'
    :a.path.endsWith('customerWorkStages')?'export const saveCustomerWorkStages=async()=>{};'
    :a.path.endsWith('/firebase')?'export const db={};'
-   :a.path.endsWith('customerWorkItems')?'export const useCustomerWorkItems=()=>({items:globalThis.__dashboardWork||[],loading:false,error:""});export async function saveCustomerWorkItem(){};'
+   :a.path.endsWith('customerWorkItems')?'export const useCustomerWorkItems=()=>({projects:[],items:globalThis.__dashboardWork||[],loading:false,error:""});export async function saveCustomerWorkItem(){};'
    :a.path.endsWith('weeklySummary')?'export async function generateWeeklySummary(days){globalThis.__dashboardAiCalls.push(days);return {items:[]}};'
    :a.path.endsWith('customerPipeline')?'export async function savePipelineDecision(){};export async function suggestCustomerPipeline(customers,progress,days){globalThis.__dashboardSuggestionCalls.push(days);return 0};'
    :a.path.endsWith('/shipping')?'export const orderStatusOf=v=>({label:v});export const orderUc=o=>o.uc_no;'
@@ -119,6 +119,8 @@ test('open editor submits its original revision even if a newer position arrives
 test('Dashboard tasks stay primary, linked work is compact and record details are second layer',async()=>{
  globalThis.__dashboardRows={customers:[{id:'c1',company_name:'QA',sales_pipeline:{...emptyPipeline(),status:'active',detail:'Current repeat request'}}],orders:[{id:'o1',customer_id:'c1',status:'confirmed',uc_no:'QA-ONLY'}],'client_quotes':[{id:'q1',customer_id:'c1',status:'sent'}],'group/enquiries':[{id:'e1',follow_up_date:{seconds:1000},description:'Old task',status:'Open'}]}
  await mount(Dashboard,{},async h=>{
+  assert.equal(button(h,'My Day').getAttribute('aria-pressed'),'true')
+  await act(async()=>button(h,'Customers').click())
   const tasks=h.querySelector('[aria-label="My tasks"]');assert.match(tasks.textContent,/Old task/);assert.doesNotMatch(tasks.textContent,/Fixture summary|Current repeat request/)
   const overview=h.querySelector('[aria-label="Customer work overview"]');assert.match(overview.textContent,/Quotation/);assert.match(overview.textContent,/Order & Production/)
   await act(async()=>overview.querySelector('button').click())
@@ -131,6 +133,8 @@ test('contact review and summary periods are independent, all AI generation/sugg
  globalThis.localStorage=dom.window.localStorage;localStorage.clear();globalThis.__dashboardAiCalls=[];globalThis.__dashboardSuggestionCalls=[]
  globalThis.__dashboardRows={customers:[{id:'c1',company_name:'QA',sales_pipeline:{...emptyPipeline(),status:'active',detail:'Private work position'}}]}
  await mount(Dashboard,{},async h=>{
+  assert.equal(button(h,'My Day').getAttribute('aria-pressed'),'true')
+  await act(async()=>button(h,'Customers').click())
   const select=text=>{const label=[...h.querySelectorAll('label')].find(l=>l.textContent.startsWith(text));return label.querySelector('select')||h.querySelector('#'+label.htmlFor)}
   await act(async()=>Simulate.change(select('Contact review'),{target:{value:'60'}}))
   assert.equal(select('Summary context').value,'30');assert.deepEqual(globalThis.__dashboardAiCalls,[])
@@ -143,6 +147,8 @@ test('contact review and summary periods are independent, all AI generation/sugg
 test('B2B picker can open quiet customers outside the main filter; unsaved drafts survive attempted close',async()=>{
  globalThis.__dashboardRows={customers:[{id:'c1',company_name:'Earlier summary',crm_category:'Distributor'},{id:'c2',company_name:'Chosen customer',crm_category:'Gift / OEM'},{id:'retail',company_name:'Individual buyer',customer_type:'retail'}]}
  await mount(Dashboard,{},async h=>{
+  assert.equal(button(h,'My Day').getAttribute('aria-pressed'),'true')
+  await act(async()=>button(h,'Customers').click())
   await act(async()=>button(h,'Add task').click())
   const picker=h.querySelector('dialog select');assert.doesNotMatch(picker.textContent,/Individual buyer/)
   await act(async()=>Simulate.change(picker,{target:{value:'c2'}}))
@@ -216,10 +222,18 @@ test('completed inactive customers are omitted on targeted retry, never staged a
  });assert.equal(response.status,200);assert.deepEqual((await response.json()).suggestions,[]);assert.equal(calls,2)
 })
 
-test('Dashboard default shows every open task and keeps reference-only text out of the main layer',async()=>{
+test('My Day groups all open tasks and Customers shows every open task and keeps reference-only text out of the main layer',async()=>{
  globalThis.__dashboardRows={customers:[{id:'undated',company_name:'Open task'},{id:'waiting',company_name:'Waiting'},{id:'future',company_name:'Future'},{id:'note',company_name:'Reference only'},{id:'retail',customer_type:'retail'}]}
  globalThis.__dashboardWork=[{id:'u',customerId:'undated',kind:'task',state:'todo',text:'Undated task'},{id:'w',customerId:'waiting',kind:'task',state:'waiting',text:'Waiting task'},{id:'f',customerId:'future',kind:'task',state:'todo',due_on:'2099-01-01',text:'Future task'},{id:'n',customerId:'note',kind:'note',state:'todo',text:'Private note'},{id:'r',customerId:'retail',kind:'task',state:'todo',text:'B2C task'}]
  try{await mount(Dashboard,{},async h=>{
+  assert.equal(button(h,'My Day').getAttribute('aria-pressed'),'true')
+  await act(async()=>button(h,'Customers').click())
+  await act(async()=>button(h,'My Day').click())
+  assert.match(h.textContent,/3 open/)
+  for(const label of ['Waiting for reply','Later','No date'])await act(async()=>h.querySelector('[aria-label="'+label+'"] button').click())
+  for(const text of ['Undated task','Waiting task','Future task'])assert.ok(h.textContent.includes(text))
+  assert.doesNotMatch(h.textContent,/Private note|B2C task/)
+  await act(async()=>button(h,'Customers').click())
   const list=h.querySelector('[aria-label="Outstanding tasks"]');assert.equal(list.querySelectorAll('li').length,3);assert.doesNotMatch(list.textContent,/Private note|B2C task/)
   assert.match(list.textContent,/Undated task|Waiting task|Future task/)
   await act(async()=>h.querySelector('[data-task-filter="waiting"]').click());assert.equal(h.querySelector('[aria-label="Outstanding tasks"]').querySelectorAll('li').length,1)
