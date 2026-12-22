@@ -11,6 +11,7 @@ import { isSuppressed, newsletterSuppression } from './newsletterSuppression.js'
 import { readEmailQuota, saveEmailQuota } from './newsletterQuota.js'
 import { currentSubscribers, fail, hash, subscriberAudience, subscriberMessage, subscriberSources } from './subscriberCampaign.js'
 
+import { christmasGreeting } from './christmasGreeting.js'
 import { loadCustomerActivity } from './customerWorkbench.js'
 const limit = 10
 const stamp = () => FieldValue.serverTimestamp()
@@ -259,6 +260,11 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       tx.update(schedule, { state:'attention', nextAt:null, note:'The newsletter or its send approval changed.', updatedAt:stamp() })
       return null
     }
+    const greeting = christmasGreeting(id, job, tick)
+    if (greeting?.hold) {
+      tx.update(schedule, { state:'attention', nextAt:null, note:greeting.hold, updatedAt:stamp() })
+      return null
+    }
     const sent = campaign.sent || {}
     const reasons = new Map()
     const consent = emails => general ? currentSubscribers(db,tx,emails.filter(email => !Object.hasOwn(sent,email)),job.source,{
@@ -266,9 +272,13 @@ export async function runNewsletterSchedule({ db, config, now = Date.now, apiFet
       onSkip:(email,reason)=>reasons.set(email,reason),
     }) : eligibility(db, tx, emails, sent)
     const check=async emails=>{
-      const eligible=await consent(emails)
+      const eligible=await consent(emails.filter(email=>{
+        if (email !== greeting?.excluded) return true
+        reasons.set(email,'Excluded from this greeting at review.')
+        return false
+      }))
       if (!eligible.length) return []
-      const gates=await loadCustomerActivity(db,null,{tx,now:tick,newsletter:true,
+      const gates=await loadCustomerActivity(db,null,{tx,now:tick,newsletter:true,reviewedGreeting:!!greeting,
         recipients:eligible.map(({email})=>{
           const ref=job.recipientRefs?.[email]
           return ref?.source==='marketing' ? {email,source:'contact',id:ref.id} : {email}

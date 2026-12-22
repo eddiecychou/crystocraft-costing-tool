@@ -728,3 +728,9 @@ DSH owns plugin/cache work. OC does not install or purge WordPress. Full correct
 contract and protocol-2 rollout: `../../seo-control-plane/README.md`.
 
 **Release closure (16 Oct, 12:58 AEDT):** e516a1c9 deployed as 6ad183af9c09894303c35bbc; 375 CI checks passed, fresh admin/customer sign-ins passed on candidate and production. DSH producer protocol-2 integration remains required; no WP/cache/Workbench changes were made. Evidence: docs/plans/DSH-INTEGRATION-FIXES-2026-10-16.md.
+
+### Christmas 2026 greeting exception
+
+On 23 December 2026, from 08:00 until midnight Hong Kong time, only the three approved Christmas schedules in `netlify/functions/lib/christmasGreeting.js` may skip personal sales activity checks. The owner approved 5 + 28 + 35 greetings. The excluded account is absent from the locked audience, and one additional suppressed recipient stays excluded even if their status changes. Approval binds the batch ID, message hash and exact sorted addresses, contact IDs and sources. A mismatch or expired window puts the batch in Needs attention. Never replace a skipped recipient.
+
+The normal subscription, linked suppression, admin, quota, retry and receipt checks still apply. Neither a Christmas subject nor a copied template grants this exception. Check Marketing → Campaigns → Send tracker for actual provider acceptance. After all three schedules are terminal, retire the dated policy in a later reviewed release. Use `qa/christmas-greeting-emulator.mjs` with a local Firestore emulator for synthetic dispatch checks.
