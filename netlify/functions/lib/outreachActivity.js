@@ -57,7 +57,7 @@ export async function liveContext(records, read) {
 // One address directory per transaction/batch. Older OC records store secondary
 // addresses only inside contacts[] maps. An array-contains query misses those.
 // No directory, thread or decision is cached between approval and dispatch.
-export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=false,context=false,erp=erpActivity}) {
+export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=false,reviewedGreeting=false,context=false,erp=erpActivity}) {
   const get = ref => tx ? tx.get(ref) : ref.get()
   const all = refs => refs.length ? (tx || db).getAll(...refs) : []
   const query = async (name,key,values,projection) => {
@@ -99,7 +99,10 @@ export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=fals
   for (const key of ['linked_customer_id','possible_customer_match.customer_id']) {
     for(const l of await query('marketing_contacts',key,ids,leadFields)) leads.set(l.id,l)
   }
-  const [orders,quotes,projects]=await Promise.all([
+  // A reviewed greeting still checks every linked subscription and suppression.
+  // Personal sales timing, project history and manual-pitch preferences do not apply.
+  const greeting = newsletter && reviewedGreeting
+  const [orders,quotes,projects]=greeting ? [[],[],[]] : await Promise.all([
     query('orders','customer_id',ids,dates),query('client_quotes','customer_id',ids,dates),
     query('pd_prompt_templates','customerId',ids,['customerId','status','archived','active']),
   ])
@@ -127,6 +130,12 @@ export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=fals
           (lead.status && lead.status!=='subscribed') || !lead.audiences?.includes('trade') || customerFor(lead) || lead.possible_customer_match))
         return historyFailure('Choose the linked customer or an eligible trade contact')
       const people=[...companies,...linked]
+      if (greeting) {
+        // A missing historical CRM link is not an opt-out. Failed reads still block.
+        const related=[...people,others.get('website_newsletter/'+target),others.get('contacts/'+target)]
+        const blocked=related.some(row=>isSuppressed(row) || row?.suppressed || row?.bounced)
+        return blocked ? historyFailure('Suppressed, unsubscribed or bounced') : {gate:'green',gateReasons:[]}
+      }
       const partial=companies.some(c=>(c.linked_marketing_contact_ids!=null && !Array.isArray(c.linked_marketing_contact_ids)) ||
         leadsFor(c).some(l=>!leads.has(l))) ||
         linked.some(l=>customerFor(l) && !companies.some(c=>c.id===customerFor(l)))
