@@ -1,16 +1,16 @@
 import { useState } from 'react'
 import { ChevronDown, Circle, Plus, ArrowUpRight } from 'lucide-react'
+import { formatOcDate } from '../../ocTime'
 import { company, dayGroups } from '../../myDay'
 import { saveCustomerWorkItem } from '../../domain/customerWorkItems'
 
 function date(value, today) {
   if (!value) return 'No date'
   if (value === today) return 'Today'
-  return new Date(value + 'T12:00:00Z').toLocaleDateString('en-GB', {
+  return formatOcDate(value, {
     day: 'numeric',
     month: 'short',
     ...(today.slice(0, 4) !== value.slice(0, 4) ? { year: 'numeric' } : {}),
-    timeZone: 'UTC',
   })
 }
 function Task({ item, today, project, edit, open }) {

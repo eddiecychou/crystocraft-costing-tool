@@ -72,6 +72,7 @@ before(async () => {
     i18n: 'export const useT=()=>s=>s;',
     appInfo:
       'export const APP_NAME="OC", APP_VERSION="Test", versionLabel=()=>"Fictional";',
+    QuickCapture: 'export default ()=>{throw Error("Unexpected Quick Add during badge test")}',
     PortalLogins: 'export default ()=>null',
     Enquiries: 'export default ()=>null',
     PortalInvitations: 'export default ()=>null'
