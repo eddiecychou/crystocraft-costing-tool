@@ -241,3 +241,43 @@ test('linked history is bounded to latest three and respects CRM + marketing acc
   assert.equal(held.gate,'red')
   assert.equal(held.emailThreads,undefined)
 })
+
+test('dated exact drafts wait for individual review and fresh safety checks', async () => {
+  const exact = exactDailyDraftsHandler(options)
+  const save = (date, topicLabel='Guest gifts') => exact(request({
+    recipients:[{customerId:'company',email}], topicLabel, reviewDate:date,
+    master:{subject:'Fictional glassware',body:'Sample'}
+  },'reviewer'))
+  await customer.update({lastOutreachAt:new Date(clock - 86400000)})
+  const enquiry = customer.collection('enquiries').doc('test')
+  await enquiry.set({status:'Open',channel:'Email',date:new Date(clock - 86400000)})
+  assert.equal((await save('2027-02-30')).status,400)
+  assert.equal((await (await save()).json()).results[0].status,'skipped')
+  const date='2027-01-05'
+  const result=(await (await save(date)).json()).results[0]
+  assert.equal(result.status,'created',result.reason)
+  const draftId=result.draftId
+  const ref=db.doc('outreach_drafts/'+draftId)
+  await domain.deleteAllPending()
+  assert.equal((await value(ref)).reviewDate,date)
+  assert.equal((await value(ref)).status,'pending_review')
+  assert.equal((await (await save(date)).json()).results[0].status,'skipped')
+  await customer.update({email_bounced:true})
+  assert.equal((await (await save('2027-01-06','Another')).json()).results[0].status,'skipped')
+  await customer.update({email_bounced:false})
+  clock=Date.parse('2027-01-04T15:59Z')
+  await enquiry.update({status:'Closed'})
+  for (const action of ['schedule','send']) assert.equal((await invoke({draftId,action})).status,409)
+  clock+=60000
+  await enquiry.update({status:'Open'})
+  for (const action of ['schedule','send']) assert.equal((await invoke({draftId,action})).status,409)
+  assert.equal((await queue.get()).size,0)
+  assert.equal(requests.length,0)
+  await enquiry.update({status:'Closed'})
+  assert.equal((await invoke({draftId,action:'schedule'})).status,200)
+  await enquiry.update({status:'Open'})
+  clock+=600000
+  await runOcMailQueue(options)
+  assert.equal(requests.length,0)
+  assert.equal((await value(ref)).status,'skipped')
+})

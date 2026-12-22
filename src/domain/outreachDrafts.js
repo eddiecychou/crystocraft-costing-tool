@@ -192,11 +192,11 @@ export async function repointDraftsToCustomer(oldPersonId, newPersonId) {
 // limit, same idiom as domain/customer.js's deleteContacts.
 export async function deleteAllPending() {
   const snap = await getDocs(query(COL(), where('status', '==', 'pending_review')))
-  const refs = snap.docs.map(d => d.ref)
+  const refs = snap.docs.filter(d => !d.data().reviewDate).map(d => d.ref)
   for (let i = 0; i < refs.length; i += 400) {
     await runTransaction(db, async tx => {
       const rows = await Promise.all(refs.slice(i, i + 400).map(ref => tx.get(ref)))
-      for (const row of rows) if (row.data()?.status === 'pending_review') tx.delete(row.ref)
+      for (const row of rows) if (row.data()?.status === 'pending_review' && !row.data().reviewDate) tx.delete(row.ref)
     })
   }
   return refs.length

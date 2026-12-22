@@ -1,3 +1,4 @@
+import { ocDateOnly } from '../../../src/ocTime.js'
 import { outreachHold } from '../../../src/dailyDraftReview.js'
 import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
@@ -10,7 +11,14 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'C
 const nonempty = (value, max) => typeof value === 'string' && value.length <= max && value.trim()
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
 
-function draftInput(data) {
+// Dated drafts can wait out timing holds. Unknown or compliance holds still fail closed.
+const reviewHolds = new Set(['Open enquiry', COOLDOWN_DAYS + '-day outreach cooldown'])
+
+function draftInput(data, time) {
+  const reviewDate = data?.reviewDate
+  if (reviewDate !== undefined && (typeof reviewDate !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(reviewDate) || reviewDate < ocDateOnly(time) ||
+      ocDateOnly(Date.parse(reviewDate + 'T00:00:00+08:00')) !== reviewDate)) return null
   if (!Array.isArray(data?.recipients) || !data.recipients.length ||
       data.recipients.length > EXACT_DRAFT_RECIPIENT_LIMIT ||
       !nonempty(data.topicLabel, 200) || !nonempty(data.master?.subject, 998) || !nonempty(data.master?.body, 30000)) return null
@@ -24,7 +32,7 @@ function draftInput(data) {
       (productId && !nonempty(productId, 200)) || (productName && !nonempty(productName, 350)) ||
       (productSource && !['range', 'corporate'].includes(productSource))) return null
   return {
-    recipients, topicLabel: data.topicLabel.trim(), master: data.master, imageUrls,
+    recipients, reviewDate, topicLabel: data.topicLabel.trim(), master: data.master, imageUrls,
     links: links.map(({ title, url }) => ({ title, url })),
     productId, productName, productSource,
   }
@@ -35,7 +43,7 @@ function matchingDraft(draft, { customerId, email }) {
   return address ? address === email : [draft.customerId, draft.personId].includes(customerId)
 }
 
-function blockReason(row, exact, customer, legacy, blocked, optOut, prior, related, time) {
+function blockReason(row, exact, customer, legacy, blocked, optOut, prior, related, time, reviewDate) {
   if (!customer) return 'Customer no longer exists.'
   if (outreachHold(customer) || outreachHold(legacy)) return outreachHold(customer) || outreachHold(legacy)
   if (!exact) return 'This email is no longer on the customer record. Search again.'
@@ -46,7 +54,7 @@ function blockReason(row, exact, customer, legacy, blocked, optOut, prior, relat
   if (related.some(draft => draft.status === 'sent' && outreachDaysAgo(draft.sentAt, time) < TOPIC_COOLDOWN_DAYS)) {
     return `Sent this topic within the last ${TOPIC_COOLDOWN_DAYS} days.`
   }
-  if ([customer, legacy].some(record => outreachDaysAgo(record?.lastOutreachAt, time) < COOLDOWN_DAYS)) {
+  if (!reviewDate && [customer, legacy].some(record => outreachDaysAgo(record?.lastOutreachAt, time) < COOLDOWN_DAYS)) {
     return `Contacted within the last ${COOLDOWN_DAYS} days.`
   }
   if (!prior.empty) return 'The customer’s interaction log already includes this topic.'
@@ -83,9 +91,12 @@ async function createExactDrafts(db, data, time) {
       const exact = customer && exactOutreachRecipients(customer).find(contact => contact.email === row.email)
       const related = past.filter(draft => matchingDraft(draft, row))
       const reason = blockReason(row, exact, customer, legacy.get(row.email), blocked,
-        signupByEmail.get(row.email), priorByCustomer.get(row.customerId), related, time)
+        signupByEmail.get(row.email), priorByCustomer.get(row.customerId), related, time, data.reviewDate)
       if (reason) return { ...row, status: 'skipped', reason }
-      if (gates[index].gate!=='green') return {...row,status:'skipped',reason:gates[index].gateReasons.join(' · ')}
+      const { gate, gateReasons, historyState } = gates[index]
+      const waiting = data.reviewDate && historyState === 'known' && gateReasons.length &&
+        gateReasons.every(reason => reviewHolds.has(reason))
+      if (gate !== 'green' && !waiting) return { ...row, status: 'skipped', reason: gateReasons.join(' · ') }
       if (createdEmails.has(row.email)) return { ...row, status: 'skipped', reason: 'This address was already selected.' }
 
       createdEmails.add(row.email)
@@ -103,6 +114,7 @@ async function createExactDrafts(db, data, time) {
           draftSubject: data.master.subject,
           draftBody: data.master.body,
         }, data),
+        ...(data.reviewDate ? { reviewDate: data.reviewDate } : {}),
         createdAt: FieldValue.serverTimestamp(),
       })
       return { ...row, status: 'created', draftId: id }
@@ -120,8 +132,9 @@ export function exactDailyDraftsHandler({ db, verify, now = Date.now }) {
         (await db.doc('users/' + identity.uid).get()).get('role') !== 'admin') {
       return json({ error: 'Only administrators can create drafts from exact recipients.' }, 403)
     }
-    const data = draftInput(await request.json().catch(() => null))
+    const time = now()
+    const data = draftInput(await request.json().catch(() => null), time)
     if (!data) return json({ error: `Include a message and up to ${EXACT_DRAFT_RECIPIENT_LIMIT} saved customer addresses.` }, 400)
-    return json({ results: await createExactDrafts(db, data, now()) })
+    return json({ results: await createExactDrafts(db, data, time) })
   }
 }

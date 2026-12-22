@@ -90,6 +90,8 @@ attachments into editable Pending Review drafts. Each selection shows whether
 a draft was created or why it was skipped. An administrator still clicks Send
 or Approve & Schedule on each reviewed draft.
 
+For **individual review**, choose an optional **Review on** date (Hong Kong time) before creating exact drafts. It never schedules an email. Dated drafts remain editable and out of bulk approval, rewriting and clearing. Only the open-enquiry and 14-day outreach cooldown flags may be deferred at creation with known history. All other holds and duplicate checks still apply. Refresh Pending Review on the day. The date cannot override an open enquiry or any live safety check. Review the underlying record before resolving any hold. Approval and dispatch both recheck eligibility.
+
 The released Sent-history slice uses DailyDraftsSentHistory.jsx and shared
 DailyDraftSourceBadge.jsx under src/components/marketing. Reply channels/state,
 handleLogReply and all writes remain in the page. Source/visual parity, both

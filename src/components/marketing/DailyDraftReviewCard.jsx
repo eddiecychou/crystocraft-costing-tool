@@ -1,3 +1,4 @@
+import { ocDateOnly } from '../../ocTime.js'
 import {
   Send, Loader2, SkipForward, Sparkles, X, Link2, Upload, MessageCircle,
   CheckCircle2, Bookmark, BellOff, Mail, FileText, Receipt, Smartphone, UserPlus, Check,
@@ -23,6 +24,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
     handleSaveNote, handleRememberConclusion, handleRememberRule, setChatInput, handleChatSend,
   } = actions
   const { maxAttachedImages: MAX_ATTACHED_IMAGES, blockDays: BLOCK_DAYS } = limits
+  const held = d.reviewDate && (d.reviewDate > ocDateOnly(Date.now()) || view.safety?.gate !== 'green')
   const approvalBusy = isBusy || saving || draftUploading === d.id || rewriting || isChatBusy
   const photos = productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`]
   return (
@@ -34,7 +36,11 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
             <SourceBadge source={d.source} />
           </div>
           <div className="text-xs text-ink-60 mt-0.5">
-            {d.productName || d.topicLabel} · fit {Math.round((d.fitScore || 0) * 100)}%
+            {d.productName || d.topicLabel}
+            {d.reviewDate ? <div className="mt-1 text-sm text-ink">
+              Review on {d.reviewDate} (HKT) · Individual approval required
+              {view.safety?.gate !== 'green' && <p>Sending blocked — {view.safety?.gateReasons?.join(' · ') || 'Safety check pending'}</p>}
+            </div> : <> · fit {Math.round((d.fitScore || 0) * 100)}%</>}
             {d.fitReason && <span className="text-ink-60"> — {d.fitReason}</span>}
           </div>
           {warning && <span className="inline-block mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{warning}</span>}
@@ -154,14 +160,14 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
       </div>
       <div className="flex items-center gap-2 flex-wrap gap-y-2">
         <select aria-label="Schedule time" className="input text-sm max-w-full w-auto" value={sendTime}
-          disabled={approvalBusy} onChange={e => setSendTime(e.target.value)}>
+          disabled={!!held || approvalBusy} onChange={e => setSendTime(e.target.value)}>
           <option value="next">Next 5-minute run</option>
           <option value="tomorrow">Tomorrow · 00:00 UTC</option>
         </select>
-        <button type="button" className="btn-secondary" disabled={approvalBusy} onClick={() => handleSend(d, 'schedule')}>
+        <button type="button" className="btn-secondary" disabled={!!held || approvalBusy} onClick={() => handleSend(d, 'schedule')}>
           {approving === 'schedule' ? 'Scheduling…' : 'Approve & Schedule'}
         </button>
-        <button onClick={() => handleSend(d)} disabled={approvalBusy} className="btn-primary shrink-0 inline-flex items-center gap-1.5">
+        <button onClick={() => handleSend(d)} disabled={!!held || approvalBusy} className="btn-primary shrink-0 inline-flex items-center gap-1.5">
           {isBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
           {approving === 'send' ? 'Sending…' : 'Send'}
         </button>
@@ -220,6 +226,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
           "WhatsApp" button, never relabeled Personal/Business without
           evidence. */}
       {(() => {
+        if (held) return null
         const hasPersonal = !!d.whatsapp_personal
         const hasBusiness = !!d.whatsapp_business
         const hasNeutral = !hasPersonal && !hasBusiness && !!d.whatsapp

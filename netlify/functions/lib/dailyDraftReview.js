@@ -1,3 +1,4 @@
+import { ocDateOnly } from '../../../src/ocTime.js'
 import { loadCustomerActivity } from './customerWorkbench.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { personalMessage } from '../../edge-functions/lib/personalMessage.js'
@@ -112,6 +113,9 @@ export function dailyReviewHandler({ db, verify, config, now = Date.now, apiFetc
         return json({ error: 'Check the subject, message and attachment URLs.' }, 400)
       }
       const t = now()
+      if (d.reviewDate && d.reviewDate > ocDateOnly(t)) {
+        return conflict('Review this draft on or after ' + d.reviewDate + ' (Hong Kong time).')
+      }
       const nextAt = action === 'send' ? t : requested ?? (Math.floor(t / scheduleInterval) + 1) * scheduleInterval
       const job = { kind: 'daily-draft', referenceId: draftId, recipientId, recipientKind, email,
         authorizedBy: identity.uid, authorizedAt: FieldValue.serverTimestamp(), state: 'queued', nextAt }

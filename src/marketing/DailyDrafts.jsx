@@ -786,7 +786,8 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [batchMessage,setBatchMessage] = useState('')
   const batchLock = useRef(false)
   const screenRevision = useRef(0)
-  const green = drafts.filter(d=>gates[d.id]?.gate==='green')
+  const green = drafts.filter(d=>!d.reviewDate && gates[d.id]?.gate==='green')
+  const dated = drafts.filter(d=>d.reviewDate).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate))
   const heldByAddress = new Map(screenedHolds.map(row=>[row.email,row]))
   for (const d of drafts) {
     if (gates[d.id]?.gate==='green') heldByAddress.delete(d.customerEmail)
@@ -845,11 +846,12 @@ export default function DailyDrafts({initialContactMode='all'}) {
     setTargetingNote(''); setIncludeAlreadyContacted(false)
   }
 
-  async function handleCreateSelectedDrafts(recipients) {
+  async function handleCreateSelectedDrafts(recipients, reviewDate) {
     if (!canPickExact || !masterSubject.trim() || !masterBody.trim()) throw new Error('Draft and approve a message first.')
     setGenerating(true)
     try {
       const results = await createExactDrafts({
+        reviewDate,
         recipients,
         master: { subject: masterSubject, body: masterBody },
         topicLabel: (topic.trim() || linkedProduct?.name || masterSubject).slice(0, 200),
@@ -1528,7 +1530,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           message={batchMessage} approve={approveGreen} retry={()=>{setError('');reload()}} />
         {drafts.some(d=>!gates[d.id]) && <button type="button" className="underline text-brand-600" onClick={reload}>Retry safety check</button>}
         <DailyDraftsPendingToolbar
-          pendingCount={green.length} canClear={green.length===drafts.length} bulkRewriteOpen={bulkRewriteOpen}
+          datedCount={dated.length} pendingCount={green.length} canClear={green.length===drafts.length} bulkRewriteOpen={bulkRewriteOpen}
           setBulkRewriteOpen={setBulkRewriteOpen} bulkRewriteInput={bulkRewriteInput}
           setBulkRewriteInput={setBulkRewriteInput} bulkRewriteBusy={bulkRewriteBusy}
           bulkRewriteProgress={bulkRewriteProgress} bulkRewriteError={bulkRewriteError}
@@ -1536,7 +1538,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         />
 
         {drafts.length === 0 && <div className="text-sm text-ink-60">No drafts waiting — generate some above.</div>}
-        {green.map(d => {
+        {[...dated, ...green].map(d => {
           const fields = edits[d.id] || draftFields(d)
           const isBusy = busyId === d.id || !!approving[d.id]
           const dirty = JSON.stringify(reviewSnapshot(d)) !== JSON.stringify(reviewSnapshot(d, fields))
@@ -1550,7 +1552,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           return (
             <DailyDraftReviewCard key={d.id} d={d} fields={fields}
               view={{
-                dirty, warning, reviewError: reviewErrors[d.id], saving: saving[d.id], approving: approving[d.id], sendTime: sendTimes[d.id] || 'next',
+                safety: gates[d.id], dirty, warning, reviewError: reviewErrors[d.id], saving: saving[d.id], approving: approving[d.id], sendTime: sendTimes[d.id] || 'next',
                 rewriting: bulkRewriteBusy, isBusy, isChatOpen, isChatBusy, history, isAddCustomerOpen, draftUploading: uploading[d.id] ? d.id : null,
                 photoPickerOpenId, linkFormOpenId, productImagesCache, draftLinkUrl,
                 draftLinkTitle, busyId, testSentId, addCustomerDone, whatsappOpened,

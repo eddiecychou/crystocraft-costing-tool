@@ -299,3 +299,15 @@ test('safety outage keeps drafts, retry requires explicit approval',async()=>{
   assert.equal(cards().length,2)
   assert.equal(calls('reviewDailyDraft').length,0)
 })
+
+test('dated cards remain editable while held and cannot be sent or scheduled', async () => {
+  f.pending[0].reviewDate = '2027-01-05'
+  f.handlers.screenOutreach = rows => rows.map(() => ({gate:'red',gateReasons:['Open enquiry']}))
+  await remount()
+  assert.match(card('customer').textContent, /Review on 2027-01-05/)
+  assert.match(card('customer').textContent, /Open enquiry/)
+  assert.ok(btn(card('customer'),'Send').disabled)
+  assert.ok(btn(card('customer'),'Approve & Schedule').disabled)
+  await change(field('customer','subject'),'Revised idea')
+  assert.equal(btn(card('customer'),'Save draft').disabled,false)
+})

@@ -131,8 +131,10 @@ test('admin searches saved names, selects exact addresses and creates pending dr
   await click(panel().querySelector('button[aria-label="Select second@example.test"]'))
   await change(search, 'buyer@example.test')
   await click(panel().querySelector('button[aria-label="Select buyer@example.test"]'))
+  await change(panel().querySelector('input[type="date"]'), '2099-01-06')
   await click(button('Create selected drafts'))
   const [request] = f.calls.filter(call => call[0] === 'createExactDrafts')
+  assert.equal(request[1].reviewDate, '2099-01-06')
   assert.deepEqual(request[1].recipients, [
     { customerId: 'alamo', email: 'second@example.test' },
     { customerId: 'dazzling', email: 'buyer@example.test' },

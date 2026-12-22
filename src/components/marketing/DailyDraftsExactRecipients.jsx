@@ -1,3 +1,4 @@
+import { ocDateOnly } from '../../ocTime.js'
 import { useMemo, useState } from 'react'
 import { EXACT_DRAFT_RECIPIENT_LIMIT, exactOutreachRecipients } from '../../exactOutreachRecipients.js'
 
@@ -14,6 +15,7 @@ function Recipient({ row }) {
 }
 
 export default function DailyDraftsExactRecipients({ customers, customersError, retryCustomers, generating, hasMaster, create }) {
+  const [reviewDate, setReviewDate] = useState('')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState([])
   const [outcomes, setOutcomes] = useState(new Map())
@@ -27,9 +29,10 @@ export default function DailyDraftsExactRecipients({ customers, customersError, 
   const full = selected.length >= EXACT_DRAFT_RECIPIENT_LIMIT
 
   async function handleCreate() {
+    if (reviewDate && reviewDate < ocDateOnly(Date.now())) return setError('Choose today or a future Hong Kong review date.')
     setError('')
     try {
-      const results = await create(selected.map(({ customerId, email }) => ({ customerId, email })))
+      const results = await create(selected.map(({ customerId, email }) => ({ customerId, email })), reviewDate || undefined)
       setOutcomes(new Map(results.map(result => [recipientKey(result), result])))
     } catch (e) {
       setError(e.message || 'Could not create the selected drafts.')
@@ -86,6 +89,12 @@ export default function DailyDraftsExactRecipients({ customers, customersError, 
           })}
         </ul>
       )}
+      <label className="block text-sm">
+        Review on (optional, Hong Kong)
+        <input className="input mt-1 max-w-xs block" type="date" min={ocDateOnly(Date.now())} value={reviewDate} disabled={generating}
+          onChange={event => setReviewDate(event.target.value)} />
+        <span className="block text-xs text-ink-70 mt-1">Dated drafts stay in Pending Review for individual approval. No automatic send. Open enquiries and cooldowns still block sending.</span>
+      </label>
       {full && <p className="text-sm">You’ve selected {EXACT_DRAFT_RECIPIENT_LIMIT} addresses.</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <button type="button" className="btn-primary" disabled={generating || !hasMaster || !selected.length} onClick={handleCreate}>
