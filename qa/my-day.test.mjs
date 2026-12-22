@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanPlan, dayGroups, offsetDay, recordPath } from '../src/myDay.js'
+import { customerTaskGroups, cleanPlan, dayGroups, offsetDay, recordPath } from '../src/myDay.js'
 
 test('each task has one group, waiting returns on the chase date even with later delivery', () => {
   const today = '2026-12-31'
@@ -73,5 +73,17 @@ test('reminders include waiting, legacy and expected dates, collapse duplicates 
   assert.equal(
     workCalendar([{ ...task, due_on: '2027-01-12', expected_on: '' }], [], today).reminders.length,
     0,
+  )
+})
+
+test('tasks group by customer ID, retaining the order of first due dates and separate identical names', () => {
+  const rows = ['a', 'b', 'a', 'c', 'b'].map((customerId, id) => ({
+    customerId,
+    id,
+    customer: { company_name: 'Demo' },
+  }))
+  assert.deepEqual(
+    customerTaskGroups(rows).map((group) => group.map((task) => task.id)),
+    [[0, 2], [1, 4], [3]],
   )
 })

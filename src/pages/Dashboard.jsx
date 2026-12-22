@@ -80,7 +80,6 @@ export default function Dashboard() {
     {update.running&&<p role="status" className="text-sm text-ink-60">Updating AI summaries · Last {summaryPeriodLabel(update.days)}. {update.progress}</p>}
     {editor&&<PlanEditor {...editor} customers={b2b} projects={work.projects} quotes={quotes} orders={orders} today={today} close={()=>setEditor(null)}/>}
     {tab!=='Customers'?<DayBoard tab={tab} customers={b2b} tasks={dashboardTasks(b2b,grouped,today)} projects={work.projects} today={today} open={open} edit={setEditor} loading={tasksLoading} error={errors.customers||errors.enquiries||work.error}/>:<>
-    <Link className="text-sm text-brand-600 underline min-h-11 py-2" to="/marketing?tab=drafts&contact=quiet90">Daily Drafts · quiet 3 months →</Link>
     <WorkbenchTasks scopeLabel={[category,search].filter(Boolean).join(' · ')} onClearScope={()=>{setCategory('');setSearch('')}} items={filter==='due'?due:filter==='waiting'?waiting:all} all={all} due={due} waiting={waiting} filter={filter} onFilter={setFilter} today={today} loading={tasksLoading} error={errors.customers||errors.enquiries||work.error} onOpen={open} onAdd={()=>open('',{kind:'task'})}/>
     <section className="card" aria-label="Customers I’m dealing with">
       <div className="dashboard-customer-header grid items-center gap-4 border-b border-warm-grey p-4">

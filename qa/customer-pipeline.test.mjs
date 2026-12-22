@@ -230,6 +230,8 @@ test('My Day groups all open tasks and Customers shows every open task and keeps
   await act(async()=>button(h,'Customers').click())
   await act(async()=>button(h,'My Day').click())
   assert.match(h.textContent,/3 open/)
+  assert.equal(h.querySelectorAll('section[aria-label^="Tasks for "]').length,3)
+  await act(async()=>button(h,'Date').click())
   for(const label of ['Waiting for reply','Later','No date'])await act(async()=>h.querySelector('[aria-label="'+label+'"] button').click())
   for(const text of ['Undated task','Waiting task','Future task'])assert.ok(h.textContent.includes(text))
   assert.doesNotMatch(h.textContent,/Private note|B2C task/)

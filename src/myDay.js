@@ -89,3 +89,14 @@ export function cleanPlan(input) {
   if (waiting_on && !clean.due_on) throw Error('Choose when to follow up.')
   return { ...clean, ...fields, waiting_on }
 }
+
+// dashboardTasks is already ordered by due date with undated items last.
+// Map insertion order keeps the most urgent company and its earliest task first.
+export function customerTaskGroups(tasks) {
+  const groups = new Map()
+  for (const task of tasks) {
+    if (!groups.has(task.customerId)) groups.set(task.customerId, [])
+    groups.get(task.customerId).push(task)
+  }
+  return [...groups.values()]
+}

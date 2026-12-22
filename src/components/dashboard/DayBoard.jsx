@@ -3,7 +3,7 @@ import { ChevronDown, Circle, Plus, ArrowUpRight } from 'lucide-react'
 import WorkCalendar, { Reminders } from './WorkCalendar'
 import { workCalendar } from '../../workCalendar'
 import { formatOcDate } from '../../ocTime'
-import { company, dayGroups } from '../../myDay'
+import { company, customerTaskGroups, dayGroups } from '../../myDay'
 import { saveCustomerWorkItem } from '../../domain/customerWorkItems'
 
 function date(value, today) {
@@ -50,7 +50,8 @@ function Task({ item, today, project, edit, open }) {
                 (item.due_on && item.due_on < today ? 'text-brand-600 font-semibold' : 'text-ink-60')
               }
             >
-              {date(item.due_on, today)}
+              {!open && item.due_on && item.due_on < today && <span className="block">Overdue</span>}
+              {(item.due_on || !item.expected_on) && date(item.due_on, today)}
             </span>
           </button>
           <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs items-center mt-1 text-ink-60 [overflow-wrap:anywhere]">
@@ -65,7 +66,7 @@ function Task({ item, today, project, edit, open }) {
             )}
             {project && (
               <button
-                className="hover:underline text-left border-l border-line pl-2"
+                className={'hover:underline text-left ' + (open ? 'border-l border-line pl-2' : '')}
                 onClick={() => edit({ item: project })}
               >
                 {project.text}
@@ -105,9 +106,45 @@ function Section({ label, children, count }) {
     </section>
   )
 }
+function CustomerTasks({ list, today, edit, open, linked }) {
+  const [expanded, setExpanded] = useState(true)
+  const { customer, customerId } = list[0]
+  const name = company(customer)
+  return (
+    <section className="card" aria-label={'Tasks for ' + name}>
+      <div className="flex items-center px-3 sm:px-5 gap-2 py-1">
+        <button
+          className="flex gap-1 min-h-11 items-center min-w-0 text-left font-medium text-brand-600 hover:underline"
+          onClick={() => open(customerId)}
+        >
+          <span className="[overflow-wrap:anywhere]">{name}</span>
+          <ArrowUpRight size={14} className="shrink-0" />
+        </button>
+        <button
+          className="ml-auto flex gap-2 items-center justify-end min-h-11 min-w-11 shrink-0"
+          aria-label={'Toggle tasks for ' + name}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className="text-xs px-2 py-1 rounded-full bg-ivory">{list.length}</span>
+          <ChevronDown size={16} className={expanded ? '' : '-rotate-90'} />
+        </button>
+      </div>
+      {expanded &&
+        list.map((item) => (
+          <Task
+            key={identity(item)}
+            {...{ item, today, edit }}
+            project={linked.get(item.customerId + '/' + item.project_key)}
+          />
+        ))}
+    </section>
+  )
+}
 const identity = (t) => [t.customerId, t.source, t.id].join('/')
 export default function DayBoard({ tab, customers, tasks, projects, today, open, edit, loading, error }) {
   const [expanded, setExpanded] = useState(false)
+  const [byCustomer, setByCustomer] = useState(true)
   const [day, setDay] = useState(null)
   const { dates, reminders } = workCalendar(tasks, projects, today)
   const [search, setSearch] = useState(''),
@@ -150,28 +187,56 @@ export default function DayBoard({ tab, customers, tasks, projects, today, open,
           <Reminders {...{ reminders, today, edit, companies, linked, expanded, setExpanded }} />
           {(!expanded || !reminders.length) && (
             <>
-              <div className="flex justify-between items-center">
-                <h2 className="text-lg">My tasks</h2>
-                <span className="text-sm text-ink-60">{tasks.length} open</span>
+              <div className="flex flex-wrap gap-2 justify-between items-center">
+                <div>
+                  <h2 className="text-lg">My tasks</h2>
+                  <span className="text-xs text-ink-60">{tasks.length} open</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Group tasks by"
+                  className="flex border border-line bg-white text-sm"
+                >
+                  {['Customer', 'Date'].map((label) => {
+                    const active = byCustomer === (label === 'Customer')
+                    return (
+                      <button
+                        key={label}
+                        className={'px-3 min-h-11 ' + (active ? 'bg-ink text-white' : 'text-ink-60')}
+                        aria-pressed={active}
+                        onClick={() => setByCustomer(label === 'Customer')}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              {Object.entries(dayGroups(tasks, today)).map(([label, list]) =>
-                list.length || label === 'Today' ? (
-                  <Section key={label} label={label} count={list.length}>
-                    {list.map((item) => (
-                      <Task
-                        key={identity(item)}
-                        {...{ item, today, edit, open }}
-                        project={linked.get(key(item))}
-                      />
-                    ))}
-                    {!list.length && !error && (
-                      <p className="px-5 py-3 text-sm text-ink-60 border-t border-line">
-                        No tasks due today.
-                      </p>
-                    )}
-                  </Section>
-                ) : null,
+              {byCustomer && !tasks.length && !error && (
+                <p className="card p-4 text-sm text-ink-60">No open tasks.</p>
               )}
+              {byCustomer
+                ? customerTaskGroups(tasks).map((list) => (
+                    <CustomerTasks key={list[0].customerId} {...{ list, today, edit, open, linked }} />
+                  ))
+                : Object.entries(dayGroups(tasks, today)).map(([label, list]) =>
+                    list.length || label === 'Today' ? (
+                      <Section key={label} label={label} count={list.length}>
+                        {list.map((item) => (
+                          <Task
+                            key={identity(item)}
+                            {...{ item, today, edit, open }}
+                            project={linked.get(key(item))}
+                          />
+                        ))}
+                        {!list.length && !error && (
+                          <p className="px-5 py-3 text-sm text-ink-60 border-t border-line">
+                            No tasks due today.
+                          </p>
+                        )}
+                      </Section>
+                    ) : null,
+                  )}
             </>
           )}
         </>
