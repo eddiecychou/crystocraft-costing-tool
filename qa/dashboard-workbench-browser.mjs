@@ -55,6 +55,12 @@ const errors=[],results=[]
 try{
  const page=await browser.newPage();page.on('pageerror',e=>errors.push(e.message))
  for(let n=0;n<30;n++){try{await page.goto('http://127.0.0.1:5198');break}catch{await new Promise(r=>setTimeout(r,100))}}
+ if(process.argv.includes('--my-day')){
+  const {checkMyDay}=await import('./my-day-browser.mjs')
+  await checkMyDay(page,out)
+  assert.deepEqual(errors,[])
+ }else{
+ await page.getByRole('navigation',{name:'Dashboard views'}).getByText('Customers').click()
  await page.getByRole('heading',{name:/My tasks/}).waitFor()
  for(const width of [1440,375,320]){
   await page.setViewportSize({width,height:1000});await page.evaluate(async()=>{document.querySelector('#main-scroll')?.scrollTo(0,0);await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))});await page.screenshot({path:out+`/dashboard-${width}.png`,fullPage:true})
@@ -97,4 +103,5 @@ try{
  await tasks.getByRole('button',{name:'Complete task: Fictional new follow-up',exact:true}).click();assert.equal(await page.locator('[aria-label="Outstanding tasks"] li').count(),5);assert.ok(await page.getByRole('button',{name:/Fictional Quiet Customer.*Exploration/}).count());assert.equal(errors.length,0,errors.join('\n'))
  await writeFile(out+'/results.json',JSON.stringify({results,errors,checks:['All open/Due','B2B picker','draft close protection','task activation','manual Exploration save and reopen','visible stage controls without expanding summaries','no Exploration inferred from recent contact or tasks','collapsed detail','summary expansion','completion preserves customer work']},null,2))
  console.log(JSON.stringify({results,errors}))
+ }
 }finally{await browser.close();server.kill()}

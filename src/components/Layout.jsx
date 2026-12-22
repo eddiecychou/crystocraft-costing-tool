@@ -3,6 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { signOut } from 'firebase/auth'
 import { collection, query, where, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '../firebase'
+import QuickCapture from './dashboard/QuickCapture'
 import logo from '../assets/logo.png'
 import { PortalRequestCount, usePortalRequestCount } from '../hooks/usePortalRequestCount'
 import { APP_NAME, APP_VERSION, versionLabel } from '../appInfo'
@@ -97,6 +98,8 @@ export default function Layout({ children, user }) {
   const moreNav  = navItems.filter(n => !n.primary)
   const navigate  = useNavigate()
   const location  = useLocation()
+  const [quick,setQuick] = useState(false)
+  const showQuick = canAccess(role,'customers',modules) && location.pathname !== '/dashboard'
   const [moreOpen, setMoreOpen] = useState(false)
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try { return localStorage.getItem('oc_nav_collapsed') === '1' } catch { return false }
@@ -216,6 +219,7 @@ export default function Layout({ children, user }) {
             shrink below its content, so the tail of the list was clipped off
             the bottom of the viewport and simply unreachable — not scrollable,
             gone. */}
+        {showQuick && <button onClick={()=>setQuick(true)} aria-label="Quick Add" title="Quick Add" className="mx-2 mt-2 min-h-11 text-sm text-white border border-white/20 hover:bg-white/10">{navCollapsed?'+':'+ Quick Add'}</button>}
         <nav className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 space-y-0.5 ${navCollapsed ? 'px-2' : 'px-3'}`}>
           {visibleNav.map((item, i) => (
             item.group ? (
@@ -286,11 +290,13 @@ export default function Layout({ children, user }) {
               {APP_NAME} <span className="text-ivory/30 normal-case tracking-normal">{APP_VERSION}</span>
             </p>
           </div>
+          {showQuick && <button onClick={()=>setQuick(true)} className="text-xs text-white min-h-11 px-1 shrink-0">+ Quick Add</button>}
           <button onClick={handleSignOut} className="text-xs text-ivory/40 hover:text-red-400 transition-colors px-2 py-1">
             {t('Sign out')}
           </button>
         </header>
 
+        {quick && showQuick && <QuickCapture path={location.pathname} close={()=>setQuick(false)}/>}
         {/* Page content — add bottom padding on mobile for tab bar */}
         <main id="main-scroll" data-print-root className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-20 md:pb-0">
           <PortalRequestCount.Provider value={accessRequests}>{children}</PortalRequestCount.Provider>

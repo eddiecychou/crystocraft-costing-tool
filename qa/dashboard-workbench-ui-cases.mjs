@@ -90,7 +90,7 @@ export async function auditWorkbenchUi(page,browser) {
   // Touching the outer hit area (outside the 20px mark) must still complete exactly once.
   const touch=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true})
   try{
-    const mobile=await touch.newPage();await mobile.goto(page.url());const button=mobile.getByRole('button',{name:'Complete task: Confirm the revised sample colour',exact:true});await button.waitFor();await button.tap({position:{x:4,y:22}})
+    const mobile=await touch.newPage();await mobile.goto(page.url());await mobile.getByRole('navigation',{name:'Dashboard views'}).getByText('Customers').click();const button=mobile.getByRole('button',{name:'Complete task: Confirm the revised sample colour',exact:true});await button.waitFor();await button.tap({position:{x:4,y:22}})
     await button.waitFor({state:'detached'});const record=await mobile.evaluate(()=>globalThis.__dashboardFixture.records['customers/c1/work_items/past']);assert.equal(record.state,'done');assert.equal(record.revision,2)
     assert.equal(await mobile.getByRole('dialog').count(),0)
   }finally{await touch.close()}

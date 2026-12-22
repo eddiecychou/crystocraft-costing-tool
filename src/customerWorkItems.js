@@ -17,6 +17,7 @@ export function cleanWorkItem(input) {
 export function legacyWorkItems(enquiries = []) {
   return enquiries.filter(e => e.follow_up_date || e.todo_status).map(e => ({
     id: e.id, source: 'interaction', kind: 'task', customerId: e.customerId,
+    ...(e.todo_project_key!==undefined?{project_key:e.todo_project_key,expected_on:e.todo_expected_on,waiting_on:e.todo_waiting_on,links:e.todo_links}:{}),
     text: e.todo_text ?? e.description ?? 'Follow up',
     due_on: e.todo_due_on ?? dateOnly(e.follow_up_date),
     state: e.todo_status || 'todo', revision: e.todo_revision || 0,

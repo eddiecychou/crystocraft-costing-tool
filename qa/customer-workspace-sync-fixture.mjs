@@ -7,13 +7,15 @@ export async function workspaceSyncPlugin(){
  // The dashboard shares the real category vocabulary with the CRM filters.
  keep.add('../domain/customerCategories.js')
  keep.add('../productSource')
+ keep.add('../components/dashboard/DayBoard')
+ keep.add('../components/dashboard/PlanEditor')
  keep.add('../hooks/useComposeProducts')
  // Keep the real status hook/store; only the unrelated AI boundary is blocked.
  stubs.set(resolve('src/customerActivityApi'),"export const fetchCustomerActivity=async()=>({customers:[],checkedAt:new Date().toISOString()});")
  stubs.set(resolve('src/domain/weeklySummary'), "export async function generateWeeklySummary(){throw Error('AI generation is disabled in the workspace sync fixture')}")
  const special={
   normalizeCustomer:'c=>({...c,contacts:c.contacts||[],tags:c.tags||[]})',RETAIL_TAG:'"Retail Customer"',
-  useCan:'()=>()=>false',useRole:'()=>"admin"',useCustomerAssets:'()=>({assets:[]})',
+  useAccess:'()=>({role:"admin",modules:[]})',canAccess:'role=>role==="admin"',useCan:'()=>()=>false',useRole:'()=>"admin"',useCustomerAssets:'()=>({assets:[]})',
   loadProposal:'async()=>null',loadCustomers:'async()=>[]',listApprovedConcepts:'async()=>[]',
   useRates:'()=>({})',CUSTOMER_CURRENCIES:'["USD","HKD"]',fromUSD:'v=>v',
   mergeSalesInvoiceHistory:'()=>[]',CHANNELS:'[]',NO_API_CHANNELS:'[]',WHATSAPP_TRANSCRIBE_LANGUAGES:'[]',
