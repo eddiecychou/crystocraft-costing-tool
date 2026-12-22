@@ -57,15 +57,15 @@ export async function listDraftsForTopic(topicLabel) {
 // only when the Compose phase was linked to a specific product (for its
 // photo gallery); a generic topic (news/update, portal invite, etc.) has
 // none of them, just `topicLabel`. `imageUrls`/`links` are chosen once
-// per generate run (same message == same photos/links make sense for every
-// draft in the batch) and stored on each draft so review/send doesn't need
+// per generate run. Automatic links are filtered per message and stored
+// alongside manual links so review/send doesn't need
 // to re-derive them — see DailyDrafts.jsx's image picker and link form.
 export async function createDrafts(meta, drafts, { imageUrls, links } = {}) {
   const created = []
   for (const d of drafts) {
     const ref = await addDoc(COL(), stripUndefined({
       createdAt: serverTimestamp(),
-      ...outreachDraftFields(meta, d, { imageUrls, links }),
+      ...outreachDraftFields(meta, d, { imageUrls, links: [...(links || []), ...(d.photoLinks || [])] }),
     }))
     created.push(ref.id)
   }

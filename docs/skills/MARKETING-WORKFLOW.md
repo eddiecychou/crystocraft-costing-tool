@@ -111,6 +111,13 @@ draft attachment payloads. Refinement orchestration stays in the page. Use ficti
 storage for success/error/busy checks; live QA makes unsaved selections/edits
 only, without uploading, drafting, saving templates, generating or sending.
 [Attachment scope/release](../plans/V8.20-DAILY-DRAFTS-ATTACHMENTS-CLEANUP.md).
+Daily Drafts previews up to two automatic photo links by default. A linked
+product takes priority. Without one, `src/dailyDraftPhotos.js` recognises
+specific designs with checked public photos. Leave unmatched messages alone.
+Manual images and photo links take priority. Personalised text can drop a
+suggestion but cannot add an unpreviewed URL. Switch off automatic links in
+Compose to keep only manual selections. Both creation paths store ordinary
+editable links in Pending Review. Sending never looks up new photos.
 DailyDraftsMasterChat.jsx owns master refinement-chat presentation only. State,
 discussDraft payload/history, master updates and the pending-rule approval gate
 stay in DailyDrafts. The refinement slice tests AI/error/approval paths with

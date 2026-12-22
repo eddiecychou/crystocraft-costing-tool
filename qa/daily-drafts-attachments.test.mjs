@@ -148,3 +148,36 @@ test('product search defers both catalogues, retries a failed source and reuses 
   await open()
   assert.equal(calls('loadBlogProducts').length,4)
 })
+
+test('exact drafts preview photo links, allow opting out and preserve manual links', async()=>{
+  f.handlers.draftTopic=()=>({subject:'Cool Mountain whisky glass',body:'A fictional proposal'})
+  f.handlers.createExactDrafts=async()=>[]
+  await addLink('https://example.test/info','Info')
+  await draft()
+  const toggle=[...host.querySelectorAll('label')].find(l=>l.textContent.includes('Automatically include')).querySelector('input')
+  assert.equal(host.querySelectorAll('a[href*="/wp-content/uploads/"]').length,2)
+  await change(host.querySelector('select:has(option[value="exact"])'),'exact')
+  await change(host.querySelector('input[type=search]'),'trade@example.test')
+  await click(host.querySelector('button[aria-label="Select trade@example.test"]'))
+  await change(host.querySelector('input[type=date]'),'2099-01-12')
+  await click(button('Create selected drafts'))
+  const first=calls('createExactDrafts')[0][1]
+  assert.equal(first.reviewDate,'2099-01-12')
+  assert.equal(first.links.length,3)
+  assert.match(first.links[1].title,/Cool Mountain/)
+  await click(toggle)
+  assert.equal(host.querySelectorAll('a[href*="/wp-content/uploads/"]').length,0)
+  await click(button('Create selected drafts'))
+  assert.deepEqual(calls('createExactDrafts')[1][1].links,[{title:'Info',url:'https://example.test/info'}])
+})
+
+test('generated personal messages only receive matching preview links',async()=>{
+  f.handlers.draftTopic=()=>({subject:'Crystal Fabric Rose',body:'Fictional ideas'})
+  await draft()
+  await click(host.querySelector('input[value=retail]'))
+  f.handlers.generateDrafts=()=>['Crystal Fabric Rose','Happy holidays'].map(draftSubject=>({customerId:'retail',draftSubject,draftBody:'Hello'}))
+  await click(button('Generate Drafts'))
+  const [match,other]=calls('createDrafts')[0][2]
+  assert.equal(match.photoLinks.length,1)
+  assert.deepEqual(other.photoLinks,[])
+})

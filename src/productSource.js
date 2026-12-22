@@ -22,6 +22,7 @@ export const PRODUCT_SOURCES = [
 function rangeVariants(p) {
   if (Array.isArray(p.variants) && p.variants.length) return p.variants
   return (p.finishes || []).map(f => ({
+    visibility: f.visibility, type: f.type, branded_for_customer_id: f.branded_for_customer_id,
     plating_name: f.finish_name, sku: f.sku,
     ws_price_usd: f.ws_price_usd, image: f.image, description: f.finish_name,
   }))
@@ -30,21 +31,26 @@ function rangeVariants(p) {
 // Model-level normalization: one entry per design, deduped images from the
 // model gallery first, then each variant's photo.
 function normalizeRangeModel(p) {
-  const seen = new Set()
+  const seen = new Map()
   const images = []
-  const push = (url, label) => {
-    if (url && !seen.has(url)) {
-      seen.add(url)
-      images.push({
+  const push = (url, label, original) => {
+    if (!url) return
+    if (!seen.has(url)) {
+      const image = {
         file_url: url,
         alt_text: p.design_name || label || '',
         label: label || p.design_name || '',
         caption: '',
-      })
+      }
+      images.push(image)
+      seen.set(url, image)
     }
+    // A duplicate gallery/variant entry must not erase a restriction.
+    if (original?.branded_for_customer_id || (original?.visibility != null && original.visibility !== 'public') ||
+        original?.type === 'client_ref') seen.get(url).autoPhotoBlocked = true
   }
-  ;(p.gallery || []).forEach(g => push(galleryUrl(g), p.design_name))
-  rangeVariants(p).forEach(v => push(v.image, v.description || v.plating_name))
+  ;(p.gallery || []).forEach(g => push(galleryUrl(g), p.design_name, g))
+  rangeVariants(p).forEach(v => push(v.image, v.description || v.plating_name, v))
 
   return {
     id: p.id,

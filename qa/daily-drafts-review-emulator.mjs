@@ -1,4 +1,5 @@
 // FIRESTORE_EMULATOR_HOST=127.0.0.1:PORT node --test qa/daily-drafts-review-emulator.mjs
+import {draftPhotoLinks} from '../src/dailyDraftPhotos.js'
 import { test, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -288,8 +289,11 @@ test('dated trade and customer selections keep identity, prevent retries and nev
   const lead={email:id,first_name:'Sam',company:'Fictional',status:'subscribed',emailable:true,audiences:['trade'],last_contacted:'2025-01-01'}
   await contact.set(lead)
   const target={customerId:id,email:id,source:'contact'}
+  const master={subject:'Crystal Fabric Rose',body:'New year'}
+  const links=draftPhotoLinks(master)
+  assert.equal(links.length,1)
   const save=(recipients=[target,{customerId:'company',email}],uid='reviewer')=>exact(request({
-    recipients,topicLabel:'Fictional January',reviewDate:'2027-01-11',master:{subject:'Rose',body:'New year'}
+    recipients,topicLabel:'Fictional January',reviewDate:'2027-01-11',master,links
   },uid))
   assert.equal((await save([target],'editor')).status,403)
   for (const bad of [{customerId:'../test'}, {email}, {source:'other'}])
@@ -308,6 +312,8 @@ test('dated trade and customer selections keep identity, prevent retries and nev
   const draftId=results[0].draftId, ref=db.doc('outreach_drafts/'+draftId)
   const saved=await value(ref)
   assert.equal(saved.reviewDate,'2027-01-11')
+  assert.deepEqual(saved.links,links)
+  assert.deepEqual((await value(db.doc('outreach_drafts/'+results[1].draftId))).links,links)
   assert.equal(saved.customerId,id)
   assert.equal(saved.source,'contact')
   assert.equal(saved.status,'pending_review')

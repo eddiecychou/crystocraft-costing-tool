@@ -1,3 +1,4 @@
+import { draftPhotoLinks } from '../dailyDraftPhotos.js'
 import DailyDraftsPendingToolbar from '../components/marketing/DailyDraftsPendingToolbar'
 import {isDashboardB2B,quietCustomerIds,WORK_STAGES} from '../dashboardWorkbench'
 import {fetchCustomerActivity} from '../customerActivityApi'
@@ -403,7 +404,10 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [linkedProduct, setLinkedProduct] = useState(null)
   const [linkProductOpen, setLinkProductOpen] = useState(false)
   const [linkProductQuery, setLinkProductQuery] = useState('')
-  const [linkedProductImages, setLinkedProductImages] = useState([])
+  const [photoGallery, setPhotoGallery] = useState(null)
+  const [autoPhotos, setAutoPhotos] = useState(true)
+  const loadingPhotos = !!linkedProduct && photoGallery?.product !== linkedProduct
+  const linkedProductImages = linkedProduct && !loadingPhotos ? photoGallery.images : []
 
   // ── Target & Generate phase ────────────────────────────────────────────
   const [targetingNote, setTargetingNote] = useState('')
@@ -662,12 +666,15 @@ export default function DailyDrafts({initialContactMode='all'}) {
   // Ignore late gallery responses after unlinking or switching products.
   useEffect(() => {
     let current = true
-    setLinkedProductImages([])
+    setPhotoGallery(null)
     if (!linkedProduct) return
     loadBlogImages(linkedProduct.source, linkedProduct).then(imgs => {
-      if (current) setLinkedProductImages(imgs.filter(isPublicVisible))
+      if (current) setPhotoGallery({ product: linkedProduct, images: imgs.filter(isPublicVisible) })
     }).catch(() => {
-      if (current) setError('Could not load product photos. Unlink and select the product again.')
+      if (current) {
+        setPhotoGallery({ product: linkedProduct, images: [] })
+        setError('Could not load product photos. Unlink and select the product again.')
+      }
     })
     return () => { current = false }
   }, [linkedProduct])
@@ -845,6 +852,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
   }
 
   function resetCompose() {
+    setAutoPhotos(true)
     setTopic(''); setMasterSubject(''); setMasterBody(''); setMasterChatHistory([]); setMasterChatOpen(false)
     setMasterImageUrls([]); setMasterLinks([]); setMasterLinkFormOpen(false); setMasterLinkUrl(''); setMasterLinkTitle('')
     setLinkedProduct(null); setLinkProductQuery(''); setLinkProductOpen(false)
@@ -864,7 +872,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         productName: linkedProduct?.name,
         productSource: linkedProduct?.source,
         imageUrls: masterImageUrls,
-        links: masterLinks,
+        links: [...masterLinks, ...photoLinks],
       })
       if (results.some(row => row.status === 'created')) reload()
       return results
@@ -1000,7 +1008,12 @@ export default function DailyDrafts({initialContactMode='all'}) {
       const candidatesById = new Map(candidates.map(c => [c.id, c]))
       const withWhatsapp = generated.filter(d => candidatesById.has(d.customerId)).map(d => {
         const cand = candidatesById.get(d.customerId)
-        return { ...d, customerEmail: cand.email, source: cand.source, contactName: cand.contactName,
+        // Only include links previewed in Compose that still fit the personalised copy.
+        const matching = autoPhotos && !linkedProduct && photoLinks.length
+          ? draftPhotoLinks({ subject:d.draftSubject, body:d.draftBody, links:masterLinks, imageUrls:masterImageUrls })
+          : photoLinks
+        const approved = photoLinks.filter(link => matching.some(match => match.url === link.url))
+        return { ...d, photoLinks: approved, customerEmail: cand.email, source: cand.source, contactName: cand.contactName,
           whatsapp: cand.whatsapp, whatsapp_personal: cand.whatsapp_personal, whatsapp_business: cand.whatsapp_business }
       })
       if (!withWhatsapp.length) throw Error('No matching recipients returned. Please try again.')
@@ -1425,6 +1438,10 @@ export default function DailyDrafts({initialContactMode='all'}) {
   if (loading) return <div className="p-6 text-sm text-ink-60">Loading…</div>
 
   const hasMaster = masterSubject.trim() && masterBody.trim()
+  const photoLinks = autoPhotos && hasMaster ? draftPhotoLinks({
+    product: linkedProduct, images: linkedProductImages, bucket: storage.app?.options?.storageBucket,
+    subject: masterSubject, body: masterBody, links: masterLinks, imageUrls: masterImageUrls,
+  }) : []
 
   return (
     <div className="p-4 md:p-6 max-w-4xl space-y-8">
@@ -1494,6 +1511,21 @@ export default function DailyDrafts({initialContactMode='all'}) {
               masterChatBusy={masterChatBusy} handleMasterChatSend={handleMasterChatSend}
             />
 
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4" checked={autoPhotos}
+                  onChange={e => setAutoPhotos(e.target.checked)} disabled={generating} />
+                Automatically include up to two product photo links
+              </label>
+              {autoPhotos && (loadingPhotos ? <p role="status">Checking product photos…</p> :
+                photoLinks.length ? photoLinks.map(link => (
+                  <a key={link.url} className="block break-words text-brand-700 underline" href={link.url}
+                    target="_blank" rel="noopener noreferrer">{link.title}</a>
+                )) : <p className="text-xs text-ink-70">{linkedProduct || masterImageUrls.length
+                  ? 'No additional public photos selected.'
+                  : 'No photo match. Link a product above to use its public photos.'}</p>)}
+            </div>
+
             <DailyDraftsImages
               masterImageUrls={masterImageUrls} setMasterImageUrls={setMasterImageUrls}
               masterUploading={masterUploading} handleMasterUpload={handleMasterUpload}
@@ -1511,7 +1543,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           loadTradeContacts, customers: pickerCustomers, customersError: pickerCustomersError, retryCustomers: directory.refresh, create: handleCreateSelectedDrafts,
         } : undefined}
         contactMode={canPickExact || contactMode !== 'exact' ? contactMode : 'all'} setContactMode={mode=>{setContactMode(mode);setContactReview('')}} contactReview={contactReview}
-        hasMaster={hasMaster}
+        hasMaster={hasMaster && !(autoPhotos && loadingPhotos)}
         audienceFilter={audienceFilter}
         setAudienceFilter={setAudienceFilter}
         categoryFilter={categoryFilter}
