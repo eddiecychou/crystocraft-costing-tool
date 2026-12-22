@@ -1073,7 +1073,15 @@ function CustomerDetailPage({ id }) {
                     contact: an admin looking at a real named person's email
                     on a real customer record, same spot the SU-07A audit
                     identified. */}
-                {c.email && (
+                {!c.email?.trim() ? (
+                  <div className="mt-2">
+                    <button type="button"
+                      className="text-2xs text-brand-600 hover:text-brand-800 inline-flex items-center gap-1"
+                      onClick={() => navigate(`/customers/${id}/edit`, { state: { inviteContactId: c.id } })}>
+                      <Mail size={11} /> Invite to portal
+                    </button>
+                  </div>
+                ) : (
                   <div className="mt-2">
                     {inviteResult[c.email] ? (
                       <span className={`text-2xs ${inviteResult[c.email].ok ? 'text-green-600' : 'text-red-600'}`}>
