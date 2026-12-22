@@ -57,7 +57,7 @@ export async function liveContext(records, read) {
 // One address directory per transaction/batch. Older OC records store secondary
 // addresses only inside contacts[] maps. An array-contains query misses those.
 // No directory, thread or decision is cached between approval and dispatch.
-export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=false,reviewedGreeting=false,context=false,erp=erpActivity}) {
+export async function loadOutreachActivity(db,{tx,recipients,now,requireStandaloneContact=false,newsletter=false,reviewedGreeting=false,context=false,erp=erpActivity}) {
   const get = ref => tx ? tx.get(ref) : ref.get()
   const all = refs => refs.length ? (tx || db).getAll(...refs) : []
   const query = async (name,key,values,projection) => {
@@ -126,6 +126,8 @@ export async function loadOutreachActivity(db,{tx,recipients,now,newsletter=fals
       const lead=direct.find(l=>l.id===id && address(l.email)===target)
       if (!target || (source==='customer' && !customer) || (source==='contact' && !lead))
         return historyFailure('Saved recipient has changed')
+      if (requireStandaloneContact && source==='contact' && (companies.length || direct.length !== 1))
+        return historyFailure('Check for a matching customer or duplicate marketing contact before drafting')
       if (!newsletter && source==='contact' && (lead.source_import==='wordpress_signup' || !lead.emailable ||
           (lead.status && lead.status!=='subscribed') || !lead.audiences?.includes('trade') || customerFor(lead) || lead.possible_customer_match))
         return historyFailure('Choose the linked customer or an eligible trade contact')

@@ -30,3 +30,19 @@ export function exactOutreachRecipients(customer) {
       counts.get(row.email) > 1 ? 'More than one contact at this company uses this address. Update the customer record first.' : ''),
   }))
 }
+
+// Trade contacts use the canonical email as their Firestore key. Never
+// substitute an email supplied by the picker for the saved address.
+export function exactTradeRecipient(contact) {
+  const email = outreachEmail(contact.email)
+  if (!validOutreachEmail(email) || contact.id !== email || contact.source_import === 'wordpress_signup' ||
+      contact.status !== 'subscribed' || contact.emailable !== true ||
+      !Array.isArray(contact.audiences) || !contact.audiences.includes('trade') ||
+      contact.possible_customer_match || contact.linked_customer_id || outreachHold(contact) ||
+      contact.suppressed || contact.bounced || contact.unsubscribed || contact.unsubscribed_at ||
+      contact.unsubscribedAt || contact.email_bounced || contact.email_complained) return null
+  return {
+    source: 'contact', customerId: contact.id, email, company: contact.company || '',
+    name: [contact.first_name, contact.last_name].filter(Boolean).join(' '),
+  }
+}

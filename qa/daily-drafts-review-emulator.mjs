@@ -281,3 +281,43 @@ test('dated exact drafts wait for individual review and fresh safety checks', as
   assert.equal(requests.length,0)
   assert.equal((await value(ref)).status,'skipped')
 })
+
+test('dated trade and customer selections keep identity, prevent retries and never queue on save', async () => {
+  const exact = exactDailyDraftsHandler(options)
+  const id='test+buyer@example.invalid', contact=db.doc('marketing_contacts/'+id)
+  const lead={email:id,first_name:'Sam',company:'Fictional',status:'subscribed',emailable:true,audiences:['trade'],last_contacted:'2025-01-01'}
+  await contact.set(lead)
+  const target={customerId:id,email:id,source:'contact'}
+  const save=(recipients=[target,{customerId:'company',email}],uid='reviewer')=>exact(request({
+    recipients,topicLabel:'Fictional January',reviewDate:'2027-01-11',master:{subject:'Rose',body:'New year'}
+  },uid))
+  assert.equal((await save([target],'editor')).status,403)
+  for (const bad of [{customerId:'../test'}, {email}, {source:'other'}])
+    assert.equal((await save([{...target,...bad}])).status,400)
+  for(const change of [{audiences:['retail']},{linked_customer_id:'company'},{emailable:false},
+    {email:'changed@example.invalid'},{status:'unsubscribed'},{last_contacted:null},{tags:['Outreach Hold']}]){
+    await contact.set({...lead,...change})
+    assert.equal((await (await save([target])).json()).results[0].status,'skipped',JSON.stringify(change))
+  }
+  await contact.set(lead)
+  await customer.update({linked_marketing_contact_ids:[id]})
+  assert.equal((await (await save([target])).json()).results[0].status,'skipped')
+  await customer.update({linked_marketing_contact_ids:[]})
+  const {results}=await (await save()).json()
+  assert.deepEqual(results.map(r=>r.status),['created','created'],JSON.stringify(results))
+  const draftId=results[0].draftId, ref=db.doc('outreach_drafts/'+draftId)
+  const saved=await value(ref)
+  assert.equal(saved.reviewDate,'2027-01-11')
+  assert.equal(saved.customerId,id)
+  assert.equal(saved.source,'contact')
+  assert.equal(saved.status,'pending_review')
+  assert.equal(saved.queuedMailId,undefined)
+  assert.deepEqual((await (await save()).json()).results.map(r=>r.status),['skipped','skipped'])
+  for(const action of ['schedule','send']) assert.equal((await invoke({draftId,action})).status,409)
+  clock=Date.parse('2027-01-10T16:00Z')
+  await contact.update({status:'unsubscribed'})
+  for(const action of ['schedule','send']) assert.equal((await invoke({draftId,action})).status,409)
+  assert.equal((await queue.get()).size,0)
+  assert.equal(requests.length,0)
+  assert.equal((await value(ref)).status,'pending_review')
+})

@@ -251,3 +251,25 @@ test('exact recipient retry refreshes the directory without creating or sending 
   assert.match(panel().textContent,/trade@example.test/)
   assert.equal(f.calls.some(([name])=>['createExactDrafts','createDrafts','sendPersonalEmail'].includes(name)),false)
 })
+
+test('trade contacts load on demand, retry and retain their source in dated drafts', async () => {
+  const lead = id => ({id,email:id,company:'Fictional Orchard',status:'subscribed',emailable:true,audiences:['trade']})
+  f.contacts.push(lead('rose@example.test'), {...lead('retail@example.test'),audiences:['retail']},
+    {...lead('linked@example.test'),linked_customer_id:'trade'}, {...lead('hold@example.test'),tags:['Outreach Hold']})
+  await readyMaster()
+  await change(contactMode(), 'exact')
+  assert(!f.calls.some(([k,r])=>k==='getDocs' && r.path==='marketing_contacts'))
+  f.handlers.getDocs=()=>{throw Error('offline')}
+  await click(button('Include marketing contacts'))
+  delete f.handlers.getDocs
+  await click(button('Retry marketing contacts'))
+  await change(panel().querySelector('input[type=search]'),'orchard')
+  assert.equal(panel().querySelectorAll('button[aria-label^="Select "]').length,1)
+  await click(panel().querySelector('button[aria-label="Select rose@example.test"]'))
+  await change(panel().querySelector('input[type=date]'),'2099-01-11')
+  f.handlers.createExactDrafts=async()=>[]
+  await click(button('Create selected drafts'))
+  const payload=f.calls.find(([name])=>name==='createExactDrafts')[1]
+  assert.equal(payload.reviewDate,'2099-01-11')
+  assert.deepEqual(payload.recipients,[{source:'contact',customerId:'rose@example.test',email:'rose@example.test'}])
+})

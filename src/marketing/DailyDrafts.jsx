@@ -367,6 +367,11 @@ async function withoutNewInteractions(entities, sent, customers) {
 const REPLY_CHANNELS = ['Personal WhatsApp', 'WhatsApp Business', 'WeChat', 'Alibaba', 'Email']
 
 
+async function loadTradeContacts() {
+  const snapshot = await getDocs(query(collection(db, 'marketing_contacts'), where('audiences', 'array-contains', 'trade')))
+  return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }))
+}
+
 export default function DailyDrafts({initialContactMode='all'}) {
   const canPickExact = useRole() === 'admin'
   // ── Compose phase ──────────────────────────────────────────────────────
@@ -1503,7 +1508,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
       {/* ── 2. Target & Generate ───────────────────────────────────────── */}
       <DailyDraftsTargeting
         exactRecipients={canPickExact ? {
-          customers: pickerCustomers, customersError: pickerCustomersError, retryCustomers: directory.refresh, create: handleCreateSelectedDrafts,
+          loadTradeContacts, customers: pickerCustomers, customersError: pickerCustomersError, retryCustomers: directory.refresh, create: handleCreateSelectedDrafts,
         } : undefined}
         contactMode={canPickExact || contactMode !== 'exact' ? contactMode : 'all'} setContactMode={mode=>{setContactMode(mode);setContactReview('')}} contactReview={contactReview}
         hasMaster={hasMaster}
