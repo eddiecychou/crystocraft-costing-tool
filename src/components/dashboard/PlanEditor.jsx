@@ -133,6 +133,7 @@ export default function PlanEditor({
   customers,
   projects,
   today,
+  initialDay = today,
   item,
   customerId = '',
   projectKey = '',
@@ -153,7 +154,7 @@ export default function PlanEditor({
   const [draft, setDraft] = useState({
     text: '',
     links: context,
-    due_on: today,
+    due_on: initialDay,
     project_key: projectKey,
     state: 'todo',
     ...item,

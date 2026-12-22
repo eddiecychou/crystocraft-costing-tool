@@ -74,8 +74,8 @@ export default function Dashboard() {
       <div><h1 className="text-xl md:text-2xl">Dashboard</h1><p className="text-xs text-ink-60 mt-1">{formatOcDate(new Date())} · Hong Kong</p></div>
       {canPlan&&<button className="btn-primary flex items-center gap-1 min-h-11 text-xs !px-3" onClick={()=>setEditor({})}><Plus size={16}/>Quick Add</button>}
     </header>
-    {canPlan&&<nav aria-label="Dashboard views" className="flex border-b border-line gap-5 sm:gap-8 text-sm">
-      {['My Day','Projects','Customers'].map(v=><button key={v} className={'min-h-11 border-b-2 '+(tab===v?'border-brand-600 text-brand-600 font-semibold':'border-transparent text-ink-60')} aria-pressed={tab===v} onClick={()=>setTab(v)}>{v}</button>)}
+    {canPlan&&<nav aria-label="Dashboard views" className="flex border-b border-line justify-between sm:justify-start sm:gap-8 text-xs min-[365px]:text-sm">
+      {['My Day','Projects','Calendar','Customers'].map(v=><button key={v} className={'min-h-11 border-b-2 '+(tab===v?'border-brand-600 text-brand-600 font-semibold':'border-transparent text-ink-60')} aria-pressed={tab===v} onClick={()=>setTab(v)}>{v}</button>)}
     </nav>}
     {update.running&&<p role="status" className="text-sm text-ink-60">Updating AI summaries · Last {summaryPeriodLabel(update.days)}. {update.progress}</p>}
     {editor&&<PlanEditor {...editor} customers={b2b} projects={work.projects} quotes={quotes} orders={orders} today={today} close={()=>setEditor(null)}/>}

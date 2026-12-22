@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, Circle, Plus, ArrowUpRight } from 'lucide-react'
+import WorkCalendar, { Reminders } from './WorkCalendar'
+import { workCalendar } from '../../workCalendar'
 import { formatOcDate } from '../../ocTime'
 import { company, dayGroups } from '../../myDay'
 import { saveCustomerWorkItem } from '../../domain/customerWorkItems'
@@ -105,6 +107,9 @@ function Section({ label, children, count }) {
 }
 const identity = (t) => [t.customerId, t.source, t.id].join('/')
 export default function DayBoard({ tab, customers, tasks, projects, today, open, edit, loading, error }) {
+  const [expanded, setExpanded] = useState(false)
+  const [day, setDay] = useState(null)
+  const { dates, reminders } = workCalendar(tasks, projects, today)
   const [search, setSearch] = useState(''),
     [completed, setCompleted] = useState(false)
   const companies = new Map(customers.map((c) => [c.id, company(c)]))
@@ -134,27 +139,40 @@ export default function DayBoard({ tab, customers, tasks, projects, today, open,
           {error}
         </p>
       )}
-      {tab === 'My Day' ? (
+      {tab === 'Calendar' ? (
+        <WorkCalendar
+          {...{ dates, today, edit, companies, linked }}
+          selected={day || today}
+          setSelected={(d) => setDay(d === today ? null : d)}
+        />
+      ) : tab === 'My Day' ? (
         <>
-          <div className="flex justify-between items-center">
-            <h2 className="text-lg">My tasks</h2>
-            <span className="text-sm text-ink-60">{tasks.length} open</span>
-          </div>
-          {Object.entries(dayGroups(tasks, today)).map(([label, list]) =>
-            list.length || label === 'Today' ? (
-              <Section key={label} label={label} count={list.length}>
-                {list.map((item) => (
-                  <Task
-                    key={identity(item)}
-                    {...{ item, today, edit, open }}
-                    project={linked.get(key(item))}
-                  />
-                ))}
-                {!list.length && !error && (
-                  <p className="px-5 py-3 text-sm text-ink-60 border-t border-line">No tasks due today.</p>
-                )}
-              </Section>
-            ) : null,
+          <Reminders {...{ reminders, today, edit, companies, linked, expanded, setExpanded }} />
+          {(!expanded || !reminders.length) && (
+            <>
+              <div className="flex justify-between items-center">
+                <h2 className="text-lg">My tasks</h2>
+                <span className="text-sm text-ink-60">{tasks.length} open</span>
+              </div>
+              {Object.entries(dayGroups(tasks, today)).map(([label, list]) =>
+                list.length || label === 'Today' ? (
+                  <Section key={label} label={label} count={list.length}>
+                    {list.map((item) => (
+                      <Task
+                        key={identity(item)}
+                        {...{ item, today, edit, open }}
+                        project={linked.get(key(item))}
+                      />
+                    ))}
+                    {!list.length && !error && (
+                      <p className="px-5 py-3 text-sm text-ink-60 border-t border-line">
+                        No tasks due today.
+                      </p>
+                    )}
+                  </Section>
+                ) : null,
+              )}
+            </>
           )}
         </>
       ) : (

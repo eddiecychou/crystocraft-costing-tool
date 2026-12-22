@@ -36,6 +36,22 @@ export async function checkMyDay(page, out) {
       expected_on: date(2),
       revision: 1,
     }
+    r['customers/c1/work_items/delivery'] = {
+      kind: 'task',
+      text: 'Receive sample',
+      state: 'todo',
+      due_on: '',
+      expected_on: date(1),
+      revision: 1,
+    }
+    r['customers/c2/work_items/confirm'] = {
+      kind: 'task',
+      text: 'Confirm artwork',
+      state: 'waiting',
+      waiting_on: 'customer',
+      due_on: date(1),
+      revision: 1,
+    }
     for (const cb of watchers) cb()
   })
   await page.getByText('Waiting for supplier').waitFor()
@@ -59,6 +75,26 @@ export async function checkMyDay(page, out) {
     await page.setViewportSize({ width, height })
     await tab('My Day')
     await shot(device + '-day')
+    const reminders = page.getByRole('region', { name: 'Automatic reminders' })
+    await reminders.getByText('Reminders').click()
+    await reminders.getByText('Check sample dispatch on WeChat').waitFor()
+    await shot(device + '-reminders')
+    await reminders.getByText('Reminders').click()
+    await tab('Calendar')
+    const agenda = page.getByRole('region', { name: 'Day agenda' })
+    await agenda.getByText('Send the updated quotation').waitFor()
+    await shot(device + '-calendar')
+    await button('Next month').click()
+    const pick = page.locator('[aria-label="Work calendar"] button[aria-pressed]').nth(12)
+    const chosen = (await pick.getAttribute('aria-label')).slice(0, 10)
+    await pick.click()
+    await agenda.getByText('Add task').click()
+    assert.equal(await dialog.locator('input[type=date]').first().inputValue(), chosen)
+    await button('Cancel').click()
+    await button('Today').click()
+    await agenda.getByText('Send the updated quotation').click()
+    await dialog.getByText('Edit task').waitFor()
+    await button('Cancel').click()
     await tab('Projects')
     await shot(device + '-projects')
     await button('Quick Add').click()
@@ -70,6 +106,21 @@ export async function checkMyDay(page, out) {
     page.once('dialog', (d) => d.accept())
     await button('Cancel').click()
   }
+  await tab('My Day')
+  const panel = page.getByRole('region', { name: 'Automatic reminders' })
+  await panel.getByText('Reminders').click()
+  await panel.getByText('Confirm artwork').click()
+  await dialog.getByText('+7 days').click()
+  await button('Save task').click()
+  await dialog.waitFor({state:'hidden'})
+  await panel.getByText('Confirm artwork').waitFor({state:'hidden'})
+  await panel.getByText('Receive sample').click()
+  await dialog.locator('select').filter({has:page.locator('option[value="done"]')}).selectOption('done')
+  await button('Save task').click()
+  await dialog.waitFor({state:'hidden'})
+  await panel.getByText('Receive sample').waitFor({state:'hidden'})
+  await panel.getByText('Show all tasks').click()
+  await tab('Projects')
   await button('New project').click()
   await dialog.locator('select').first().selectOption('c1')
   await dialog.getByLabel('Project name').fill('Fictional keychain')
