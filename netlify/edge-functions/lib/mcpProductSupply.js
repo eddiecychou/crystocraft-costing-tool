@@ -1,3 +1,7 @@
+import { CATEGORIES } from '../../../src/productCategories.js'
+import { digest, originalType, quoteStorage, readOriginal } from './quoteOriginal.js'
+const ALT = 'add_alternative_supplier_quote'
+const ATTACH = 'attach_original_supplier_quote_file'
 import { readLimitedJson } from './corpGiftDraft.js'
 
 const SERVICE_UID = 'mcp-product-writer-service'
@@ -141,17 +145,26 @@ async function authorizeService(req, authorize) {
   return { uid: product.uid }
 }
 
-export async function handleMcpProductSupply(req, { authorize, fetchImpl = fetch, projectId }) {
+export async function handleMcpProductSupply(req, { authorize, fetchImpl = fetch, projectId, bucket }) {
   if (req.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 'POST is required', 405)
   const auth = await authorizeService(req, authorize)
   if (auth.error) return auth.error
-  if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return fail('INVALID_CONTENT_TYPE', 'Content-Type must be application/json', 415)
+  const type = req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  const binary = type === 'application/octet-stream'
+  if (!binary && type !== 'application/json') return fail('INVALID_CONTENT_TYPE', 'Expected JSON or an original attachment', 415)
   if (!projectId) return fail('NOT_CONFIGURED', 'Firestore project is not configured', 500)
   let body
-  try { body = await readLimitedJson(req) }
-  catch (error) { return fail('INVALID_REQUEST', error.message, 400) }
-  if (!body || typeof body !== 'object' || Array.isArray(body) || !['search_suppliers', 'add_corp_gift_component_with_supplier_quote'].includes(body.op)) return fail('INVALID_OPERATION', 'Use search_suppliers or add_corp_gift_component_with_supplier_quote', 400)
+  try {
+    if (binary) {
+      const meta = req.headers.get('x-oc-quote')
+      if (!meta || meta.length > 6000) throw new Error('Missing or oversized attachment metadata')
+      body = JSON.parse(decodeURIComponent(meta))
+      if (body?.op !== ATTACH || body.input?.dry_run !== false) throw new Error('Binary body requires a live attachment request')
+    } else body = await readLimitedJson(req)
+  } catch { return fail('INVALID_REQUEST', 'Invalid or oversized request', 400) }
+  if (![ALT, ATTACH, 'search_suppliers', 'add_corp_gift_component_with_supplier_quote'].includes(body?.op)) return fail('INVALID_OPERATION', 'Unsupported supply operation', 400)
   if (Object.keys(body).some(key => key !== 'op' && key !== 'input')) return fail('INVALID_REQUEST', 'Only op and input are supported', 400)
+  if (body.op === ALT || body.op === ATTACH) return existingQuote(body, { fetchImpl, projectId, bucket, req, uid: auth.uid })
   return body.op === 'search_suppliers'
     ? searchSuppliers(body.input, { fetchImpl, projectId, token: req.headers.get('authorization') })
     : addComponentWithQuote(body.input, { fetchImpl, projectId, token: req.headers.get('authorization'), uid: auth.uid, origin: new URL(req.url).origin })
@@ -233,4 +246,169 @@ export async function addComponentWithQuote(raw, { fetchImpl, projectId, token, 
     if (commit.status === 401 || commit.status === 403) return fail('PERMISSION_DENIED', 'Component, quote or audit write was denied', 403)
     return fail('WRITE_FAILED', 'Atomic write failed; retry with the same request_id', 502)
   } catch { return fail('SERVICE_UNAVAILABLE', 'Firestore is temporarily unavailable; retry with the same request_id', 502) }
+}
+
+function validateExisting(op, raw) {
+  const common = ['product_id', 'component_id', 'supplier_id', 'request_id', 'dry_run']
+  only(raw, new Set(common.concat(op === ALT
+    ? ['unit_cost', 'unit_cost_currency', 'moq', 'quoted_quantity', 'source_notes', 'volume_tiers']
+    : ['quote_id', 'file_name', 'file_size', 'sha256'])))
+  const input = {}
+  for (const key of common.slice(0, 3)) input[key] = documentId(raw[key], key)
+  input.request_id = text(raw.request_id, 'request_id', 36).toLowerCase()
+  if (!UUID_RE.test(input.request_id)) throw new Error('Invalid request UUID')
+  if (raw.dry_run !== undefined && typeof raw.dry_run !== 'boolean') throw new Error('Invalid dry_run')
+  input.dry_run = raw.dry_run !== false
+  if (op === ATTACH) {
+    originalType(raw.file_name, raw.file_size)
+    if (typeof raw.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(raw.sha256)) throw new Error('Invalid SHA-256')
+    return { ...input, quote_id: documentId(raw.quote_id, 'quote_id'), file_name: raw.file_name, file_size: raw.file_size, sha256: raw.sha256 }
+  }
+  const currency = text(raw.unit_cost_currency, 'currency', 3).toUpperCase()
+  input.unit_cost_currency = currency === 'CNY' ? 'RMB' : currency
+  if (!CURRENCIES.has(input.unit_cost_currency)) throw new Error('Unsupported currency')
+  function quantity(n) {
+    if (!Number.isSafeInteger(n) || n < 1 || n > 10000000) throw new Error('Invalid quantity')
+    return n
+  }
+  function cost(n) {
+    if (!Number.isFinite(n) || n < 0.0001 || n > 10000000 || Math.abs(n * 10000 - Math.round(n * 10000)) > 0.000001)
+      throw new Error('Invalid cost or more than four decimals')
+    return n
+  }
+  input.unit_cost = cost(raw.unit_cost)
+  input.source_notes = text(raw.source_notes, 'source_notes', 4000)
+  if (raw.moq !== undefined) input.moq = quantity(raw.moq)
+  if (raw.quoted_quantity !== undefined) input.quoted_quantity = quantity(raw.quoted_quantity)
+  const tiers = raw.volume_tiers ?? []
+  if (!Array.isArray(tiers) || tiers.length > 20) throw new Error('Invalid tiers')
+  input.volume_tiers = tiers.map((tier, index) => {
+    only(tier, new Set(['min_qty', 'unit_cost']))
+    if (index && tier.min_qty <= tiers[index - 1].min_qty) throw new Error('Tiers must increase in quantity')
+    return { min_qty: quantity(tier.min_qty), unit_cost: cost(tier.unit_cost) }
+  })
+  return input
+}
+
+async function existingQuote({ op, input: raw }, { fetchImpl, projectId, bucket, req, uid }) {
+  let input, bytes
+  const attach = op === ATTACH
+  try {
+    input = validateExisting(op, raw)
+    if (attach && !input.dry_run) {
+      if (!bucket) return fail('NOT_CONFIGURED', 'Firebase Storage bucket is required', 500)
+      if (!req.headers.has('x-oc-quote')) throw new Error('Send original bytes')
+      bytes = await readOriginal(req, input.file_size)
+      originalType(input.file_name, input.file_size, bytes)
+      if (await digest(bytes) !== input.sha256) throw new Error('Original checksum mismatch')
+    }
+  } catch (error) { return fail('INVALID_REQUEST', error.message, 400) }
+
+  const { dry_run, request_id, ...content } = input
+  const { product_id, component_id, supplier_id } = input
+  const quote_id = input.quote_id || 'alt_' + await sha256(JSON.stringify([product_id, component_id, supplier_id]))
+  const fingerprint = await sha256(JSON.stringify(content))
+  const paths = names(projectId, input, { componentId: component_id, quoteId: quote_id, auditId: 'mcp_quote_' + request_id })
+  const token = req.headers.get('authorization')
+  const headers = { Authorization: token, 'Content-Type': 'application/json' }
+  const read = async name => {
+    const res = await load(fetchImpl, name, headers)
+    if (!res.ok) throw new Error('Read failed', { cause: res.status })
+    return res.json()
+  }
+  let stage = 'READ'
+  try {
+    const [product, component, supplier] = await Promise.all([paths.product, paths.component, paths.supplier].map(read))
+    const supplier_name = supplierName(supplier)
+    if (!CATEGORIES.includes(field(product, 'category')) || !supplier_name)
+      return fail('INVALID_TARGET', 'Check Corporate Gift category and supplier identity', 409)
+    const output = { ok: true, dry_run, product_id, component_id, quote_id, supplier_id, supplier_name,
+      product_name: field(product, 'name'), component_name: field(component, 'name') }
+    const verify = (name, doc) => {
+      if (!doc.updateTime) throw new Error('Missing document version')
+      return { verify: name, currentDocument: { updateTime: doc.updateTime } }
+    }
+    const writes = [verify(paths.product, product), verify(paths.component, component), verify(paths.supplier, supplier)]
+    let verifySaved
+    if (!attach) {
+      const page = await read(paths.component + '/supplier_quotes?pageSize=500')
+      if (page.nextPageToken) return fail('QUOTE_LIMIT', 'Cannot check all existing quotes', 409)
+      const quotes = page.documents || []
+      const existing = quotes.find(q => field(q, 'supplier_id') === supplier_id)
+      const preferred = quotes.filter(q => field(q, 'is_preferred') === true)
+      if (preferred.length !== 1) return fail('CHECK_PREFERRED', 'Expected exactly one preferred quote', 409)
+      const matches = q => q.name === paths.quote && field(q, 'mcp_request_hash') === fingerprint &&
+        field(q, 'mcp_creator_uid') === uid && field(q, 'is_preferred') === false && field(q, 'supplier_id') === supplier_id
+      Object.assign(output, { is_preferred: false, unit_cost: input.unit_cost, unit_cost_currency: input.unit_cost_currency,
+        moq: input.moq ?? null, quoted_quantity: input.quoted_quantity, volume_tiers: input.volume_tiers })
+      if (existing && !matches(existing)) return fail('DUPLICATE_SUPPLIER', 'This component already has a quote for this supplier', 409)
+      if (existing || dry_run) return json({ ...output, already_exists: Boolean(existing), created: false })
+      const tiers = input.volume_tiers.map(t => ({ mapValue: { fields: { min_qty: int(t.min_qty), unit_cost: num(t.unit_cost) } } }))
+      writes.push(verify(preferred[0].name, preferred[0]), write(paths.quote, {
+        supplier_id: str(supplier_id), supplier_name: str(supplier_name), is_preferred: { booleanValue: false },
+        unit_cost: num(input.unit_cost), unit_cost_currency: str(input.unit_cost_currency), notes: str(input.source_notes),
+        moq: input.moq ? int(input.moq) : { nullValue: null },
+        ...(input.quoted_quantity ? { quoted_quantity: int(input.quoted_quantity) } : {}),
+        volume_tiers: { arrayValue: { values: tiers } }, attachments: { arrayValue: {} },
+        mcp_creator_uid: str(uid), mcp_request_hash: str(fingerprint),
+      }))
+      verifySaved = async q => {
+        if (!matches(q)) throw new Error('Quote mismatch')
+        return json({ ...output, created: true, verified: true }, 201)
+      }
+    } else {
+      const quote = await read(paths.quote)
+      if (field(quote, 'supplier_id') !== supplier_id) return fail('SUPPLIER_MISMATCH', 'Quote belongs to another supplier', 409)
+      const current = quote.fields.attachments
+      if (current && !current.arrayValue && !('nullValue' in current)) return fail('INVALID_ATTACHMENTS', 'Inspect existing attachments', 409)
+      const previous = current?.arrayValue?.values || []
+      const path = 'products/' + product_id + '/components/' + component_id + '/quotes/' + quote_id + '/' + fingerprint + '/' + input.file_name
+      const find = doc => (field(doc, 'attachments') || []).find(a => a?.file_name === input.file_name)
+      const old = find(quote)
+      if (old && (old.sha256 !== input.sha256 || old.storage_path !== path))
+        return fail('NAME_CONFLICT', 'An existing file has this name and cannot be verified as the same original', 409)
+      Object.assign(output, { file_name: input.file_name, file_size: input.file_size, sha256: input.sha256, already_attached: Boolean(old) })
+      if (dry_run) return json({ ...output, verified: false })
+      const storage = quoteStorage(bucket, path, token, fetchImpl, input)
+      verifySaved = async doc => {
+        const file = find(doc)
+        if (field(doc, 'supplier_id') !== supplier_id || file?.storage_path !== path || file.sha256 !== input.sha256)
+          throw new Error('Attachment mismatch')
+        await storage.verify(file.file_url)
+        return json({ ...output, attached: true, verified: true })
+      }
+      stage = 'VERIFY'
+      if (old) return await verifySaved(quote)
+      if (!quote.updateTime) throw new Error('Missing version')
+      stage = 'STORAGE'
+      const url = await storage.ensure(bytes)
+      const attachment = { mapValue: { fields: {
+        file_name: str(input.file_name), file_size: int(input.file_size), file_url: str(url), storage_path: str(path),
+        file_type: str(/\.pdf$/i.test(input.file_name) ? 'pdf' : 'image'), sha256: str(input.sha256),
+        ai_extracted: { booleanValue: false }, uploaded_at: str(new Date().toISOString()),
+      } } }
+      writes.push({ update: { name: paths.quote, fields: { attachments: { arrayValue: { values: [...previous, attachment] } } } },
+        updateMask: { fieldPaths: ['attachments'] }, currentDocument: { updateTime: quote.updateTime } })
+    }
+    writes.push({ update: { name: paths.audit, fields: {
+      kind: str('mcp_supplier_quote'), action: str(op), service_principal: str(uid), requested_by: str('unknown'),
+      product_id: str(product_id), component_id: str(component_id), quote_id: str(quote_id), supplier_id: str(supplier_id),
+      request_id: str(request_id), request_hash: str(fingerprint), ...(attach ? { sha256: str(input.sha256) } : {}),
+    } }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] })
+    stage = 'COMMIT'
+    const response = await fetchImpl('https://firestore.googleapis.com/v1/' + paths.root + ':commit',
+      { method: 'POST', headers, body: JSON.stringify({ writes }) })
+    if (!response.ok) {
+      const code = (await response.json().catch(() => ({}))).error?.status
+      if (response.status === 409 || ['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(code))
+        return fail('CONFLICT', 'Record changed or request UUID reused. Recheck before retrying the same request.', 409)
+      throw new Error('Commit failed', { cause: response.status })
+    }
+    stage = 'VERIFY'
+    return await verifySaved(await read(paths.quote))
+  } catch (error) {
+    if (stage === 'READ' && error.cause === 404) return fail('TARGET_NOT_FOUND', 'Check product, component, supplier and quote IDs', 404)
+    if ([401, 403].includes(error.cause)) return fail('PERMISSION_DENIED', 'OC denied the operation', 403)
+    return fail(stage + '_FAILED', 'Operation unverified. Retry with identical inputs and request UUID. An uploaded original may already exist.', 502)
+  }
 }

@@ -11,7 +11,12 @@ test('MCP server advertises the restricted writer, read, and dry-run tools', asy
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
-    assert.equal(tools.length, 8)
+    assert.equal(tools.length, 10)
+    for (const name of ['add_alternative_supplier_quote', 'attach_original_supplier_quote_file']) {
+      const schema = tools.find(t => t.name === name).inputSchema
+      assert.equal(schema.properties.dry_run.default, true)
+      assert.equal(schema.properties.is_preferred, undefined)
+    }
     const draft = tools.find(tool => tool.name === 'create_corp_gift_product_draft')
     const bundle = tools.find(tool => tool.name === 'create_corp_gift_product_with_supplier_quote')
     assert.ok(draft)

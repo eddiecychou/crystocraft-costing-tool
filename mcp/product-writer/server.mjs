@@ -1,3 +1,4 @@
+import { prepareOriginal } from './original.mjs'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -57,9 +58,15 @@ export async function callCatalogue(op, input, { token = op === 'search_products
   return data
 }
 
-export async function callProductSupply(op, input, { token = getIdToken, fetchImpl = fetch } = {}) {
+export async function callProductSupply(op, input, { token = getIdToken, fetchImpl = fetch, bytes } = {}) {
+  const metadata = JSON.stringify({ op, input })
+  const headers = { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }
+  if (bytes) {
+    headers['Content-Type'] = 'application/octet-stream'
+    headers['X-OC-Quote'] = encodeURIComponent(metadata)
+  }
   const response = await fetchImpl(supplyEndpoint, {
-    method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ op, input }),
+    method: 'POST', headers, body: bytes || metadata, redirect: 'error',
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(`${data.error?.code || 'REQUEST_FAILED'}: ${data.error?.message || `Operation Center returned HTTP ${response.status}`}`)
@@ -160,5 +167,28 @@ server.registerTool('add_corp_gift_component_with_supplier_quote', {
   },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 }, async input => { try { return result(await callProductSupply('add_corp_gift_component_with_supplier_quote', input)) } catch (error) { return toolFailure(error) } })
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
+const quantity = z.number().int().min(1).max(10000000)
+const cost = z.number().finite().min(0.0001).max(10000000)
+const quoteTarget = { product_id: id, component_id: id, supplier_id: id, request_id: z.string().uuid(), dry_run: z.boolean().default(true) }
+server.registerTool('add_alternative_supplier_quote', {
+  title: 'Add a non-preferred Corporate Gift quote',
+  description: 'Preview first. After approval use dry_run:false with the same UUID. Existing component and supplier only. Keep the preferred quote unchanged. Omit unknown MOQ. Follow with attach_original_supplier_quote_file using the returned quote_id.',
+  inputSchema: { ...quoteTarget, unit_cost: cost, unit_cost_currency: z.enum(['RMB','CNY','USD','HKD','EUR']),
+    quoted_quantity: quantity.optional(), moq: quantity.optional(), source_notes: z.string().trim().min(1).max(4000),
+    volume_tiers: z.array(z.object({ min_qty: quantity, unit_cost: cost }).strict()).max(20).optional() },
+}, async input => { try { return result(await callProductSupply('add_alternative_supplier_quote', input)) } catch (error) { return toolFailure(error) } })
+
+server.registerTool('attach_original_supplier_quote_file', {
+  title: 'Attach and verify one original supplier quote file',
+  description: 'Use an approved local PNG, JPEG, WebP or PDF up to 4 MiB. Preview sends metadata only. After approval repeat with dry_run:false and expected_sha256 from preview. Preserves original bytes and filename. Never replaces existing evidence.',
+  inputSchema: { ...quoteTarget, quote_id: id, file_path: z.string().min(1), expected_sha256: z.string().regex(/^[a-f0-9]{64}$/).optional() },
+}, async args => {
+  try {
+    const { input, bytes } = await prepareOriginal(args)
+    return result(await callProductSupply('attach_original_supplier_quote_file', input, { bytes }))
+  } catch (error) { return toolFailure(error) }
+})
 
 await server.connect(new StdioServerTransport())
