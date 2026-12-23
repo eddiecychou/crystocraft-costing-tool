@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import { stockLimit, positiveWhole } from '../domain/enquiryQuantity'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { useState, useEffect, useMemo } from 'react'
@@ -210,7 +211,7 @@ export default function FigurineDetail({ profile }) {
       <div className="grid md:grid-cols-2 gap-6">
         <div className="card overflow-hidden bg-white aspect-square flex items-center justify-center relative group">
           {(colourImage || selVariant.image || image) ? (
-            <img src={colourImage || selVariant.image || image} alt={name}
+            <ProductMedia src={colourImage || selVariant.image || image} alt={name}
                  className="w-full h-full object-contain p-4 cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
                  onClick={() => setLightboxIndex(0)} />
           ) : <Gem size={56} className="text-platinum" />}
@@ -466,7 +467,7 @@ export default function FigurineDetail({ profile }) {
               <figure key={i} className="mosaic-tile relative group">
                 <div className="aspect-square bg-white flex items-center justify-center overflow-hidden cursor-zoom-in"
                      onClick={() => setLightboxIndex(galleryOffset + i)}>
-                  <img src={g.url} alt={g.caption || name}
+                  <ProductMedia src={g.url} alt={g.caption || name}
                        className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-300" />
                 </div>
                 {/* Own click target, not the lightbox's — stopPropagation so

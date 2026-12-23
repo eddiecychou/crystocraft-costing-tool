@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import { useState, useEffect } from 'react'
 import { createFrontPageProducts } from '../frontPageProducts'
 import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, matchingPhotoCards, replaceMatchingPhotos, loadFrontPageProductImages } from '../frontPageFeatured'
@@ -201,7 +202,7 @@ export default function FrontPageConfig({ embedded = false }) {
                 <SortableFrontPageCard key={it.id} id={it.id} name={productName(it)} disabled={saving || items.length < 2}>
                   <button type="button" onClick={() => setPickerFor(it)} aria-label={`Change display image for ${meta?.name || 'featured product'}`}
                     disabled={saving} className="block w-full aspect-square bg-ivory-dark overflow-hidden focus-visible:outline-brand-600">
-                    <img src={it.gif_preview?.url || it.image_url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" draggable={false} />
+                    <ProductMedia src={it.image_url} poster={it.gif_preview?.url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" draggable={false} />
                   </button>
                   <div className="p-3">
                     <p className="text-sm text-ink truncate" title={meta?.name}>{meta?.name || '(product not found)'}</p>

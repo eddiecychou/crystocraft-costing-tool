@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { collection, doc, getDoc, getDocs, deleteDoc, serverTimestamp } from 'firebase/firestore'
@@ -261,7 +262,7 @@ function VariantColourPreview({ docId, index, variant, libColors, onPromote, onA
                       <button key={gi} type="button" onClick={() => onPickGallery(target, g.url)}
                               className="relative aspect-square bg-white border border-ivory-dark rounded-none overflow-hidden hover:border-brand-400"
                               title={g.caption || 'Use this image'}>
-                        <img src={g.url} alt="" className="w-full h-full object-contain p-0.5" />
+                        <ProductMedia src={g.url} alt="" className="w-full h-full object-contain p-0.5" />
                       </button>
                     ))}
                   </div>
@@ -1342,7 +1343,7 @@ export default function RangeForm() {
               {form.gallery.map((g, i) => (
                 <div key={i} className="flex items-center gap-3 border border-ivory-dark rounded-none p-2 bg-white">
                   <div className="relative w-14 h-14 shrink-0 bg-white border border-ivory-dark rounded-none overflow-hidden flex items-center justify-center">
-                    {g.url ? <img src={g.url} alt="" onClick={() => setLightbox(g)} className="w-full h-full object-contain p-0.5 cursor-zoom-in" title="Click to enlarge" /> : <span className="text-2xs text-ink-60">no image</span>}
+                    {g.url ? <ProductMedia src={g.url} alt="" onClick={() => setLightbox(g)} className="w-full h-full object-contain p-0.5 cursor-zoom-in" title="Click to enlarge" /> : <span className="text-2xs text-ink-60">no image</span>}
                     {i === 0 && (
                       <span className="absolute top-0 left-0 bg-brand-600 text-white text-2xs font-medium px-1 leading-tight rounded-br" title="Main image shown on the product card">MAIN</span>
                     )}
@@ -1392,7 +1393,7 @@ export default function RangeForm() {
 
           {lightbox && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80" onClick={() => setLightbox(null)}>
-              <img src={lightbox.url} alt={lightbox.caption || ''} className="max-w-full max-h-full rounded-none object-contain" onClick={e => e.stopPropagation()} />
+              <ProductMedia src={lightbox.url} alt={lightbox.caption || ''} className="max-w-full max-h-full rounded-none object-contain" onClick={e => e.stopPropagation()} />
               <button type="button" className="absolute top-4 right-4 text-white bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-none text-sm inline-flex items-center"
                       onClick={() => setLightbox(null)}>✕</button>
             </div>
@@ -1580,7 +1581,7 @@ export default function RangeForm() {
                           {uploading === `variant-${i}`
                             ? <span className="text-2xs text-ink-60">…</span>
                             : v.image
-                              ? <img src={v.image} alt="" className="w-full h-full object-contain p-1" />
+                              ? <ProductMedia src={v.image} alt="" className="w-full h-full object-contain p-1" />
                               : <Gem size={20} className="text-platinum" />}
                         </button>
                         {v.image && (
@@ -1602,7 +1603,7 @@ export default function RangeForm() {
                                               onClick={() => { patchVariant(i, { image: g.url }); setPickerFor(null) }}
                                               className={`relative aspect-square bg-white border rounded-none overflow-hidden hover:border-brand-400 ${g.url === v.image ? 'border-brand-500 ring-1 ring-brand-400' : 'border-ivory-dark'}`}
                                               title={g.caption || 'Use this image'}>
-                                        <img src={g.url} alt="" className="w-full h-full object-contain p-0.5" />
+                                        <ProductMedia src={g.url} alt="" className="w-full h-full object-contain p-0.5" />
                                       </button>
                                     ))}
                                   </div>

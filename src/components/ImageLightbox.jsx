@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import { useEffect, useCallback } from 'react'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 
@@ -51,7 +52,7 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose, a
         </button>
       )}
 
-      <img src={current.url} alt={current.caption || altBase || ''}
+      <ProductMedia src={current.url} alt={current.caption || altBase || ''}
            className="max-w-full max-h-[75vh] rounded-none object-contain" onClick={e => e.stopPropagation()} />
 
       {current.caption && (
@@ -75,7 +76,7 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose, a
             <button key={i} type="button" onClick={() => onIndexChange(i)}
                     className={`shrink-0 w-12 h-12 rounded-none overflow-hidden border-2 transition-colors ${
  i === index ? 'border-white' : 'border-transparent opacity-60 hover:opacity-90'}`}>
-              <img src={im.url} alt="" className="w-full h-full object-cover" />
+              <ProductMedia src={im.url} alt="" className="w-full h-full object-cover" />
             </button>
           ))}
         </div>

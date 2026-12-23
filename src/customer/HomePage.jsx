@@ -1,3 +1,4 @@
+import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { hasCustomerBrandedImages } from '../customerCatalogueApi'
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
@@ -63,7 +64,7 @@ function FeaturedPhoto({ item, highlighted, photoRef }) {
   const [gifInRange, setGifInRange] = useState(false)
   const gif = isGifImageUrl(item.image_url)
   useEffect(() => {
-    if (!gif) return
+    if (!gif || hasMotionSource(item.image_url)) return
     if (!window.IntersectionObserver) {
       setGifInRange(true)
       return
@@ -79,6 +80,7 @@ function FeaturedPhoto({ item, highlighted, photoRef }) {
 
   const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
   const photoClass = 'absolute inset-0 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300'
+  if (hasMotionSource(item.image_url)) return <ProductMedia src={item.image_url} poster={item.poster_url} alt="" className={photoClass} />
   if (gif && item.poster_url) {
     return (
       <>

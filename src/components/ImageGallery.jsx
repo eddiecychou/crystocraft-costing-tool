@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import { useState, useRef, useEffect } from 'react'
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
 import { collection, addDoc, doc, updateDoc, serverTimestamp, writeBatch, runTransaction } from 'firebase/firestore'
@@ -168,7 +169,7 @@ function SortableImageCard({ img, idx, typeOptions, captionable, showVisibility,
           </svg>
         </div>
 
-        <img
+        <ProductMedia
           src={img.file_url}
           alt={img.caption || img.file_name}
           className="w-full aspect-square object-cover rounded-none cursor-pointer"
@@ -597,7 +598,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
               <ChevronLeft size={22} />
             </button>
           )}
-          <img src={lightbox.file_url} alt="" className="max-w-full max-h-full rounded-none object-contain" onClick={e => e.stopPropagation()} />
+          <ProductMedia src={lightbox.file_url} alt="" className="max-w-full max-h-full rounded-none object-contain" onClick={e => e.stopPropagation()} />
           {images.length > 1 && (
             <button type="button" onClick={e => { e.stopPropagation(); goLightbox(1) }}
                     className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 text-white bg-white/15 hover:bg-white/25 rounded-full p-2 sm:p-3"

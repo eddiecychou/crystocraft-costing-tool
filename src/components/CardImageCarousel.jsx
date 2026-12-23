@@ -1,3 +1,4 @@
+import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { canWarmCarousel, carouselImageSource, loadCarouselImage } from '../carouselImageLoader'
@@ -42,7 +43,7 @@ export default function CardImageCarousel({ images, alt, fallback, imgClassName 
     const current = urls.indexOf(originalUrl)
     const neighbours = new Set([urls[(current + 1) % count], urls[(current - 1 + count) % count]])
     neighbours.delete(originalUrl)
-    for (const url of neighbours) loadCarouselImage(url, { urgent, original: Boolean(originalFallbacks[url]) })
+    for (const url of neighbours) if (!hasMotionSource(url)) loadCarouselImage(url, { urgent, original: Boolean(originalFallbacks[url]) })
   }
   useEffect(() => {
     if (inView && readyUrl === originalUrl) warmNeighbours()
@@ -53,6 +54,7 @@ export default function CardImageCarousel({ images, alt, fallback, imgClassName 
     let cancelled = false
     setLoadError('')
     async function showRequested() {
+      if (hasMotionSource(requestedUrl)) { setDisplayedUrl(requestedUrl); return }
       let useOriginal = requestedOriginal
       let ok = await loadCarouselImage(requestedUrl, { urgent: true, original: useOriginal })
       if (cancelled) return
@@ -117,7 +119,7 @@ export default function CardImageCarousel({ images, alt, fallback, imgClassName 
     <div ref={carouselRef} className="relative w-full h-full group" aria-busy={pending}
          onMouseEnter={() => warmNeighbours(true)} onFocus={() => warmNeighbours(true)}
          onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-      {count ? <img key={originalUrl + source.src} src={source.src}
+      {count ? <ProductMedia key={originalUrl + source.src} src={source.src}
            srcSet={source.srcSet} sizes={source.sizes}
            alt={alt || ''} loading="lazy" decoding="async" onError={handleImageError}
            onLoad={() => setReadyUrl(originalUrl)}

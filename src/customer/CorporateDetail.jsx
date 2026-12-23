@@ -1,3 +1,4 @@
+import ProductMedia from '../components/ProductMedia'
 import CorporateVersions from './CorporateVersions'
 import CorporateOptionPicker from './CorporateOptionPicker'
 import { optionKey, optionName } from '../domain/corporateOptions'
@@ -78,7 +79,7 @@ function VersionDetail({ profile, id }) {
       <div className="grid md:grid-cols-2 gap-6">
         <div className="card overflow-hidden bg-white aspect-square flex items-center justify-center relative group">
           {displayHero ? (
-            <img src={displayHero} alt={p.name} className="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
+            <ProductMedia src={displayHero} alt={p.name} className="w-full h-full object-cover cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
                  onClick={() => setLightboxIndex(0)} />
           ) : <Package size={56} className="text-platinum" />}
           <FavHeart item={{ type: 'corporate', has_options: !!selected || !!p.versions, id: p.id, name: p.name, code: '', image: displayHero || '' }} className="absolute top-3 right-3" />
@@ -183,7 +184,7 @@ function VersionDetail({ profile, id }) {
               <figure key={im.id} className="mosaic-tile flex flex-col relative group">
                 <div className="aspect-square bg-white overflow-hidden cursor-zoom-in"
                      onClick={() => setLightboxIndex((displayHero ? 1 : 0) + i)}>
-                  <img src={im.file_url} alt={im.caption || p.name} loading="lazy"
+                  <ProductMedia src={im.file_url} alt={im.caption || p.name} loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                 </div>
                 {/* Own click target, not the lightbox's — stopPropagation so

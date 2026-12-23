@@ -337,3 +337,11 @@ path = "/api/mcp-catalogue"
 [functions."customer-merge"]
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]
+
+[functions."product-motion"]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]
+
+[functions."product-motion-sync"]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin", "h264-mp4-encoder"]
