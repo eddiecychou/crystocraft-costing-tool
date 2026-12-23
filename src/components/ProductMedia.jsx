@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { videoPoster } from '../productVideo'
 import { isGifImageUrl } from '../imageDownloadUrl'
 
 export function hasMotionSource(url) {
-  return isGifImageUrl(url) && url.startsWith('https://firebasestorage.googleapis.com/') && /[?&]token=/.test(url)
+  return (videoPoster(url) || isGifImageUrl(url)) && url.startsWith('https://firebasestorage.googleapis.com/') && /[?&]token=/.test(url)
 }
 
 const cache = new Map()
@@ -69,8 +70,8 @@ function Motion({src,poster,alt,onLoad,onError,className,style,onClick,title,dra
     return ()=>{cancelled=true;video.pause()}
   },[active,media,fallback])
   const shared={ref:node,className,style,onClick,title,draggable}
-  const still=poster || media?.poster
-  if (fallback) return <img {...shared} alt={alt} src={active ? src : still} onLoad={onLoad} onError={onError}/>
+  const still=media?.poster || poster || (videoPoster(src) ? src : undefined)
+  if (fallback) return <img {...shared} alt={alt} src={still || src} onLoad={onLoad} onError={onError}/>
   return <video {...shared} aria-label={alt || undefined} muted loop playsInline disablePictureInPicture
     poster={still} preload="none" src={media?.src} onLoadedData={onLoad} onError={()=>setFailed(true)} />
 }

@@ -1,3 +1,5 @@
+import { mp4File, productGallery, videoPoster } from '../productVideo'
+import { uploadProductVideo } from '../uploadProductVideo'
 import ProductMedia from '../components/ProductMedia'
 import { useState, useRef, useEffect } from 'react'
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
@@ -290,6 +292,8 @@ function SortableImageCard({ img, idx, typeOptions, captionable, showVisibility,
 // — every existing caller is unaffected.
 export default function ImageGallery({ images, firestorePath, storagePath, typeOptions, captionable, showVisibility, brandedForCustomers, onHeroChange, heroUrl, downloadPrefix, enhanceable, onExtraFiles, extraAccept }) {
   const t = useT()
+  const allowVideo = productGallery(storagePath)
+  const [uploadError, setUploadError] = useState('')
   const fileIdRef = useRef(0)
   const [uploading, setUploading]         = useState(false)
   const [lightbox, setLightbox]           = useState(null)
@@ -433,17 +437,23 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
+  async function uploadPhoto(file) {
+    if (allowVideo && mp4File(file)) return uploadProductVideo(storage, storagePath, file)
+    const { blob, orientation, type = 'image/jpeg' } = await prepareCatalogueImage(file, resizeToJpeg)
+    const extension = type === 'image/gif' ? 'gif' : 'jpg'
+    const path = `${storagePath}/${Date.now()}_${++fileIdRef.current}.${extension}`
+    const sRef = storageRef(storage, path)
+    await uploadBytes(sRef, blob, catalogueUploadMetadata(path, type))
+    return { path, orientation, url: await getDownloadURL(sRef) }
+  }
+
   async function uploadFiles(files) {
+    setUploadError('')
     if (!files.length) return
     setUploading(true)
     try {
       await Promise.all(files.map(async (file, i) => {
-        const { blob, orientation, type = 'image/jpeg' } = await prepareCatalogueImage(file, resizeToJpeg)
-        const extension = type === 'image/gif' ? 'gif' : 'jpg'
-        const path = `${storagePath}/${Date.now()}_${++fileIdRef.current}.${extension}`
-        const sRef = storageRef(storage, path)
-        await uploadBytes(sRef, blob, catalogueUploadMetadata(path, type))
-        const url = await getDownloadURL(sRef)
+        const { path, orientation, url } = await uploadPhoto(file)
         const firstHero = !!onHeroChange && images.length === 0 && i === 0
         const image = {
           file_url: url,
@@ -464,6 +474,8 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
         await batch.commit()
         if (firstHero) await notifyHero(image)
       }))
+    } catch (err) {
+      setUploadError(err.message || 'Upload failed.')
     } finally {
       setUploading(false)
     }
@@ -472,7 +484,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
   // Route by MIME, falling back to the file extension — a drag straight out of
   // macOS Photos can arrive with a blank or misleading `type`.
   function routeFiles(all) {
-    const isImage = f =>
+    const isImage = f => (allowVideo && mp4File(f)) ||
       f.type.startsWith('image/') ||
       (!f.type && /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f.name || ''))
     const imgs = all.filter(isImage)
@@ -505,6 +517,9 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
     if (selected) await notifyHero(next)
     try {
       if (image.storage_path) await deleteObject(storageRef(storage, image.storage_path))
+      if (allowVideo && image.storage_path?.startsWith(storagePath + '/') && videoPoster(image.storage_path)) {
+        await deleteObject(storageRef(storage, image.storage_path.slice(0,-4) + '.mp4'))
+      }
     } catch {}
     setConfirmDelete(null)
   }
@@ -546,12 +561,13 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
         <span className="text-ink-60">{dragOver ? <FolderOpen size={20} /> : <Paperclip size={20} />}</span>
         <span className="text-sm text-ink-70">
           {uploading ? t('Uploading…') : dragOver ? t('Drop to upload')
-            : onExtraFiles ? t('Upload photos or videos, or drag & drop') : t('Upload images or drag & drop')}
+            : allowVideo ? 'Upload images or MP4 · up to 25 MB per video' : onExtraFiles ? t('Upload photos or videos, or drag & drop') : t('Upload images or drag & drop')}
         </span>
-        <input type="file" accept={onExtraFiles && extraAccept ? `image/*,${extraAccept}` : 'image/*'}
+        <input type="file" accept={allowVideo ? 'image/*,video/mp4,.mp4' : onExtraFiles && extraAccept ? `image/*,${extraAccept}` : 'image/*'}
                multiple className="hidden" onChange={handleFiles} disabled={uploading} />
       </label>
 
+      {uploadError && <p role="alert" className="text-red-700">{uploadError}</p>}
       {/* Sortable grid */}
       {images.length > 0 && (
         <>
@@ -576,7 +592,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
                     onLightbox={setLightbox}
                     downloadPrefix={downloadPrefix}
                     firestorePath={firestorePath}
-                    onEnhance={enhanceable ? (img => { captureScroll(); setEditTab('ai'); setEnh({ img, before: img.file_url, after: null, mode: null, busy: false, error: '', colorWarning: false }) }) : null}
+                    onEnhance={enhanceable && !videoPoster(img.file_url) ? (img => { captureScroll(); setEditTab('ai'); setEnh({ img, before: img.file_url, after: null, mode: null, busy: false, error: '', colorWarning: false }) }) : null}
                   />
                 ))}
               </div>

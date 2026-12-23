@@ -1,3 +1,5 @@
+import { mp4File } from '../productVideo'
+import { uploadProductVideo } from '../uploadProductVideo'
 import ProductMedia from '../components/ProductMedia'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
@@ -810,7 +812,10 @@ export default function RangeForm() {
     setUploading('gallery'); setError('')
     try {
       const items = []
-      for (const file of files) items.push({ url: await uploadFile(file), caption: '' })
+      for (const file of files) {
+        const url = mp4File(file) ? (await uploadProductVideo(storage, 'range_products/' + docId, file)).url : await uploadFile(file)
+        items.push({ url, caption: '' })
+      }
       setForm(f => ({ ...f, gallery: [...f.gallery, ...items] }))
     } catch (err) { setError(err.message || 'Upload failed.') }
     finally { setUploading('') }
@@ -1384,10 +1389,10 @@ export default function RangeForm() {
           )}
 
           <label className="border border-dashed border-ivory-dark rounded-none flex items-center justify-center gap-2 cursor-pointer text-ink-60 hover:border-brand-400 hover:text-brand-600 transition-colors py-3"
-                 title="Click to upload images">
+                 title="Upload photos or MP4. Move the video to first place to make it the hero.">
             <span className="text-xl leading-none">＋</span>
-            <span className="text-xs">{uploading === 'gallery' ? 'Uploading…' : 'Upload images'}</span>
-            <input type="file" accept="image/*" multiple className="hidden"
+            <span className="text-xs">{uploading === 'gallery' ? 'Uploading…' : 'Upload images or MP4 · 25 MB max per video'}</span>
+            <input type="file" accept="image/*,video/mp4,.mp4" multiple className="hidden"
                    onChange={e => handleGalleryUpload(Array.from(e.target.files))} />
           </label>
 

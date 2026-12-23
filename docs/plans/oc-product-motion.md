@@ -9,3 +9,9 @@ Access requires the existing product URL's current download token, with a signed
 For batch conversion run `node scripts/product-motion.mjs` with SA_KEY_PATH in a trusted environment. Review the dry run before adding --apply. Optional OC_MOTION_MASTERS points to a private directory of reviewed silent H.264 files named by the original GIF SHA-256 plus .mp4. Verify the visual match, loop, duration and size before use. The converter cannot recover motion missing from a GIF. Keep the native CAD turntable or original camera footage to produce smoother clips.
 
 Test with `node --test qa/product-motion.test.mjs qa/customer-homepage-ui.test.mjs`. Check desktop and mobile card navigation, viewport pause, hidden tabs, reduced motion, fallback, original downloads and access before release.
+
+## MP4-first product heroes
+
+Range gallery and Corporate Gifts product images accept a browser-decodable MP4 up to 25 MiB. Use a silent H.264 clip for cross-browser playback. The uploader preserves the file, including any audio track, and the player is muted. Set the Corporate Gifts hero or move the Range clip to position one. Explicit finish and colour choices retain their own pictures.
+
+The gallery stores a first-frame JPEG reference ending in .video.jpg for static image consumers. The playback service requires that JPEG's current token and the recorded generation of its exact sibling .video.mp4. The signed URL pins that generation. Never put expiring URLs in catalogue records. Older GIFs still use the original conversion path. When a backed-up animation is retired, its legacy URL may serve JPEG bytes with image/jpeg. Keep the token, check the new generation's video and poster and verify downloads before retiring the prior derivatives. The conversion worker skips JPEG objects.

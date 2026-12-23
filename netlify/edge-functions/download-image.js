@@ -108,7 +108,7 @@ export default async function handler(req) {
   return new Response(blob, {
     headers: {
       'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream',
-      'Content-Disposition': attachmentDisposition(filename),
+      'Content-Disposition': attachmentDisposition(res.headers.get('Content-Type')?.startsWith('image/jpeg') ? filename.replace(/\.gif$/i, '.jpg') : filename),
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=3600',
     },

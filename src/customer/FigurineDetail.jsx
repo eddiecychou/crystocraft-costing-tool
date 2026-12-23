@@ -1,4 +1,4 @@
-import ProductMedia from '../components/ProductMedia'
+import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { stockLimit, positiveWhole } from '../domain/enquiryQuantity'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { useState, useEffect, useMemo } from 'react'
@@ -42,6 +42,7 @@ export default function FigurineDetail({ profile }) {
   const { id } = useParams()
   const { data, loading, error, retry } = useCustomerCatalogue(profile, id, true)
   const p = data?.products.find(product => product.id === id)
+  const [pickedFinish, setPickedFinish] = useState(false)
   const [finishIdx, setFinishIdx] = useState(0)
   const [color, setColor] = useState(null)
   const [cartons, setCartons] = useState(1)
@@ -106,7 +107,7 @@ export default function FigurineDetail({ profile }) {
   // Carousel order (bug-fix pack D-02): whatever's actually shown in the hero
   // box (the selected finish's own photo, when it has one) first, then the
   // reference-photos gallery — skipping a duplicate when the hero IS gallery[0].
-  const heroUrl = colourImage || selVariant.image || image
+  const heroUrl = !pickedFinish && !color && hasMotionSource(image) ? image : colourImage || selVariant.image || image
   const carouselImages = [
     ...(heroUrl && heroUrl !== gallery[0]?.url ? [{ url: heroUrl, caption: '' }] : []),
     ...gallery.map(g => ({ url: g.url, caption: g.caption || '' })),
@@ -174,6 +175,7 @@ export default function FigurineDetail({ profile }) {
   const fmtLabel = formatLabels[fmtCode] || FORMAT_LABEL[fmtCode] || `format ${fmtCode}`
 
   const pickFinish = i => {
+    setPickedFinish(true)
     setFinishIdx(i)
     const v = variants[i] || {}
     const fc = (Array.isArray(v.crystal_colors) && v.crystal_colors.length) ? v.crystal_colors : colorCodes
@@ -210,8 +212,8 @@ export default function FigurineDetail({ profile }) {
       </Link>
       <div className="grid md:grid-cols-2 gap-6">
         <div className="card overflow-hidden bg-white aspect-square flex items-center justify-center relative group">
-          {(colourImage || selVariant.image || image) ? (
-            <ProductMedia src={colourImage || selVariant.image || image} alt={name}
+          {heroUrl ? (
+            <ProductMedia src={heroUrl} alt={name}
                  className="w-full h-full object-contain p-4 cursor-zoom-in group-hover:scale-[1.02] transition-transform duration-300"
                  onClick={() => setLightboxIndex(0)} />
           ) : <Gem size={56} className="text-platinum" />}

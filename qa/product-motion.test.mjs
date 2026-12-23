@@ -49,3 +49,34 @@ test('retries only create missing objects, preserve source and never expose an u
   assert.equal(store.size,2)
   assert.equal((await pendingMotion(bucket)).length,0)
 })
+
+test('native MP4 uses only the exact sibling and version behind a current hero token', async () => {
+  const {cardImageUrl}=await import('../src/cardImageUrl.js')
+  const {mp4File, productGallery,prepareVideo}=await import('../src/productVideo.js')
+  assert(mp4File({name:'hero.MP4'}))
+  assert(productGallery('products/abc/images'))
+  assert(!productGallery('products/abc/components/id/images'))
+  await assert.rejects(prepareVideo(new File(['fake'],'bad.mp4')),/Invalid MP4/)
+  for(const folder of ['products/demo/images','range_products/demo']){
+    const stem=folder+'/12345678-1234-1234-1234-123456789abc.video'
+    const url='https://firebasestorage.googleapis.com/v0/b/test/o/'+encodeURIComponent(stem+'.jpg')+'?alt=media&token=ok'
+    assert.equal(cardImageUrl(url),url)
+    const movie={contentType:'video/mp4',generation:'234'}
+    const bucket={name:'test',file:path=>({
+      getMetadata:async()=>[path===stem+'.jpg'?{contentType:'image/jpeg',metadata:{firebaseStorageDownloadTokens:'ok',videoGeneration:'234'}}:movie],
+      getSignedUrl:async opts=>{assert.equal(opts.queryParams.generation,'234');return [path]}
+    })}
+    const links=await motionLinks(bucket,url)
+    assert.equal(links.src,stem+'.mp4')
+    assert.equal(links.poster,url)
+    assert.equal(await motionLinks(bucket,url+'bad'),null)
+    movie.generation='235'
+    assert.equal(await motionLinks(bucket,url),null)
+    movie.generation='234';movie.contentType='text/html'
+    assert.equal(await motionLinks(bucket,url),null)
+  }
+})
+test('archived animation links serving JPEG posters are excluded from GIF conversion', async()=>{
+  const bucket={getFiles:async({prefix})=>[prefix?[]:[{...source,metadata:{...source.metadata,contentType:'image/jpeg'}}]]}
+  assert.deepEqual(await pendingMotion(bucket),[])
+})
