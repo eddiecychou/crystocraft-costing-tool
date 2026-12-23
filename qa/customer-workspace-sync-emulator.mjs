@@ -40,7 +40,7 @@ before(async()=>{
  globalThis.__workspaceSyncDbSetters=new Set()
  await mkdir(resolve('qa/out'),{recursive:true})
  scratch=await mkdtemp(resolve('qa/out/workspace-sync-'))
- await build({entryPoints:['src/pages/Dashboard.jsx','src/pages/CustomerDetail.jsx'],outdir:scratch,outExtension:{'.js':'.mjs'},bundle:true,banner:{js:'const Date=globalThis.__workspaceCalendarDate;'},jsx:'automatic',format:'esm',platform:'node',external:['react','react-dom','react-router-dom','lucide-react','firebase/firestore','firebase/storage'],plugins:[await workspaceSyncPlugin()]})
+ await build({entryPoints:['src/pages/Dashboard.jsx','src/pages/CustomerDetail.jsx','src/domain/customerWorkItems.js'],entryNames:'[name]',outdir:scratch,outExtension:{'.js':'.mjs'},bundle:true,banner:{js:'const Date=globalThis.__workspaceCalendarDate;'},jsx:'automatic',format:'esm',platform:'node',external:['react','react-dom','react-router-dom','lucide-react','firebase/firestore','firebase/storage'],plugins:[await workspaceSyncPlugin()]})
  Dashboard=(await import(pathToFileURL(join(scratch,'Dashboard.mjs')))).default;CustomerDetail=(await import(pathToFileURL(join(scratch,'CustomerDetail.mjs')))).default
 })
 after(async()=>{await auditDb?.terminate();if(auditApp)await deleteAuditApp(auditApp);await env?.cleanup();if(scratch)await rm(scratch,{recursive:true,force:true});dom?.window.close();delete globalThis.__workspaceSyncDb;delete globalThis.__workspaceSyncDbSetters;delete globalThis.__workspaceCalendarDate;delete globalThis.__workspaceCalendarNow})
@@ -78,7 +78,7 @@ async function fixture(t,{withLegacy=false,withCategories=false}={}){
   if(withLegacy)await setDoc(doc(admin,'customers',C,'enquiries/legacy'),legacy)
  }))
  const hosts=[document.createElement('div'),document.createElement('div')];hosts.forEach(h=>document.body.append(h));let roots=hosts.map(h=>createRoot(h))
- const render=async(index,id=C)=>{await act(async()=>roots[index].render(React.createElement(MemoryRouter,{initialEntries:[index?`/customers/${id}`:'/dashboard']},index?React.createElement(React.Fragment,null,React.createElement(CustomerNavigation,{id}),React.createElement(Routes,null,React.createElement(Route,{path:'/customers/:id',element:React.createElement(CustomerDetail)}))):React.createElement(Dashboard))));await eventually(()=>index?workspace(hosts[index],id):button(hosts[index],'Browse all B2B'),'Actual page loads')}
+ const render=async(index,id=C)=>{await act(async()=>roots[index].render(React.createElement(MemoryRouter,{initialEntries:[index?`/customers/${id}`:'/dashboard']},index?React.createElement(React.Fragment,null,React.createElement(CustomerNavigation,{id}),React.createElement(Routes,null,React.createElement(Route,{path:'/customers/:id',element:React.createElement(CustomerDetail)}))):React.createElement(Dashboard))));if(!index)await click(hosts[0].querySelector('nav[aria-label="Dashboard views"]'),'Customers');await eventually(()=>index?workspace(hosts[index],id):button(hosts[index],'Browse all B2B'),'Actual page loads')}
  let closed=false
  const close=async()=>{if(closed)return;closed=true;await step('unmount pages',async()=>{for(const r of roots)await act(async()=>r.unmount());hosts.forEach(h=>h.remove())})}
  t.after(close)
@@ -319,4 +319,32 @@ test('Follow-ups Due fixtures isolate client caches and keep both real pages con
  await create(next.c(),'task','Current case task',{date:hkToday(),state:'waiting'});await mirrored(next,'Current case task',{date:hkToday(),state:'Waiting'});await expectDue(next,1)
  await next.remount(0);await next.remount(1);await mirrored(next,'Current case task',{date:hkToday(),state:'Waiting'});await expectDue(next,1)
  assert.equal((await getDocs(collection(db,'customers',C,'work_items'))).size,1)
+})
+
+test('project, next action and legacy follow-up stay linked across retries and conflicts',async t=>{
+ const v=await fixture(t,{withLegacy:true})
+ await v.close()
+ const {saveCustomerWorkItem:save}=await import(pathToFileURL(join(scratch,'customerWorkItems.mjs')))
+ const project={plan:true,kind:'project',text:'Sample',stage:'Sampling',project_key:'sample',links:'/quotes/test'}
+ const task={id:'check',kind:'task',text:'Check sample',state:'waiting',waiting_on:'supplier',project_key:'sample',due_on:'2026-11-03',expected_on:'2026-11-05'}
+ const ref=id=>doc(db,'customers',C,'work_items',id)
+ await save(C,null,project,'sample',task)
+ await save(C,null,project,'sample',task)
+ assert.equal((await getDocs(collection(db,'customers',C,'work_items'))).size,2)
+ assert.equal((await getDoc(ref('sample'))).data().links,project.links)
+ await assertFails(getDoc(doc(env.authenticatedContext('buyer').firestore(),'customers',C,'work_items/sample')))
+ const first={...task,revision:1}
+ const next={...task,id:'send',text:'Send to buyer',state:'todo'}
+ await save(C,first,{...first,plan:true,state:'done'},null,next)
+ await save(C,first,{...first,plan:true,state:'done'},null,next)
+ await assert.rejects(save(C,first,{...first,plan:true,state:'done'},null,{...next,id:'conflict'}),/changed/)
+ assert.equal((await getDoc(ref('conflict'))).exists(),false)
+ assert.equal((await getDoc(ref('check'))).data().state,'done')
+ const original={id:'legacy',source:'interaction',due_on:'1970-01-01',state:'todo',text:legacy.description}
+ await save(C,original,{...task,plan:true,state:'done'},null,{...next,id:'later'})
+ const stored=(await getDoc(doc(db,'customers',C,'enquiries/legacy'))).data()
+ assert.deepEqual(stored.attachments,legacy.attachments)
+ assert.equal(stored.todo_next_id,'later')
+ assert.equal(stored.todo_project_key,'sample')
+ assert.equal(stored.description,legacy.description)
 })

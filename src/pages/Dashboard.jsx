@@ -1,7 +1,10 @@
 import {useState,useEffect,useMemo} from 'react'
 import {collection,collectionGroup,query,onSnapshot,doc} from 'firebase/firestore'
 import {Link} from 'react-router-dom'
-import {ChevronRight} from 'lucide-react'
+import {useAccess,canAccess} from '../access'
+import DayBoard from '../components/dashboard/DayBoard'
+import PlanEditor from '../components/dashboard/PlanEditor'
+import {ChevronRight,Plus} from 'lucide-react'
 import {db} from '../firebase'
 import {normalizeCustomer} from '../domain/customer'
 import {CRM_CATEGORIES} from '../domain/customerCategories.js'
@@ -21,6 +24,9 @@ import {formatOcDate,formatOcDateTime,inOcLast30Days} from '../ocTime'
 
 const customerName=c=>c.company_name||c.contact_name||c.id
 export default function Dashboard() {
+  const {role,modules}=useAccess()
+  const canPlan=canAccess(role,'customers',modules)
+  const [tab,setTab]=useState(canPlan?'My Day':'Customers'),[editor,setEditor]=useState(null)
   const [customers,setCustomers]=useState([]),[orders,setOrders]=useState([]),[quotes,setQuotes]=useState([]),[enquiries,setEnquiries]=useState([])
   const [loaded,setLoaded]=useState({}),[errors,setErrors]=useState({})
   const [filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[category,setCategory]=useState('')
@@ -64,8 +70,16 @@ export default function Dashboard() {
     {(summaryError||update.error)&&<p role="alert" className="text-sm text-brand-600">{summaryError||update.error}</p>}
   </div>
   return <div className="dashboard-workbench max-w-7xl space-y-4 p-4 md:p-6">
-    <header className="flex flex-wrap items-start justify-between gap-2"><div><h1 className="text-xl md:text-2xl">Dashboard</h1><p className="text-xs text-ink-60 mt-1">B2B customer work · {formatOcDate(new Date())} · Hong Kong time</p></div><Link className="text-sm text-brand-600 underline min-h-11 py-2" to="/marketing?tab=drafts&contact=quiet90">Daily Drafts · quiet 3 months →</Link></header>
+    <header className="flex items-center justify-between gap-2">
+      <div><h1 className="text-xl md:text-2xl">Dashboard</h1><p className="text-xs text-ink-60 mt-1">{formatOcDate(new Date())} · Hong Kong</p></div>
+      {canPlan&&<button className="btn-primary flex items-center gap-1 min-h-11 text-xs !px-3" onClick={()=>setEditor({})}><Plus size={16}/>Quick Add</button>}
+    </header>
+    {canPlan&&<nav aria-label="Dashboard views" className="flex border-b border-line justify-between sm:justify-start sm:gap-8 text-xs min-[365px]:text-sm">
+      {['My Day','Projects','Calendar','Customers'].map(v=><button key={v} className={'min-h-11 border-b-2 '+(tab===v?'border-brand-600 text-brand-600 font-semibold':'border-transparent text-ink-60')} aria-pressed={tab===v} onClick={()=>setTab(v)}>{v}</button>)}
+    </nav>}
     {update.running&&<p role="status" className="text-sm text-ink-60">Updating AI summaries · Last {summaryPeriodLabel(update.days)}. {update.progress}</p>}
+    {editor&&<PlanEditor {...editor} customers={b2b} projects={work.projects} quotes={quotes} orders={orders} today={today} close={()=>setEditor(null)}/>}
+    {tab!=='Customers'?<DayBoard tab={tab} customers={b2b} tasks={dashboardTasks(b2b,grouped,today)} projects={work.projects} today={today} open={open} edit={setEditor} loading={tasksLoading} error={errors.customers||errors.enquiries||work.error}/>:<>
     <WorkbenchTasks scopeLabel={[category,search].filter(Boolean).join(' · ')} onClearScope={()=>{setCategory('');setSearch('')}} items={filter==='due'?due:filter==='waiting'?waiting:all} all={all} due={due} waiting={waiting} filter={filter} onFilter={setFilter} today={today} loading={tasksLoading} error={errors.customers||errors.enquiries||work.error} onOpen={open} onAdd={()=>open('',{kind:'task'})}/>
     <section className="card" aria-label="Customers I’m dealing with">
       <div className="dashboard-customer-header grid items-center gap-4 border-b border-warm-grey p-4">
@@ -96,6 +110,7 @@ export default function Dashboard() {
     </section>
     <div className="flex flex-wrap gap-4 text-sm text-ink-60"><Link className="text-brand-600 underline min-h-11 py-2" to="/shipping">Order &amp; Production · {loaded.orders?activeOrders.length:'…'}</Link><Link className="text-brand-600 underline min-h-11 py-2" to="/shipping">New orders · {loaded.orders?newOrders.length:'…'} in 30 days</Link></div>
     <details className="card"><summary className="p-4 text-sm cursor-pointer">Summary and work review tools</summary><div className="p-4">{summaryTools}</div><PipelinePanel customers={scoped} allCustomers={b2b} summaryPeriod={summaryPeriod}/><details className="p-4"><summary className="text-sm cursor-pointer">Personal WhatsApp contacts</summary>{scoped.filter(c=>c.is_personal_wa).map(c=><button key={c.id} onClick={()=>open(c.id)} className="block py-3 text-sm text-brand-600 underline">{customerName(c)}</button>)}</details></details>
+    </>}
     {selection&&<WorkbenchCustomerDialog key={selection.customerId||'choose'} customers={b2b} selection={selection} onSelect={id=>open(id,selection.editor)} onClose={()=>setSelection(null)} items={grouped.get(selection.customerId)||[]} row={everyRow.find(r=>r.customer.id===selection.customerId)} digest={summary?.items?.find(i=>i.customerId===selection.customerId)} summaryDays={summaryPeriod} summaryTools={summaryTools}/>}
   </div>
 }

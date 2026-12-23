@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, useLocation, Link } from 'react-router-dom'
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Store, ShoppingCart, Gift, Sparkles, ShoppingBag, Check, Star, AlertCircle, AlertTriangle, Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react'
@@ -89,6 +89,7 @@ function WhatsAppNumbers({ contact, onUpdate }) {
 // person; exactly one is Primary (the quote/PI default, and what print pages
 // fall back to when a document isn't addressed to anyone specific).
 function ContactsEditor({ contacts, onChange }) {
+  const inviteContactId = useLocation().state?.inviteContactId
   function update(i, field, value) {
     onChange(contacts.map((c, j) => j === i ? { ...c, [field]: value } : c))
   }
@@ -149,7 +150,16 @@ function ContactsEditor({ contacts, onChange }) {
             <input className="input" value={c.title} onChange={e => update(i, 'title', e.target.value)} placeholder="Title (optional)" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input className="input" type="email" value={c.email} onChange={e => update(i, 'email', e.target.value)} placeholder="Email" />
+            <div>
+              {inviteContactId && inviteContactId === c.id && (
+                <p id="invite-email-help" className="mb-1 text-xs text-ink">
+                  Add an email for {c.name || 'this contact'} and save changes. Then select Invite to portal to review pricing and send.
+                </p>
+              )}
+              <input className="input" type="email" value={c.email || ''} onChange={e => update(i, 'email', e.target.value)} placeholder="Email"
+                autoFocus={!!inviteContactId && inviteContactId === c.id}
+                aria-describedby={inviteContactId && inviteContactId === c.id ? 'invite-email-help' : undefined} />
+            </div>
             <input className="input" value={c.phone} onChange={e => update(i, 'phone', e.target.value)} placeholder="Phone" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

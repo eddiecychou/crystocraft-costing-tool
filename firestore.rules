@@ -821,8 +821,21 @@ service cloud.firestore {
     }
     function validWorkItem() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['kind','text','state','due_on','revision','created_by','updated_by','createdAt','updatedAt'])
-        && d.kind in ['task','note'] && d.state in ['todo','waiting','done']
+      let base = ['kind','text','state','due_on','revision','created_by','updated_by','createdAt','updatedAt'];
+      let extra = ['project_key','expected_on','links'];
+      return ((d.kind == 'note' && d.keys().hasOnly(base))
+          || (d.kind == 'task' && d.keys().hasOnly(base.concat(extra).concat(['waiting_on','next_id']))
+            && d.get('waiting_on','') in ['','customer','supplier']
+            && d.get('next_id','') is string && d.get('next_id','').size() <= 128)
+          || (d.kind == 'project' && d.keys().hasOnly(base.concat(extra).concat(['stage','contact','details']))
+            && d.stage in ['Exploration','Quotation','Sampling','Approval','Production','Delivery','Completed']
+            && d.text.size() <= 160 && d.project_key.size() > 0 && d.due_on == ''
+            && d.contact is string && d.contact.size() <= 300 && d.details is string && d.details.size() <= 4000
+            && d.state == (d.stage == 'Completed' ? 'done' : 'todo')))
+        && d.get('project_key','') is string && d.get('project_key','').size() <= 128
+        && d.get('expected_on','') is string && d.get('expected_on','').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')
+        && d.get('links','') is string && d.get('links','').size() <= 3000
+        && d.state in ['todo','waiting','done']
         && d.text is string && d.text.size() > 0 && d.text.size() <= 4000
         && d.due_on is string && (d.due_on == '' || d.due_on.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && (d.kind != 'note' || d.due_on == '')
@@ -886,6 +899,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && request.resource.data.revision == 1;
         allow update: if can('customers') && customerWorkspaceWritable(customerId) && validWorkItem()
+          && (resource.data.kind != 'project' || request.resource.data.project_key == resource.data.project_key)
           && request.resource.data.created_by == resource.data.created_by
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.kind == resource.data.kind
