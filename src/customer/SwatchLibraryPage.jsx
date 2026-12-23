@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, X, ChevronLeft, ChevronRight, PackageCheck } from 'lucide-react'
+import { Search, X, ChevronLeft, ChevronRight, ExternalLink, PackageCheck } from 'lucide-react'
 import SwatchPhoto from '../components/SwatchPhoto'
 import LoadingBar from '../components/LoadingBar'
 import { fetchSwatchRegistry, loadSwatchNotes } from '../swatchLibraryApi'
@@ -181,6 +181,11 @@ export default function SwatchLibraryPage() {
         <p className="text-sm text-ink-60 mt-0.5">
           Explore our existing photographed colours, materials and backings for your project. Pricing is confirmed from the actual drawing and intended application.
         </p>
+        <a href="https://www.crystocraft.com/blog/crystal-fabric/" target="_blank" rel="noopener noreferrer"
+          className="flex w-fit items-center gap-1.5 min-h-11 text-sm text-brand-600 underline underline-offset-4 hover:text-ink">
+          What is Crystal Fabric?<span className="sr-only"> (opens in a new tab)</span>
+          <ExternalLink size={15} aria-hidden="true" />
+        </a>
         <button className="btn-secondary min-h-11" disabled={!registry || !!error} onClick={()=>setSelected(['',null])}>Enquire without a swatch</button>
       </div>
 
