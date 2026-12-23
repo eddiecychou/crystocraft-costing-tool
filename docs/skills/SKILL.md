@@ -215,6 +215,7 @@ emulator job. App and private read-only credentials deployed with fresh two-role
 - Collections: `products/{id}/components/{id}`, `range_components/{id}`, `crystals/{id}`, `packaging/{id}`, `settings` (`crystal_unit_costs`, `component_categories`, `crystal_colors`)
 
 ### Suppliers & supplier quotes → see `SOURCING-HUB.md`
+- For [original quote files](SOURCING-HUB.md#preserve-original-quote-images), link supplier files and verify downloaded bytes. For a missing versioned browser service, use the [Mac recovery checks](LESSONS-LEARNED.md#recover-a-missing-browser-service-on-eddies-mac).
 - Pages: `Suppliers.jsx`, `SupplierDetail.jsx`, `SupplierForm.jsx`, `SupplierQuoteForm.jsx`
 - Components: `SupplierCatalogs.jsx`, `SupplierVideos.jsx`, `SupplierAddQuoteModal.jsx`, `UploadQuoteModal.jsx`, `ImageGallery.jsx`
 - Logic: `src/domain/supplierContacts.js`, `src/domain/supplierMerge.js`, `src/supplierProvince.js`, `src/constants.js` (`SUPPLIER_CATEGORIES`, `SUPPLIER_PROVINCES`, `isChinaCountry`)

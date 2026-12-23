@@ -1,5 +1,17 @@
 # Lessons Learned — the Error Log (CRITICAL)
 
+## Recover a missing browser service on Eddie’s Mac
+
+23 December 2026. A browser worker requested 26.1215.61830 after the app, config and cache had moved to 26.1218.42203. Chrome and its extension were working. Diagnose a missing versioned `browser-service.mjs` separately from OC connectivity or login errors.
+
+Check `launchctl print "gui/$(id -u)/com.eddie.codex-browser-check"` and the requested link under `~/.codex/plugins/cache/openai-bundled/browser`. Eddie’s local login agent watches the cache and config. It checks the configured path and compares service bytes with ChatGPT.app before restoring links for recent versions. Check the actual link target even if the agent exited successfully. The script and version history live in `~/Library/Application Support/CrystocraftBrowserCheck/`. This is a local installation, independent of OC deployments.
+
+Once the missing path resolves, retry the failed initialization with a fresh kernel in the authorized session. Verify the intended Chrome profile and read-only tab listing. Reuse a working client for tab problems. Keep the managed configuration and trust boundaries intact. A bundle path outside the trusted cache failed validation and a standalone worker lacked current-turn access. The automatic check restored a removed test link and a fresh worker connected. If the layout changes or validation fails, report the mismatch before further writes.
+
+## Verify supplier quote files by content
+
+23 December 2026. Three Yama quote uploads retained the PNG filename but each returned a 157,714-byte JPEG. Linking one supplier original through [Choose supplier file](SOURCING-HUB.md#preserve-original-quote-images) restored the original 552,428 bytes on all three downloads. A successful HTTP response, visible preview or filename alone cannot establish file integrity. The PU alternative preserved Feihong’s preferred status. Check the saved record after a timeout before attempting a second submission.
+
 ## Product Design files · 18 December 2026
 
 - Mac sync uses a stable project and file ID plus SHA-256. A changed draft gets one new revision. Identical content must not create another entry. Respect the deletion register until explicit OC recovery. Test a retry, a deleted local edit and a same-ID restore using a disposable fixture.

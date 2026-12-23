@@ -41,6 +41,19 @@ do not infer them from the category or product photos.
 
 ### Corporate Gift quote attachments (V8.19, 21 October 2026)
 
+#### Preserve original quote images
+
+Use the matched supplier’s **Supplier Catalogs → Upload Files** for the original screenshot or photo. Reuse an exact match. Direct quote uploads pass images through JPEG conversion in `src/supplierQuoteAttachments.js`, even when the name still ends in .png.
+
+1. Confirm the product, component, supplier and quote IDs. For an alternative, use **+ Add Quote** on the existing component and keep the current supplier preferred unless a change is authorized. Keep a quoted lot separate from an unknown MOQ.
+2. Open each applicable saved quote. Use **Choose supplier file → Attach file**, select the exact source and save. If creating a quote, reopen it in edit mode to access the picker. One source can support several quotes. A supplier-only upload does not finish the job.
+3. Reopen each quote. Check its filename and supplier file reference, download from the saved quote and compare bytes or SHA-256 against the original. Verify costs, currency, quantity tiers, MOQ, fees and preferred status independently. Keep private download URLs out of notes.
+4. Remove only superseded compressed references after verifying the original. Preserve all unrelated attachments. Read back after saving and before retrying any timed-out write. If the source format cannot be linked, retain the original, label any rendition and disclose the gap.
+
+See [the three-quote verification](LESSONS-LEARNED.md#verify-supplier-quote-files-by-content).
+
+#### Editor behavior
+
 `SupplierQuoteForm.jsx` accepts three-decimal unit costs and volume-tier costs
 (`step=0.001`, placeholder `0.000`) without rounding stored numeric values.
 Automatic file extraction is for new quotes only. Attaching a PDF/image to an
