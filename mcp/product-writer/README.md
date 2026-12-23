@@ -92,16 +92,44 @@ Chinese yuan. The write endpoint defensively normalises legacy direct `CNY`
 requests to `RMB`, so it never stores `CNY` on a quote. Other currencies are
 rejected rather than being treated as a 1:1 HKD cost.
 
-## Source PDF — phase two
+## Existing Corporate Gift quotes and original evidence
 
-The OC quote form already stores `attachments[]` on a supplier quote and
-uploads PDFs to Firebase Storage. This MCP release deliberately has **no**
-file-path, upload, or arbitrary URL argument. A safe follow-up needs a separate
-tool with PDF MIME/size checks, a quote-ownership check, a single constrained
-Storage destination under that quote, an authenticated upload, and a
-compare-and-set attachment update with retry cleanup. Review Storage rules and
-test orphan/duplicate handling before enabling it; meanwhile attach the PDF
-through the existing OC supplier-quote form.
+Deploy the matching `/api/mcp-product-supply` edge function with
+`VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET` set to the bucket
+name. Restart the local writer from the updated checkout. Both tools use the
+existing products and supply service identity. No browser sign-in is involved.
+
+1. Resolve IDs with `get_product` using `include: ["components", "quotes"]`
+   and `search_suppliers`. Check the component, supplier and source terms.
+2. For a new alternative, preview `add_alternative_supplier_quote` with
+   `product_id`, `component_id`, `supplier_id`, a fresh UUID `request_id`,
+   `unit_cost`, `unit_cost_currency` and `source_notes`. Use `quoted_quantity`
+   for the quantity offered. Omit unknown `moq`. Optional `volume_tiers` use
+   increasing `min_qty` and `unit_cost`. Active and inactive gifts require
+   one preferred quote. Existing suppliers on that component are protected.
+   After approval repeat with `dry_run: false`. Keep the returned `quote_id`.
+3. For a new or existing quote, preview `attach_original_supplier_quote_file`
+   with all four IDs, a fresh UUID `request_id` and absolute `file_path`.
+   The preview sends the filename, size and SHA-256 without sending file
+   contents or the local path. After approval supply the returned `sha256`
+   as `expected_sha256` and set `dry_run: false`. Use a separate request per
+   quote and file. Require `verified: true` on the live response before
+   reporting the evidence as attached. The quote can exist without the
+   evidence if the second step fails.
+4. Retry timeouts or conflicts with identical inputs and the same UUID
+   after checking the target. The writer reuses a staged object under the
+   quote and verifies its bytes. Storage and Firestore are separate services.
+   An interrupted save may leave a staged object until retry. Never delete
+   an object while the commit result is uncertain. Existing files with the
+   same name and unknown or different bytes need manual review.
+
+Original PNG, JPEG, WebP and PDF files up to 4 MiB are supported. Keep
+unsupported originals unchanged and report the gap. Defaults allow Desktop,
+Downloads and Developer/Product Design under the local home directory.
+`OC_QUOTE_ROOTS` overrides these with a platform-delimited list of absolute
+directories. Only use approved supplier files. No remote file URLs, renamed
+substitutes or image compression. Neither action changes the component,
+preferred pricing, customer text or visibility.
 
 ## Scope and privacy limit
 
