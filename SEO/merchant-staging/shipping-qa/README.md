@@ -1,0 +1,11 @@
+# Shipping checkout test on homepage-stage
+
+Staging originally had no shipping zones or shipping plugins. Copied and activated the existing Flexible Shipping and Shipping Rates for HK Post plugins. Rebuilt only the affected 64 markets plus US and HK controls in staging zones 53–66. Live and Merchant Center were not edited. Staging is not a complete shipping mirror.
+
+The attached band diff covers 11 source methods shared by 18 countries. Retain prices, weight precision, configured outer limits and the existing free shipping methods. In the normal two-decimal ranges the next minimum is the previous maximum plus 0.01 kg. Germany's shared 0.81–0.99 kg row ends at 0.90 to restore the next 0.91 tier. The UK/IE malformed negative upper limits become 0.69 and 1.59. Retained existing nonmonotonic prices, including GB/IE at 1.2 and TH at 2.1 kg, for commercial review.
+
+The staging-only add-on targets instance 89 in the dedicated 46-country test zone. It uses EXP and SPT_STD codes from the installed tariff files because service names have changed. It keeps the existing theme markup and conversion filters. The duplicate SPT_STD entries had identical price tables. Check current carrier acceptance, weight limits and customer-facing delivery estimates before release. Tariff availability alone does not prove an actual dispatch can be booked.
+
+Verified 414 carrier cases and 314 weight-table cases including five expected no-rate results immediately beyond maximum supported weights. A fresh package cache was used for each synthetic weight. Verified HK and Taiwan threshold behavior at USD 99.99 and 100. 32 checkout review renders covered Angola, Germany, Taiwan and HK in eight languages. No order submitted. Evidence under outputs/dec19/merchant/repair and reviewship.json.
+
+For production, re-read the current shipping settings, verify method IDs and original ranges, apply only the band diff and scope the postal correction to the 46 destinations on the actual fallback instance. Do not deploy staging IDs. Verify WooCommerce currency conversion and refresh shipping cache before testing. Reconcile Google separately. Staging rollback uses the recorded zonemap.json and original sshipping.json, removing only the QA zones after verifying their contents, disabling the staging add-on and the two newly enabled shipping plugins.

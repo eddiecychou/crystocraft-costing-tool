@@ -1,0 +1,9 @@
+locale,product_id,unchanged_variations,hreflang_matches,product_http,cart_http,checkout_http,billing,order_review,gateway_in_html,checkout_total_usd,order_submitted
+en,3194,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+zh-hant,21059,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+es,57695,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+fr,61480,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+ja,61181,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+ko,69607,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+de,78005,32,True,200,200,200,True,True,woocommerce_payments,77.08,no
+ru,74079,32,True,200,200,200,True,True,woocommerce_payments,77.08,no

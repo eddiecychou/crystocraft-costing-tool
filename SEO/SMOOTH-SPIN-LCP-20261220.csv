@@ -1,0 +1,17 @@
+Language,Device,LCP without preload ms,LCP with preload ms,Change ms,LCP element before,LCP element after,DB queries pre fix,DB queries post fix,DB time pre ms,DB time post ms,Offers,Checked selected SKU
+en,mobile,632,504,-128,Breadcrumb,Breadcrumb,508,510,925,300,32,UC019-C13-CC1RCR
+en,desktop,475,500,25,Paragraph,Paragraph,508,510,925,300,32,UC019-C13-CC1RCR
+es,mobile,528,602,74,Breadcrumb,Breadcrumb,522,520,284,234,32,UC019-C13-CC1RCR
+es,desktop,502,487,-15,Paragraph,Paragraph,522,520,284,234,32,UC019-C13-CC1RCR
+zh-hant,mobile,1951,1986,35,Gallery thumbnail,Gallery thumbnail,522,525,318,261,32,UC019-C13-CC1RCR
+zh-hant,desktop,556,527,-29,Paragraph,Paragraph,522,525,318,261,32,UC019-C13-CC1RCR
+ja,mobile,543,655,112,Breadcrumb,Breadcrumb,515,520,280,213,32,UC019-C13-CC1RCR
+ja,desktop,531,472,-59,Paragraph,Paragraph,515,520,280,213,32,UC019-C13-CC1RCR
+fr,mobile,547,528,-19,Breadcrumb,Breadcrumb,508,510,268,288,32,UC019-C13-CC1RCR
+fr,desktop,489,515,26,Paragraph,Paragraph,508,510,268,288,32,UC019-C13-CC1RCR
+ko,mobile,1804,1742,-62,Gallery thumbnail,Gallery thumbnail,650,641,413,334,32,UC019-C13-CC1RCR
+ko,desktop,514,516,2,Paragraph,Paragraph,650,641,413,334,32,UC019-C13-CC1RCR
+de,mobile,525,498,-27,Breadcrumb,Breadcrumb,744,741,535,430,32,UC019-C13-CC1RCR
+de,desktop,505,527,22,Paragraph,Paragraph,744,741,535,430,32,UC019-C13-CC1RCR
+ru,mobile,526,539,13,Breadcrumb,Breadcrumb,526,530,248,230,32,UC019-C13-CC1RCR
+ru,desktop,476,479,3,Paragraph,Paragraph,526,530,248,230,32,UC019-C13-CC1RCR

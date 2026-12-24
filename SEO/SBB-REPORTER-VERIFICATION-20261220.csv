@@ -1,0 +1,17 @@
+sample,language,html_lang,before_sender,fresh_sender,cached_sender,fresh_http,cached_http,hreflang_links_match_both,variation_form_both
+home,en,en-US,present,absent,absent,200,200,yes,n/a
+home,zh-hant,zh-TW,present,absent,absent,200,200,yes,n/a
+home,es,es-ES,present,absent,absent,200,200,yes,n/a
+home,fr,fr-FR,present,absent,absent,200,200,yes,n/a
+home,ja,ja,present,absent,absent,200,200,yes,n/a
+home,ko,ko-KR,present,absent,absent,200,200,yes,n/a
+home,de,de-DE,present,absent,absent,200,200,yes,n/a
+home,ru,ru-RU,present,absent,absent,200,200,yes,n/a
+product,en,en-US,present,absent,absent,200,200,yes,yes
+product,zh-hant,zh-TW,present,absent,absent,200,200,yes,yes
+product,es,es-ES,present,absent,absent,200,200,yes,yes
+product,fr,fr-FR,present,absent,absent,200,200,yes,yes
+product,ja,ja,present,absent,absent,200,200,yes,yes
+product,ko,ko-KR,present,absent,absent,200,200,yes,yes
+product,de,de-DE,present,absent,absent,200,200,yes,yes
+product,ru,ru-RU,present,absent,absent,200,200,yes,yes

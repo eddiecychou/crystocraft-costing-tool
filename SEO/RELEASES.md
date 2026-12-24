@@ -2,6 +2,10 @@
 
 Closeout dated **7 December 2026, Sydney**. The [page register](PAGE-REGISTER.md) lists the distinct published families. The tables here record release activity. A page can appear in more than one batch, and a public check can include unchanged siblings.
 
+## Catalogue follow-up · 22–24 December 2026
+
+See the [category and product release history](CATALOGUE-REVIEW-20261222.md) and [Suncatchers URL register](SUNCATCHERS-LINKS-20261224.csv). The final Suncatchers release added 28 products and two native categories, updated 28 selector links and localized four dropdowns. All eight publication batches were reported to OC. The manual publishing pause was restored.
+
 ## Catalogue batches
 
 The OC batch records below were refreshed for this handoff. Each returned `executed`, and every item had a verified result. The public receipts record the corresponding checks for page identity, images, language routes, and the appropriate enquiry, checkout, or out-of-stock state.
@@ -73,3 +77,75 @@ The OC audit covered 155 records. It found 58 with a publishable image in the OC
 - Keep the La Salle LED reference and the corporate architecture concept under the established 3D wooden puzzle family.
 
 Raw approval packets, image files and full readbacks stay with their working evidence under `outputs/`. Page and batch IDs above allow an operator to find the corresponding WordPress and OC records independently.
+
+## Chinese New Year 2027 horoscope · 17 December 2026
+
+Verified 2026-12-17T22:12:06.817301+11:00. WPML group 69431. Gold-and-ink Goat 82038 as featured image, opening illustration and Open Graph image. All eight public pages have 12 sign anchors, ordered figurine photos, localized collection links and seven reciprocal menu and alternate links. All 13 image URLs returned HTTP 200. Evidence in `outputs/cny27/receipt.json`.
+
+Revised OC drafts d2BXCWLeZdRajHFMxyGe, ZDl291qJVliWOsKKwYWZ and DPfTcwyLfXiPoZqU1daE replaced the original proposals. English draft receipt partial after empty divider settings normalized. Direct comparison confirmed content. Publication qav6fEIUAcMyyjGMVhtM published English then stopped on WPML date synchronization. SWkoqfVpAxRs9pYE3EPB and F93OjTQHUjlTIQO5aiz5 published the seven translations with status alone. Cleared stale English Elementor and URL cache and verified the fresh response.
+
+- [en 58901](https://www.crystocraft.com/blog/chinese-horoscope-2027-year-of-goat/)
+- [zh-hant 82047](https://www.crystocraft.com/zh-hant/blog/chinese-horoscope-2027-year-of-goat/)
+- [es 82048](https://www.crystocraft.com/es/blog/chinese-horoscope-2027-year-of-goat/)
+- [fr 82049](https://www.crystocraft.com/fr/blog/chinese-horoscope-2027-year-of-goat/)
+- [ja 82050](https://www.crystocraft.com/ja/blog/chinese-horoscope-2027-year-of-goat/)
+- [ko 82051](https://www.crystocraft.com/ko/blog/chinese-horoscope-2027-year-of-goat/)
+- [ru 82052](https://www.crystocraft.com/ru/blog/chinese-horoscope-2027-year-of-goat/)
+- [de 82053](https://www.crystocraft.com/de/blog/chinese-horoscope-2027-year-of-goat/)
+
+### 2027 long-form horoscope revision
+
+Verified 2026-12-17T22:41:56.557073+11:00. Owner approved FkbFESCAyGv6Q2u8aYOh, JrI7zKEJxBuko1Y8KLTv, l4xMLj739NV0PRFy9nne and jvUMRWIH6WX2LPAHp2JB by delegation. DSH executed all four with disclosed text length and image count exceptions. Same eight posts, URLs, WPML group, publication dates and approved cover as above. Restored eight readings and an illustration for each sign. Each public page has 25 article images and seven reciprocal alternate and menu destinations. Verified 34 unique image files on host. Checked 69 localized product card destinations against WPML. Nine cards each in ES, JA and KO use the local collection pending product translations. Scoped cache refresh after WPML language-specific readback. Evidence under `outputs/cny27/restore/` in qa-*.json, sizes.json and batch*.results.json.
+
+### 2027 horoscope product links in Spanish, Japanese and Korean
+
+Verified 2026-12-17T23:49:28.323612+11:00. Owner delegated OC review and DSH publication. Reused nine Korean drafts and created nine Spanish and nine Japanese drafts. WPML groups follow EN 4905, 2075, 2077, 2084, 2086, 2088, 2090, 2094 and 2097. WCML checks covered 49 variations per language, gallery files, stock, prices, options and category assignments. Existing Rabbit, Dragon and Rooster products stayed in place. Product descriptions retain the original historical 2023 sections. References without local translations use plain text.
+
+- draft-es · F8UFjC8DXaktg04m9oPX
+- draft-ja · RE5A2VDzgnNSRmhqviEh
+- pub-ko · RRVRLZr4qj47mWmXx4oF
+- pub-es · 3AV2e70FmOj58NZ1N3FQ
+- pub-ja · 2r8GJf87wQuzXpIKlj9d
+- blog-es · Ic0BYsuQgzKIzE7madeU
+- blog-ja · j6EYfQlFsbUXP5oRXgfx
+- blog-ko · QJ6f5ESDnOoHTLzhpfdu
+
+WordPress display filter cc-cny27-figurine-labels.php is scoped to these 27 product IDs and WPML languages. It preserves submitted option values. Restore by disabling that file, then refreshing only these product URLs. Private scoped server snapshot and local OC payloads, results, WPML checks and before/after blog data are indexed under outputs/cny27/products. Blog updates changed the nine fallback links in Elementor and classic content per locale. All 36 public destinations, card images in markup, 12 signs, 96 reading icons, cover and seven switcher destinations per blog checked.
+
+- [es](https://www.crystocraft.com/es/blog/chinese-horoscope-2027-year-of-goat/) · product IDs in sign order 82069, 82070, 82071, 65510, 65621, 82072, 82073, 82074, 82075, 65615, 82076, 82077
+- [ja](https://www.crystocraft.com/ja/blog/chinese-horoscope-2027-year-of-goat/) · product IDs in sign order 82078, 82079, 82080, 65766, 65760, 82081, 82082, 82083, 82084, 65754, 82085, 82086
+- [ko](https://www.crystocraft.com/ko/blog/chinese-horoscope-2027-year-of-goat/) · product IDs in sign order 71237, 71171, 71172, 70484, 70487, 71173, 71174, 71175, 71176, 70489, 71177, 71178
+
+### Chinese zodiac figurines — 2027 Year of the Fire Goat
+
+Verified 2026-12-18T00:21:03.811619+11:00. Owner delegated OC approval and DSH release for 12 signs in eight languages. The WooCommerce description and Elementor text now use the published 2027 sign readings, a crystal colour with a New Year wish, and a link to the matching article section. Updated the additional Traditional Chinese forecast and fixed a duplicate French Monkey heading tag. Preserved the Rabbit birth year 2023, original media paths and shared attachment metadata.
+
+Scoped pre/post snapshots, batches and public readbacks are in outputs/cny27/year. All 96 saved descriptions and Elementor layouts checked, allowing WPML localized image metadata with the same file URLs. Product names, permalinks, price fields, stock status, galleries, attributes and WPML mappings matched the backup. Refreshed only the affected URLs. All 96 public pages passed the visible forecast, wish, sign anchor, product ID and option form checks. Three partial receipts reflect WooCommerce normalization of English image markup, Traditional Chinese responsive image attributes and a French HTML entity. Confirmed the saved results separately and released only the unprocessed products in follow-up batches.
+
+- last-fr · PqNt3Z2T3KhyrpMkcSCZ · 11 writes
+- next-en · BfrZ0LUfLnXjYjcTJeOa · 11 writes
+- next-es · usb9Uvo5A5eB7w6d6zWX · 12 writes
+- next-ja · dQLBdOkufCqr4KXulNVX · 12 writes
+- next-zh-hant · gF3WL6t2MgXsTQbCyPRk · 7 writes · formatting difference independently reconciled
+- rest-fr · c1WLPE3OkSJIuk44DE1v · 1 write · formatting difference independently reconciled
+- rest-zh-hant · NGRhzYCYPjk7MAJOt3WK · 5 writes
+- year-de · 6wmkhiMMrPquC9m6ZTaA · 12 writes
+- year-en · UOqvDX2t80Uw3wXMPxPU · 1 write · formatting difference independently reconciled
+- year-ko · z0YqlHem9U4oYQvfmzcf · 12 writes
+- year-ru · EavWFEn2D1K3Hw3Dtzme · 12 writes
+
+### Evergreen Chinese zodiac collection image alt text
+
+Verified 2026-12-18T01:29:52.128126+11:00. Owner delegated OC approval and DSH publication for the eight WPML records of Chinese-Zodiac.jpg and 96 product pages. Verified gallery and thumbnail markup, Elementor, WooCommerce fallback descriptions and 2027 sign anchors on the public pages against the localized wording. Same file URLs and gallery order. Local evidence and saved field snapshots are under outputs/cny27/alt.
+
+After English publication, all 12 Traditional Chinese descriptions reverted to earlier readings. The stale-source guard stopped batch lAFkcc5lP7Bxx3KmQSrZ before any write. A fresh review restored the verified 2027 readings together with the evergreen alt edits. Spanish and Japanese were re-reviewed after WPML remapped attachment IDs. Compare every sibling again after English updates, including deferred sync. The exact cause of the reversion was not established. A French cache purge for 62079 returned HTTP 500. The public checks passed for all 12 French pages.
+
+- media · QFuBIarYdB0cAEyZWGAx
+- alts-en · MOnG7xUkPYJ2IiwiWGSA
+- sync-zh-hant · zMrYqeyjdHmXupdLSQKK
+- sync-es · dCEsfBWLUBHircjDrnLa
+- sync-ja · VXUEBEij3LZIoU28yktd
+- alts-fr · BnhfuSVAf0KTAZqlnRjK
+- alts-ko · UMXADZXbbH2W3WDyOeWz
+- alts-ru · Nm2Ebf1mQwnaJQYFxNiG
+- alts-de · L17qTwg6KgjYsCvYxIVr

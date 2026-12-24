@@ -4,9 +4,15 @@ Closeout dated **7 December 2026, Sydney**. This directory records the website w
 
 | Record | Contents |
 | --- | --- |
+| [Catalogue improvements](CATALOGUE-REVIEW-20261222.md) | Category releases and remaining holds through 24 December 2026 |
+| [WPML catalogue skill](../docs/skills/WPML-CATALOGUE.md) | Staging, OC review, DSH recovery and public verification |
+| [Suncatchers URL register](SUNCATCHERS-LINKS-20261224.csv) | 56 public product URLs across eight languages |
+| [WPML source-save check](WPML-ELEMENTOR-PREFLIGHT.md) | Check linked Elementor translations before saving English products, including alt-only changes. |
+| [Bulk work pacing](HOSTING-20261216.md#local-pacing-for-future-runs) | Use [pace.py](pace.py) to serialize local publishing, cache, Merchant Center and public verification batches. Stop on 503 and reconcile before resuming. |
 | [Page register](PAGE-REGISTER.md) | All 127 product families in the audited corporate gift catalogue, their 635 published WordPress IDs across five languages, and the related blog and drinkware pages tracked separately. |
 | [Release register](RELEASES.md) | Publication batches, gallery and link changes, checkout repairs, redirects, deferred items, and the readback evidence for each workstream. |
 | [Keyword research](KEYWORDS.md) | Hong Kong Keyword Planner records, selected keywords and their reported ranges, and the verified five-language snow globe title update. |
+| [Korean WPML rollout](KOREAN-RELEASE.md) | 237 published Korean pages, products and articles plus 82 linked drafts. Includes Picture Frames and Evil Eye release checks, engraving fields and Dazzle Cut link restoration. |
 | [SEO control-plane contract](../docs/skills/SEO-CONTROL-PLANE.md) | Authoritative OC approvals, DSH execution and reconciliation behaviour. |
 | [Marketing workflow](../docs/skills/MARKETING-WORKFLOW.md#64-wordpress--seo-publishing-contract) | WordPress and WPML publishing requirements, including the corporate gift logo fidelity rules. |
 

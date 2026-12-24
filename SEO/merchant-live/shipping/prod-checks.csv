@@ -1,0 +1,729 @@
+Market,kg,Expected USD before display rounding,Quoted USD before display rounding,Matched
+AO,0.1,{'exp': 9.302326},{'exp': 9.302326},True
+AO,0.2,{'exp': 15.2},{'exp': 15.2},True
+AO,0.5,{'exp': 25.116279},{'exp': 25.116279},True
+AO,0.51,{'exp': 25.562791},{'exp': 25.562791},True
+AO,0.8,{'exp': 38.511628},{'exp': 38.511628},True
+AO,1,{'exp': 47.44186},{'exp': 47.44186},True
+AO,1.99,{'exp': 91.646512},{'exp': 91.646512},True
+AO,2,{},{},True
+AO,3,{},{},True
+AR,0.1,"{'exp': 9.302326, 'spt_std': 65.674419}","{'exp': 9.302326, 'spt_std': 65.674419}",True
+AR,0.2,"{'exp': 13.488372, 'spt_std': 65.674419}","{'exp': 13.488372, 'spt_std': 65.674419}",True
+AR,0.5,"{'exp': 27.906977, 'spt_std': 85.953488}","{'exp': 27.906977, 'spt_std': 85.953488}",True
+AR,0.51,"{'exp': 28.372093, 'spt_std': 85.953488}","{'exp': 28.372093, 'spt_std': 85.953488}",True
+AR,0.8,"{'exp': 41.860465, 'spt_std': 85.953488}","{'exp': 41.860465, 'spt_std': 85.953488}",True
+AR,1,"{'exp': 51.162791, 'spt_std': 106.418605}","{'exp': 51.162791, 'spt_std': 106.418605}",True
+AR,1.99,"{'exp': 97.209302, 'spt_std': 123.348837}","{'exp': 97.209302, 'spt_std': 123.348837}",True
+AR,2,{'spt_std': 147.534884},{'spt_std': 147.534884},True
+AR,3,{'spt_std': 196.093023},{'spt_std': 196.093023},True
+BD,0.1,"{'exp': 9.302326, 'spt_std': 40.186047}","{'exp': 9.302326, 'spt_std': 40.186047}",True
+BD,0.2,"{'exp': 10.362791, 'spt_std': 40.186047}","{'exp': 10.362791, 'spt_std': 40.186047}",True
+BD,0.5,"{'exp': 17.711628, 'spt_std': 49.860465}","{'exp': 17.711628, 'spt_std': 49.860465}",True
+BD,0.51,"{'exp': 17.866047, 'spt_std': 49.860465}","{'exp': 17.866047, 'spt_std': 49.860465}",True
+BD,0.8,"{'exp': 22.344186, 'spt_std': 49.860465}","{'exp': 22.344186, 'spt_std': 49.860465}",True
+BD,1,"{'exp': 25.432558, 'spt_std': 59.348837}","{'exp': 25.432558, 'spt_std': 59.348837}",True
+BD,1.99,"{'exp': 40.72, 'spt_std': 68.465116}","{'exp': 40.72, 'spt_std': 68.465116}",True
+BD,2,{'spt_std': 81.860465},{'spt_std': 81.860465},True
+BD,3,{'spt_std': 101.581395},{'spt_std': 101.581395},True
+BH,0.1,{},{},True
+BH,0.2,{},{},True
+BH,0.5,{},{},True
+BH,0.51,{},{},True
+BH,0.8,{},{},True
+BH,1,{},{},True
+BH,1.99,{},{},True
+BH,2,{},{},True
+BH,3,{},{},True
+BY,0.1,{'exp': 10.939535},{'exp': 10.939535},True
+BY,0.2,{'exp': 18.109767},{'exp': 18.109767},True
+BY,0.5,{'exp': 34.195349},{'exp': 34.195349},True
+BY,0.51,{'exp': 34.781395},{'exp': 34.781395},True
+BY,0.8,{'exp': 51.776744},{'exp': 51.776744},True
+BY,1,{'exp': 63.497674},{'exp': 63.497674},True
+BY,1.99,{'exp': 121.516279},{'exp': 121.516279},True
+BY,2,{},{},True
+BY,3,{},{},True
+CI,0.1,{'exp': 12.093023},{'exp': 12.093023},True
+CI,0.2,{'exp': 16.186047},{'exp': 16.186047},True
+CI,0.5,{'exp': 27.906977},{'exp': 27.906977},True
+CI,0.51,{'exp': 28.390698},{'exp': 28.390698},True
+CI,0.8,{'exp': 42.418605},{'exp': 42.418605},True
+CI,1,{'exp': 52.093023},{'exp': 52.093023},True
+CI,1.99,{'exp': 99.981395},{'exp': 99.981395},True
+CI,2,{},{},True
+CI,3,{},{},True
+CL,0.1,"{'exp': 18.790698, 'spt_std': 97.302326}","{'exp': 18.790698, 'spt_std': 97.302326}",True
+CL,0.2,"{'exp': 24.334884, 'spt_std': 97.302326}","{'exp': 24.334884, 'spt_std': 97.302326}",True
+CL,0.5,"{'exp': 39.944186, 'spt_std': 120.55814}","{'exp': 39.944186, 'spt_std': 120.55814}",True
+CL,0.51,"{'exp': 40.595349, 'spt_std': 120.55814}","{'exp': 40.595349, 'spt_std': 120.55814}",True
+CL,0.8,"{'exp': 59.47907, 'spt_std': 120.55814}","{'exp': 59.47907, 'spt_std': 120.55814}",True
+CL,1,"{'exp': 72.502326, 'spt_std': 130.232558}","{'exp': 72.502326, 'spt_std': 130.232558}",True
+CL,1.99,"{'exp': 136.967442, 'spt_std': 151.44186}","{'exp': 136.967442, 'spt_std': 151.44186}",True
+CL,2,{'spt_std': 180.837209},{'spt_std': 180.837209},True
+CL,3,{'spt_std': 224.930233},{'spt_std': 224.930233},True
+CM,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+CM,0.2,{'exp': 16.130233},{'exp': 16.130233},True
+CM,0.5,{'exp': 26.046512},{'exp': 26.046512},True
+CM,0.51,{'exp': 26.511628},{'exp': 26.511628},True
+CM,0.8,{'exp': 40.0},{'exp': 40},True
+CM,1,{'exp': 49.302326},{'exp': 49.302326},True
+CM,1.99,{'exp': 95.348837},{'exp': 95.348837},True
+CM,2,{},{},True
+CM,3,{},{},True
+CR,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+CR,0.2,{'exp': 16.27907},{'exp': 16.27907},True
+CR,0.5,{'exp': 30.697674},{'exp': 30.697674},True
+CR,0.51,{'exp': 31.255814},{'exp': 31.255814},True
+CR,0.8,{'exp': 47.44186},{'exp': 47.44186},True
+CR,1,{'exp': 58.604651},{'exp': 58.604651},True
+CR,1.99,{'exp': 113.860465},{'exp': 113.860465},True
+CR,2,{},{},True
+CR,3,{},{},True
+DZ,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+DZ,0.2,{'exp': 15.330233},{'exp': 15.330233},True
+DZ,0.5,{'exp': 29.767442},{'exp': 29.767442},True
+DZ,0.51,{'exp': 30.288372},{'exp': 30.288372},True
+DZ,0.8,{'exp': 45.395349},{'exp': 45.395349},True
+DZ,1,{'exp': 55.813953},{'exp': 55.813953},True
+DZ,1.99,{'exp': 107.386047},{'exp': 107.386047},True
+DZ,2,{},{},True
+DZ,3,{},{},True
+EC,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+EC,0.2,{'exp': 16.27907},{'exp': 16.27907},True
+EC,0.5,{'exp': 30.697674},{'exp': 30.697674},True
+EC,0.51,{'exp': 31.218605},{'exp': 31.218605},True
+EC,0.8,{'exp': 46.325581},{'exp': 46.325581},True
+EC,1,{'exp': 56.744186},{'exp': 56.744186},True
+EC,1.99,{'exp': 108.316279},{'exp': 108.316279},True
+EC,2,{},{},True
+EC,3,{},{},True
+ET,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+ET,0.2,{'exp': 15.144186},{'exp': 15.144186},True
+ET,0.5,{'exp': 23.255814},{'exp': 23.255814},True
+ET,0.51,{'exp': 23.627907},{'exp': 23.627907},True
+ET,0.8,{'exp': 34.418605},{'exp': 34.418605},True
+ET,1,{'exp': 41.860465},{'exp': 41.860465},True
+ET,1.99,{'exp': 78.697674},{'exp': 78.697674},True
+ET,2,{},{},True
+ET,3,{},{},True
+GE,0.1,{'exp': 9.767442},{'exp': 9.767442},True
+GE,0.2,{'exp': 14.251163},{'exp': 14.251163},True
+GE,0.5,{'exp': 25.786047},{'exp': 25.786047},True
+GE,0.51,{'exp': 26.215814},{'exp': 26.215814},True
+GE,0.8,{'exp': 38.67907},{'exp': 38.67907},True
+GE,1,{'exp': 47.274419},{'exp': 47.274419},True
+GE,1.99,{'exp': 89.821395},{'exp': 89.821395},True
+GE,2,{},{},True
+GE,3,{},{},True
+GT,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+GT,0.2,{'exp': 16.24186},{'exp': 16.24186},True
+GT,0.5,{'exp': 29.767442},{'exp': 29.767442},True
+GT,0.51,{'exp': 30.288372},{'exp': 30.288372},True
+GT,0.8,{'exp': 45.395349},{'exp': 45.395349},True
+GT,1,{'exp': 55.813953},{'exp': 55.813953},True
+GT,1.99,{'exp': 107.386047},{'exp': 107.386047},True
+GT,2,{},{},True
+GT,3,{},{},True
+ID,0.1,"{'exp': 7.181395, 'spt_std': 43.162791}","{'exp': 7.181395, 'spt_std': 43.162791}",True
+ID,0.2,"{'exp': 7.864186, 'spt_std': 43.162791}","{'exp': 7.864186, 'spt_std': 43.162791}",True
+ID,0.5,"{'exp': 13.488372, 'spt_std': 46.697674}","{'exp': 13.488372, 'spt_std': 46.697674}",True
+ID,0.51,"{'exp': 13.588837, 'spt_std': 46.697674}","{'exp': 13.588837, 'spt_std': 46.697674}",True
+ID,0.8,"{'exp': 16.502326, 'spt_std': 46.697674}","{'exp': 16.502326, 'spt_std': 46.697674}",True
+ID,1,"{'exp': 18.511628, 'spt_std': 52.837209}","{'exp': 18.511628, 'spt_std': 52.837209}",True
+ID,1.99,"{'exp': 28.457674, 'spt_std': 63.813953}","{'exp': 28.457674, 'spt_std': 63.813953}",True
+ID,2,{'spt_std': 68.465116},{'spt_std': 68.465116},True
+ID,3,{'spt_std': 79.813953},{'spt_std': 79.813953},True
+JO,0.1,{'exp': 8.372093},{'exp': 8.372093},True
+JO,0.2,{'exp': 10.381395},{'exp': 10.381395},True
+JO,0.5,{'exp': 15.813953},{'exp': 15.813953},True
+JO,0.51,{'exp': 16.055814},{'exp': 16.055814},True
+JO,0.8,{'exp': 23.069767},{'exp': 23.069767},True
+JO,1,{'exp': 27.906977},{'exp': 27.906977},True
+JO,1.99,{'exp': 51.851163},{'exp': 51.851163},True
+JO,2,{},{},True
+JO,3,{},{},True
+KE,0.1,"{'exp': 10.232558, 'spt_std': 78.697674}","{'exp': 10.232558, 'spt_std': 78.697674}",True
+KE,0.2,"{'exp': 13.339535, 'spt_std': 78.697674}","{'exp': 13.339535, 'spt_std': 78.697674}",True
+KE,0.5,"{'exp': 23.255814, 'spt_std': 100.465116}","{'exp': 23.255814, 'spt_std': 100.465116}",True
+KE,0.51,"{'exp': 23.627907, 'spt_std': 100.465116}","{'exp': 23.627907, 'spt_std': 100.465116}",True
+KE,0.8,"{'exp': 34.418605, 'spt_std': 100.465116}","{'exp': 34.418605, 'spt_std': 100.465116}",True
+KE,1,"{'exp': 41.860465, 'spt_std': 122.046512}","{'exp': 41.860465, 'spt_std': 122.046512}",True
+KE,1.99,"{'exp': 78.697674, 'spt_std': 144.0}","{'exp': 78.697674, 'spt_std': 144}",True
+KE,2,{'spt_std': 173.953488},{'spt_std': 173.953488},True
+KE,3,{'spt_std': 219.534884},{'spt_std': 219.534884},True
+KH,0.1,"{'exp': 7.088372, 'spt_std': 38.697674}","{'exp': 7.088372, 'spt_std': 38.697674}",True
+KH,0.2,"{'exp': 8.182326, 'spt_std': 38.697674}","{'exp': 8.182326, 'spt_std': 38.697674}",True
+KH,0.5,"{'exp': 12.948837, 'spt_std': 48.372093}","{'exp': 12.948837, 'spt_std': 48.372093}",True
+KH,0.51,"{'exp': 13.071628, 'spt_std': 48.372093}","{'exp': 13.071628, 'spt_std': 48.372093}",True
+KH,0.8,"{'exp': 16.632558, 'spt_std': 48.372093}","{'exp': 16.632558, 'spt_std': 48.372093}",True
+KH,1,"{'exp': 19.088372, 'spt_std': 58.232558}","{'exp': 19.088372, 'spt_std': 58.232558}",True
+KH,1.99,"{'exp': 31.244651, 'spt_std': 68.093023}","{'exp': 31.244651, 'spt_std': 68.093023}",True
+KH,2,{'spt_std': 81.860465},{'spt_std': 81.860465},True
+KH,3,{'spt_std': 102.511628},{'spt_std': 102.511628},True
+KZ,0.1,{'exp': 7.44186},{'exp': 7.44186},True
+KZ,0.2,{'exp': 9.983256},{'exp': 9.983256},True
+KZ,0.5,{'exp': 17.395349},{'exp': 17.395349},True
+KZ,0.51,{'exp': 17.64093},{'exp': 17.64093},True
+KZ,0.8,{'exp': 24.762791},{'exp': 24.762791},True
+KZ,1,{'exp': 29.674419},{'exp': 29.674419},True
+KZ,1.99,{'exp': 53.986977},{'exp': 53.986977},True
+KZ,2,{},{},True
+KZ,3,{},{},True
+LB,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+LB,0.2,{'exp': 13.91814},{'exp': 13.91814},True
+LB,0.5,{'exp': 23.665116},{'exp': 23.665116},True
+LB,0.51,{'exp': 23.986977},{'exp': 23.986977},True
+LB,0.8,{'exp': 33.32093},{'exp': 33.32093},True
+LB,1,{'exp': 39.75814},{'exp': 39.75814},True
+LB,1.99,{'exp': 71.622326},{'exp': 71.622326},True
+LB,2,{},{},True
+LB,3,{},{},True
+LK,0.1,"{'exp': 12.52093, 'spt_std': 41.488372}","{'exp': 12.52093, 'spt_std': 41.488372}",True
+LK,0.2,"{'exp': 16.022326, 'spt_std': 41.488372}","{'exp': 16.022326, 'spt_std': 41.488372}",True
+LK,0.5,"{'exp': 28.8, 'spt_std': 58.232558}","{'exp': 28.8, 'spt_std': 58.232558}",True
+LK,0.51,"{'exp': 29.192558, 'spt_std': 58.232558}","{'exp': 29.192558, 'spt_std': 58.232558}",True
+LK,0.8,"{'exp': 40.576744, 'spt_std': 58.232558}","{'exp': 40.576744, 'spt_std': 58.232558}",True
+LK,1,"{'exp': 48.427907, 'spt_std': 75.162791}","{'exp': 48.427907, 'spt_std': 75.162791}",True
+LK,1.99,"{'exp': 87.291163, 'spt_std': 91.906977}","{'exp': 87.291163, 'spt_std': 91.906977}",True
+LK,2,{'spt_std': 108.651163},{'spt_std': 108.651163},True
+LK,3,{'spt_std': 142.139535},{'spt_std': 142.139535},True
+MA,0.1,"{'exp': 11.274419, 'spt_std': 65.488372}","{'exp': 11.274419, 'spt_std': 65.488372}",True
+MA,0.2,"{'exp': 15.637209, 'spt_std': 65.488372}","{'exp': 15.637209, 'spt_std': 65.488372}",True
+MA,0.5,"{'exp': 29.134884, 'spt_std': 83.162791}","{'exp': 29.134884, 'spt_std': 83.162791}",True
+MA,0.51,"{'exp': 29.657674, 'spt_std': 83.162791}","{'exp': 29.657674, 'spt_std': 83.162791}",True
+MA,0.8,"{'exp': 44.818605, 'spt_std': 83.162791}","{'exp': 44.818605, 'spt_std': 83.162791}",True
+MA,1,"{'exp': 55.274419, 'spt_std': 100.651163}","{'exp': 55.274419, 'spt_std': 100.651163}",True
+MA,1.99,"{'exp': 107.030698, 'spt_std': 118.511628}","{'exp': 107.030698, 'spt_std': 118.511628}",True
+MA,2,{'spt_std': 142.883721},{'spt_std': 142.883721},True
+MA,3,{'spt_std': 180.093023},{'spt_std': 180.093023},True
+MG,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+MG,0.2,{'exp': 15.162791},{'exp': 15.162791},True
+MG,0.5,{'exp': 24.186047},{'exp': 24.186047},True
+MG,0.51,{'exp': 24.613953},{'exp': 24.613953},True
+MG,0.8,{'exp': 37.023256},{'exp': 37.023256},True
+MG,1,{'exp': 45.581395},{'exp': 45.581395},True
+MG,1.99,{'exp': 87.944186},{'exp': 87.944186},True
+MG,2,{},{},True
+MG,3,{},{},True
+MM,0.1,"{'exp': 10.362791, 'spt_std': 54.697674}","{'exp': 10.362791, 'spt_std': 54.697674}",True
+MM,0.2,"{'exp': 14.485581, 'spt_std': 54.697674}","{'exp': 14.485581, 'spt_std': 54.697674}",True
+MM,0.5,"{'exp': 23.44186, 'spt_std': 65.302326}","{'exp': 23.44186, 'spt_std': 65.302326}",True
+MM,0.51,"{'exp': 23.676279, 'spt_std': 65.302326}","{'exp': 23.676279, 'spt_std': 65.302326}",True
+MM,0.8,"{'exp': 30.474419, 'spt_std': 65.302326}","{'exp': 30.474419, 'spt_std': 65.302326}",True
+MM,1,"{'exp': 35.162791, 'spt_std': 75.72093}","{'exp': 35.162791, 'spt_std': 75.72093}",True
+MM,1.99,"{'exp': 58.370233, 'spt_std': 86.325581}","{'exp': 58.370233, 'spt_std': 86.325581}",True
+MM,2,{'spt_std': 101.767442},{'spt_std': 101.767442},True
+MM,3,{'spt_std': 123.72093},{'spt_std': 123.72093},True
+MU,0.1,{'exp': 9.767442},{'exp': 9.767442},True
+MU,0.2,{'exp': 14.046512},{'exp': 14.046512},True
+MU,0.5,{'exp': 26.381395},{'exp': 26.381395},True
+MU,0.51,{'exp': 26.811163},{'exp': 26.811163},True
+MU,0.8,{'exp': 39.274419},{'exp': 39.274419},True
+MU,1,{'exp': 47.869767},{'exp': 47.869767},True
+MU,1.99,{'exp': 90.416744},{'exp': 90.416744},True
+MU,2,{},{},True
+MU,3,{},{},True
+MY,0.1,"{'exp': 6.567442, 'spt_std': 38.883721}","{'exp': 6.567442, 'spt_std': 38.883721}",True
+MY,0.2,"{'exp': 7.170233, 'spt_std': 38.883721}","{'exp': 7.170233, 'spt_std': 38.883721}",True
+MY,0.5,"{'exp': 9.023256, 'spt_std': 42.790698}","{'exp': 9.023256, 'spt_std': 42.790698}",True
+MY,0.51,"{'exp': 9.086512, 'spt_std': 42.790698}","{'exp': 9.086512, 'spt_std': 42.790698}",True
+MY,0.8,"{'exp': 10.92093, 'spt_std': 42.790698}","{'exp': 10.92093, 'spt_std': 42.790698}",True
+MY,1,"{'exp': 12.186047, 'spt_std': 47.627907}","{'exp': 12.186047, 'spt_std': 47.627907}",True
+MY,1.99,"{'exp': 18.448372, 'spt_std': 51.534884}","{'exp': 18.448372, 'spt_std': 51.534884}",True
+MY,2,{'spt_std': 63.813953},{'spt_std': 63.813953},True
+MY,3,{'spt_std': 70.139535},{'spt_std': 70.139535},True
+MZ,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+MZ,0.2,{'exp': 16.093023},{'exp': 16.093023},True
+MZ,0.5,{'exp': 25.116279},{'exp': 25.116279},True
+MZ,0.51,{'exp': 25.544186},{'exp': 25.544186},True
+MZ,0.8,{'exp': 37.953488},{'exp': 37.953488},True
+MZ,1,{'exp': 46.511628},{'exp': 46.511628},True
+MZ,1.99,{'exp': 88.874419},{'exp': 88.874419},True
+MZ,2,{},{},True
+MZ,3,{},{},True
+NG,0.1,"{'exp': 10.232558, 'spt_std': 48.930233}","{'exp': 10.232558, 'spt_std': 48.930233}",True
+NG,0.2,"{'exp': 14.288372, 'spt_std': 48.930233}","{'exp': 14.288372, 'spt_std': 48.930233}",True
+NG,0.5,"{'exp': 25.116279, 'spt_std': 69.395349}","{'exp': 25.116279, 'spt_std': 69.395349}",True
+NG,0.51,"{'exp': 25.562791, 'spt_std': 69.395349}","{'exp': 25.562791, 'spt_std': 69.395349}",True
+NG,0.8,"{'exp': 38.511628, 'spt_std': 69.395349}","{'exp': 38.511628, 'spt_std': 69.395349}",True
+NG,1,"{'exp': 47.44186, 'spt_std': 89.674419}","{'exp': 47.44186, 'spt_std': 89.674419}",True
+NG,1.99,"{'exp': 91.646512, 'spt_std': 109.953488}","{'exp': 91.646512, 'spt_std': 109.953488}",True
+NG,2,{'spt_std': 136.744186},{'spt_std': 136.744186},True
+NG,3,{'spt_std': 179.72093},{'spt_std': 179.72093},True
+NI,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+NI,0.2,{'exp': 15.162791},{'exp': 15.162791},True
+NI,0.5,{'exp': 24.186047},{'exp': 24.186047},True
+NI,0.51,{'exp': 24.613953},{'exp': 24.613953},True
+NI,0.8,{'exp': 37.023256},{'exp': 37.023256},True
+NI,1,{'exp': 45.581395},{'exp': 45.581395},True
+NI,1.99,{'exp': 87.944186},{'exp': 87.944186},True
+NI,2,{},{},True
+NI,3,{},{},True
+NP,0.1,"{'exp': 10.753488, 'spt_std': 40.744186}","{'exp': 10.753488, 'spt_std': 40.744186}",True
+NP,0.2,"{'exp': 14.933953, 'spt_std': 40.744186}","{'exp': 14.933953, 'spt_std': 40.744186}",True
+NP,0.5,"{'exp': 24.223256, 'spt_std': 48.744186}","{'exp': 24.223256, 'spt_std': 48.744186}",True
+NP,0.51,"{'exp': 24.47814, 'spt_std': 48.744186}","{'exp': 24.47814, 'spt_std': 48.744186}",True
+NP,0.8,"{'exp': 31.869767, 'spt_std': 48.744186}","{'exp': 31.869767, 'spt_std': 48.744186}",True
+NP,1,"{'exp': 36.967442, 'spt_std': 56.55814}","{'exp': 36.967442, 'spt_std': 56.55814}",True
+NP,1.99,"{'exp': 62.20093, 'spt_std': 64.372093}","{'exp': 62.20093, 'spt_std': 64.372093}",True
+NP,2,{'spt_std': 75.906977},{'spt_std': 75.906977},True
+NP,3,{'spt_std': 92.093023},{'spt_std': 92.093023},True
+OM,0.1,"{'exp': 9.060465, 'spt_std': 51.348837}","{'exp': 9.060465, 'spt_std': 51.348837}",True
+OM,0.2,"{'exp': 10.422326, 'spt_std': 51.348837}","{'exp': 10.422326, 'spt_std': 51.348837}",True
+OM,0.5,"{'exp': 12.930233, 'spt_std': 61.767442}","{'exp': 12.930233, 'spt_std': 61.767442}",True
+OM,0.51,"{'exp': 13.084651, 'spt_std': 61.767442}","{'exp': 13.084651, 'spt_std': 61.767442}",True
+OM,0.8,"{'exp': 17.562791, 'spt_std': 61.767442}","{'exp': 17.562791, 'spt_std': 61.767442}",True
+OM,1,"{'exp': 20.651163, 'spt_std': 74.232558}","{'exp': 20.651163, 'spt_std': 74.232558}",True
+OM,1.99,"{'exp': 35.938605, 'spt_std': 86.697674}","{'exp': 35.938605, 'spt_std': 86.697674}",True
+OM,2,{'spt_std': 104.186047},{'spt_std': 104.186047},True
+OM,3,{'spt_std': 130.418605},{'spt_std': 130.418605},True
+PA,0.1,"{'exp': 11.162791, 'spt_std': 97.302326}","{'exp': 11.162791, 'spt_std': 97.302326}",True
+PA,0.2,"{'exp': 15.162791, 'spt_std': 97.302326}","{'exp': 15.162791, 'spt_std': 97.302326}",True
+PA,0.5,"{'exp': 24.186047, 'spt_std': 120.55814}","{'exp': 24.186047, 'spt_std': 120.55814}",True
+PA,0.51,"{'exp': 24.613953, 'spt_std': 120.55814}","{'exp': 24.613953, 'spt_std': 120.55814}",True
+PA,0.8,"{'exp': 37.023256, 'spt_std': 120.55814}","{'exp': 37.023256, 'spt_std': 120.55814}",True
+PA,1,"{'exp': 45.581395, 'spt_std': 130.232558}","{'exp': 45.581395, 'spt_std': 130.232558}",True
+PA,1.99,"{'exp': 87.944186, 'spt_std': 151.44186}","{'exp': 87.944186, 'spt_std': 151.44186}",True
+PA,2,{'spt_std': 180.837209},{'spt_std': 180.837209},True
+PA,3,{'spt_std': 224.930233},{'spt_std': 224.930233},True
+PE,0.1,"{'exp': 11.162791, 'spt_std': 97.302326}","{'exp': 11.162791, 'spt_std': 97.302326}",True
+PE,0.2,"{'exp': 16.186047, 'spt_std': 97.302326}","{'exp': 16.186047, 'spt_std': 97.302326}",True
+PE,0.5,"{'exp': 27.906977, 'spt_std': 120.55814}","{'exp': 27.906977, 'spt_std': 120.55814}",True
+PE,0.51,"{'exp': 28.372093, 'spt_std': 120.55814}","{'exp': 28.372093, 'spt_std': 120.55814}",True
+PE,0.8,"{'exp': 41.860465, 'spt_std': 120.55814}","{'exp': 41.860465, 'spt_std': 120.55814}",True
+PE,1,"{'exp': 51.162791, 'spt_std': 130.232558}","{'exp': 51.162791, 'spt_std': 130.232558}",True
+PE,1.99,"{'exp': 97.209302, 'spt_std': 151.44186}","{'exp': 97.209302, 'spt_std': 151.44186}",True
+PE,2,{'spt_std': 180.837209},{'spt_std': 180.837209},True
+PE,3,{'spt_std': 224.930233},{'spt_std': 224.930233},True
+PY,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+PY,0.2,{'exp': 15.348837},{'exp': 15.348837},True
+PY,0.5,{'exp': 29.767442},{'exp': 29.767442},True
+PY,0.51,{'exp': 30.288372},{'exp': 30.288372},True
+PY,0.8,{'exp': 45.395349},{'exp': 45.395349},True
+PY,1,{'exp': 55.813953},{'exp': 55.813953},True
+PY,1.99,{'exp': 107.386047},{'exp': 107.386047},True
+PY,2,{},{},True
+PY,3,{},{},True
+SN,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+SN,0.2,{'exp': 15.293023},{'exp': 15.293023},True
+SN,0.5,{'exp': 27.906977},{'exp': 27.906977},True
+SN,0.51,{'exp': 28.409302},{'exp': 28.409302},True
+SN,0.8,{'exp': 42.976744},{'exp': 42.976744},True
+SN,1,{'exp': 53.023256},{'exp': 53.023256},True
+SN,1.99,{'exp': 102.753488},{'exp': 102.753488},True
+SN,2,{},{},True
+SN,3,{},{},True
+SV,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+SV,0.2,{'exp': 15.293023},{'exp': 15.293023},True
+SV,0.5,{'exp': 27.906977},{'exp': 27.906977},True
+SV,0.51,{'exp': 28.427907},{'exp': 28.427907},True
+SV,0.8,{'exp': 43.534884},{'exp': 43.534884},True
+SV,1,{'exp': 53.953488},{'exp': 53.953488},True
+SV,1.99,{'exp': 105.525581},{'exp': 105.525581},True
+SV,2,{},{},True
+SV,3,{},{},True
+TN,0.1,"{'exp': 11.162791, 'spt_std': 56.744186}","{'exp': 11.162791, 'spt_std': 56.744186}",True
+TN,0.2,"{'exp': 16.186047, 'spt_std': 56.744186}","{'exp': 16.186047, 'spt_std': 56.744186}",True
+TN,0.5,"{'exp': 27.906977, 'spt_std': 77.209302}","{'exp': 27.906977, 'spt_std': 77.209302}",True
+TN,0.51,"{'exp': 28.390698, 'spt_std': 77.209302}","{'exp': 28.390698, 'spt_std': 77.209302}",True
+TN,0.8,"{'exp': 42.418605, 'spt_std': 77.209302}","{'exp': 42.418605, 'spt_std': 77.209302}",True
+TN,1,"{'exp': 52.093023, 'spt_std': 97.488372}","{'exp': 52.093023, 'spt_std': 97.488372}",True
+TN,1.99,"{'exp': 99.981395, 'spt_std': 117.767442}","{'exp': 99.981395, 'spt_std': 117.767442}",True
+TN,2,{'spt_std': 144.930233},{'spt_std': 144.930233},True
+TN,3,{'spt_std': 187.906977},{'spt_std': 187.906977},True
+TZ,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+TZ,0.2,{'exp': 13.395349},{'exp': 13.395349},True
+TZ,0.5,{'exp': 25.116279},{'exp': 25.116279},True
+TZ,0.51,{'exp': 25.581395},{'exp': 25.581395},True
+TZ,0.8,{'exp': 39.069767},{'exp': 39.069767},True
+TZ,1,{'exp': 48.372093},{'exp': 48.372093},True
+TZ,1.99,{'exp': 94.418605},{'exp': 94.418605},True
+TZ,2,{},{},True
+TZ,3,{},{},True
+UA,0.1,{'exp': 9.376744},{'exp': 9.376744},True
+UA,0.2,{'exp': 14.065116},{'exp': 14.065116},True
+UA,0.5,{'exp': 26.381395},{'exp': 26.381395},True
+UA,0.51,{'exp': 26.811163},{'exp': 26.811163},True
+UA,0.8,{'exp': 39.274419},{'exp': 39.274419},True
+UA,1,{'exp': 47.869767},{'exp': 47.869767},True
+UA,1.99,{'exp': 90.416744},{'exp': 90.416744},True
+UA,2,{},{},True
+UA,3,{},{},True
+UG,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+UG,0.2,{'exp': 13.339535},{'exp': 13.339535},True
+UG,0.5,{'exp': 23.255814},{'exp': 23.255814},True
+UG,0.51,{'exp': 23.665116},{'exp': 23.665116},True
+UG,0.8,{'exp': 35.534884},{'exp': 35.534884},True
+UG,1,{'exp': 43.72093},{'exp': 43.72093},True
+UG,1.99,{'exp': 84.24186},{'exp': 84.24186},True
+UG,2,{},{},True
+UG,3,{},{},True
+UY,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+UY,0.2,{'exp': 14.325581},{'exp': 14.325581},True
+UY,0.5,{'exp': 26.046512},{'exp': 26.046512},True
+UY,0.51,{'exp': 26.511628},{'exp': 26.511628},True
+UY,0.8,{'exp': 40.0},{'exp': 40},True
+UY,1,{'exp': 49.302326},{'exp': 49.302326},True
+UY,1.99,{'exp': 95.348837},{'exp': 95.348837},True
+UY,2,{},{},True
+UY,3,{},{},True
+UZ,0.1,"{'exp': 8.372093, 'spt_std': 69.581395}","{'exp': 8.372093, 'spt_std': 69.581395}",True
+UZ,0.2,"{'exp': 11.44186, 'spt_std': 69.581395}","{'exp': 11.44186, 'spt_std': 69.581395}",True
+UZ,0.5,"{'exp': 20.465116, 'spt_std': 85.395349}","{'exp': 20.465116, 'spt_std': 85.395349}",True
+UZ,0.51,"{'exp': 20.8, 'spt_std': 85.395349}","{'exp': 20.8, 'spt_std': 85.395349}",True
+UZ,0.8,"{'exp': 30.511628, 'spt_std': 85.395349}","{'exp': 30.511628, 'spt_std': 85.395349}",True
+UZ,1,"{'exp': 37.209302, 'spt_std': 101.209302}","{'exp': 37.209302, 'spt_std': 101.209302}",True
+UZ,1.99,"{'exp': 70.362791, 'spt_std': 116.837209}","{'exp': 70.362791, 'spt_std': 116.837209}",True
+UZ,2,{'spt_std': 139.348837},{'spt_std': 139.348837},True
+UZ,3,{'spt_std': 172.27907},{'spt_std': 172.27907},True
+VE,0.1,{'exp': 11.162791},{'exp': 11.162791},True
+VE,0.2,{'exp': 15.293023},{'exp': 15.293023},True
+VE,0.5,{'exp': 27.906977},{'exp': 27.906977},True
+VE,0.51,{'exp': 28.427907},{'exp': 28.427907},True
+VE,0.8,{'exp': 43.534884},{'exp': 43.534884},True
+VE,1,{'exp': 53.953488},{'exp': 53.953488},True
+VE,1.99,{'exp': 105.525581},{'exp': 105.525581},True
+VE,2,{},{},True
+VE,3,{},{},True
+ZA,0.1,"{'exp': 11.255814, 'spt_std': 55.44186}","{'exp': 11.255814, 'spt_std': 55.44186}",True
+ZA,0.2,"{'exp': 14.729302, 'spt_std': 55.44186}","{'exp': 14.729302, 'spt_std': 55.44186}",True
+ZA,0.5,"{'exp': 24.093023, 'spt_std': 81.860465}","{'exp': 24.093023, 'spt_std': 81.860465}",True
+ZA,0.51,"{'exp': 24.375814, 'spt_std': 81.860465}","{'exp': 24.375814, 'spt_std': 81.860465}",True
+ZA,0.8,"{'exp': 32.576744, 'spt_std': 81.860465}","{'exp': 32.576744, 'spt_std': 81.860465}",True
+ZA,1,"{'exp': 38.232558, 'spt_std': 108.093023}","{'exp': 38.232558, 'spt_std': 108.093023}",True
+ZA,1.99,"{'exp': 66.228837, 'spt_std': 134.511628}","{'exp': 66.228837, 'spt_std': 134.511628}",True
+ZA,2,{'spt_std': 168.930233},{'spt_std': 168.930233},True
+ZA,3,{'spt_std': 224.372093},{'spt_std': 224.372093},True
+ZM,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+ZM,0.2,{'exp': 15.2},{'exp': 15.2},True
+ZM,0.5,{'exp': 25.116279},{'exp': 25.116279},True
+ZM,0.51,{'exp': 25.525581},{'exp': 25.525581},True
+ZM,0.8,{'exp': 37.395349},{'exp': 37.395349},True
+ZM,1,{'exp': 45.581395},{'exp': 45.581395},True
+ZM,1.99,{'exp': 86.102326},{'exp': 86.102326},True
+ZM,2,{},{},True
+ZM,3,{},{},True
+ZW,0.1,{'exp': 10.232558},{'exp': 10.232558},True
+ZW,0.2,{'exp': 14.269767},{'exp': 14.269767},True
+ZW,0.5,{'exp': 24.186047},{'exp': 24.186047},True
+ZW,0.51,{'exp': 24.576744},{'exp': 24.576744},True
+ZW,0.8,{'exp': 35.906977},{'exp': 35.906977},True
+ZW,1,{'exp': 43.72093},{'exp': 43.72093},True
+ZW,1.99,{'exp': 82.4},{'exp': 82.4},True
+ZW,2,{},{},True
+ZW,3,{},{},True
+TW,1,{'flexible_shipping_single': 6.883721},{'flexible_shipping_single': 6.883721},True
+TW,1.01,{'flexible_shipping_single': 9.488372},{'flexible_shipping_single': 9.488372},True
+TW,1.02,{'flexible_shipping_single': 9.488372},{'flexible_shipping_single': 9.488372},True
+TW,1.49,{'flexible_shipping_single': 9.488372},{'flexible_shipping_single': 9.488372},True
+TW,1.5,{'flexible_shipping_single': 9.488372},{'flexible_shipping_single': 9.488372},True
+TW,1.51,{'flexible_shipping_single': 11.906977},{'flexible_shipping_single': 11.906977},True
+TW,1.52,{'flexible_shipping_single': 11.906977},{'flexible_shipping_single': 11.906977},True
+TW,1.99,{'flexible_shipping_single': 11.906977},{'flexible_shipping_single': 11.906977},True
+TW,2,{'flexible_shipping_single': 11.906977},{'flexible_shipping_single': 11.906977},True
+TW,2.01,{'flexible_shipping_single': 14.511628},{'flexible_shipping_single': 14.511628},True
+TW,2.02,{'flexible_shipping_single': 14.511628},{'flexible_shipping_single': 14.511628},True
+TW,2.49,{'flexible_shipping_single': 14.511628},{'flexible_shipping_single': 14.511628},True
+TW,2.5,{'flexible_shipping_single': 14.511628},{'flexible_shipping_single': 14.511628},True
+TW,2.51,{'flexible_shipping_single': 16.930233},{'flexible_shipping_single': 16.930233},True
+TW,2.52,{'flexible_shipping_single': 16.930233},{'flexible_shipping_single': 16.930233},True
+TW,2.99,{'flexible_shipping_single': 16.930233},{'flexible_shipping_single': 16.930233},True
+TW,3,{'flexible_shipping_single': 16.930233},{'flexible_shipping_single': 16.930233},True
+TW,3.01,{},{},True
+PR,1,{'flexible_shipping_single': 40.310078},{'flexible_shipping_single': 40.310078},True
+PR,1.01,{'flexible_shipping_single': 40.310078},{'flexible_shipping_single': 40.310078},True
+PR,1.02,{'flexible_shipping_single': 40.310078},{'flexible_shipping_single': 40.310078},True
+PR,1.99,{'flexible_shipping_single': 40.310078},{'flexible_shipping_single': 40.310078},True
+PR,2,{'flexible_shipping_single': 40.310078},{'flexible_shipping_single': 40.310078},True
+PR,2.01,{'flexible_shipping_single': 46.511628},{'flexible_shipping_single': 46.511628},True
+PR,2.02,{'flexible_shipping_single': 46.511628},{'flexible_shipping_single': 46.511628},True
+PR,2.99,{'flexible_shipping_single': 46.511628},{'flexible_shipping_single': 46.511628},True
+PR,3,{'flexible_shipping_single': 46.511628},{'flexible_shipping_single': 46.511628},True
+PR,3.01,{'flexible_shipping_single': 62.015504},{'flexible_shipping_single': 62.015504},True
+PR,3.02,{'flexible_shipping_single': 62.015504},{'flexible_shipping_single': 62.015504},True
+PR,3.99,{'flexible_shipping_single': 62.015504},{'flexible_shipping_single': 62.015504},True
+PR,4,{'flexible_shipping_single': 62.015504},{'flexible_shipping_single': 62.015504},True
+PR,4.01,{'flexible_shipping_single': 77.51938},{'flexible_shipping_single': 77.51938},True
+PR,4.02,{'flexible_shipping_single': 77.51938},{'flexible_shipping_single': 77.51938},True
+PR,4.99,{'flexible_shipping_single': 77.51938},{'flexible_shipping_single': 77.51938},True
+PR,5,{'flexible_shipping_single': 77.51938},{'flexible_shipping_single': 77.51938},True
+PR,5.01,{'flexible_shipping_single': 93.023256},{'flexible_shipping_single': 93.023256},True
+PR,5.02,{'flexible_shipping_single': 93.023256},{'flexible_shipping_single': 93.023256},True
+PR,5.99,{'flexible_shipping_single': 93.023256},{'flexible_shipping_single': 93.023256},True
+PR,6,{'flexible_shipping_single': 93.023256},{'flexible_shipping_single': 93.023256},True
+PR,6.01,{'flexible_shipping_single': 108.527132},{'flexible_shipping_single': 108.527132},True
+PR,6.02,{'flexible_shipping_single': 108.527132},{'flexible_shipping_single': 108.527132},True
+PR,6.99,{'flexible_shipping_single': 108.527132},{'flexible_shipping_single': 108.527132},True
+PR,7,{'flexible_shipping_single': 108.527132},{'flexible_shipping_single': 108.527132},True
+PR,7.01,{'flexible_shipping_single': 124.031008},{'flexible_shipping_single': 124.031008},True
+PR,7.02,{'flexible_shipping_single': 124.031008},{'flexible_shipping_single': 124.031008},True
+PR,7.99,{'flexible_shipping_single': 124.031008},{'flexible_shipping_single': 124.031008},True
+PR,8,{'flexible_shipping_single': 124.031008},{'flexible_shipping_single': 124.031008},True
+PR,8.01,{'flexible_shipping_single': 139.534884},{'flexible_shipping_single': 139.534884},True
+PR,8.02,{'flexible_shipping_single': 139.534884},{'flexible_shipping_single': 139.534884},True
+PR,8.99,{'flexible_shipping_single': 139.534884},{'flexible_shipping_single': 139.534884},True
+PR,9,{'flexible_shipping_single': 139.534884},{'flexible_shipping_single': 139.534884},True
+PR,9.01,{'flexible_shipping_single': 155.03876},{'flexible_shipping_single': 155.03876},True
+PR,9.02,{'flexible_shipping_single': 155.03876},{'flexible_shipping_single': 155.03876},True
+PR,9.99,{'flexible_shipping_single': 155.03876},{'flexible_shipping_single': 155.03876},True
+PR,10,{'flexible_shipping_single': 155.03876},{'flexible_shipping_single': 155.03876},True
+PR,10.01,{'flexible_shipping_single': 170.542636},{'flexible_shipping_single': 170.542636},True
+PR,10.02,{'flexible_shipping_single': 170.542636},{'flexible_shipping_single': 170.542636},True
+PR,10.99,{'flexible_shipping_single': 170.542636},{'flexible_shipping_single': 170.542636},True
+PR,11,{'flexible_shipping_single': 170.542636},{'flexible_shipping_single': 170.542636},True
+PR,11.01,{'flexible_shipping_single': 186.046512},{'flexible_shipping_single': 186.046512},True
+PR,11.02,{'flexible_shipping_single': 186.046512},{'flexible_shipping_single': 186.046512},True
+PR,11.99,{'flexible_shipping_single': 186.046512},{'flexible_shipping_single': 186.046512},True
+PR,12,{'flexible_shipping_single': 186.046512},{'flexible_shipping_single': 186.046512},True
+PR,12.01,{},{},True
+TH,3,{'flexible_shipping_single': 26.297674},{'flexible_shipping_single': 26.297674},True
+TH,3.01,{'flexible_shipping_single': 29.795349},{'flexible_shipping_single': 29.795349},True
+TH,3.02,{'flexible_shipping_single': 29.795349},{'flexible_shipping_single': 29.795349},True
+TH,3.49,{'flexible_shipping_single': 29.795349},{'flexible_shipping_single': 29.795349},True
+TH,3.5,{'flexible_shipping_single': 29.795349},{'flexible_shipping_single': 29.795349},True
+TH,3.51,{'flexible_shipping_single': 33.291473},{'flexible_shipping_single': 33.291473},True
+TH,4,{'flexible_shipping_single': 33.291473},{'flexible_shipping_single': 33.291473},True
+TH,4.01,{'flexible_shipping_single': 36.764341},{'flexible_shipping_single': 36.764341},True
+TH,4.02,{'flexible_shipping_single': 36.764341},{'flexible_shipping_single': 36.764341},True
+TH,4.49,{'flexible_shipping_single': 36.764341},{'flexible_shipping_single': 36.764341},True
+TH,4.5,{'flexible_shipping_single': 36.764341},{'flexible_shipping_single': 36.764341},True
+TH,4.51,{'flexible_shipping_single': 40.262016},{'flexible_shipping_single': 40.262016},True
+TH,5,{'flexible_shipping_single': 40.262016},{'flexible_shipping_single': 40.262016},True
+TH,5.01,{'flexible_shipping_single': 42.555039},{'flexible_shipping_single': 42.555039},True
+TH,5.02,{'flexible_shipping_single': 42.555039},{'flexible_shipping_single': 42.555039},True
+TH,5.99,{'flexible_shipping_single': 42.555039},{'flexible_shipping_single': 42.555039},True
+TH,6,{'flexible_shipping_single': 42.555039},{'flexible_shipping_single': 42.555039},True
+TH,6.01,{'flexible_shipping_single': 46.310078},{'flexible_shipping_single': 46.310078},True
+TH,6.02,{'flexible_shipping_single': 46.310078},{'flexible_shipping_single': 46.310078},True
+TH,6.99,{'flexible_shipping_single': 46.310078},{'flexible_shipping_single': 46.310078},True
+TH,7,{'flexible_shipping_single': 46.310078},{'flexible_shipping_single': 46.310078},True
+TH,7.01,{'flexible_shipping_single': 50.066667},{'flexible_shipping_single': 50.066667},True
+TH,7.02,{'flexible_shipping_single': 50.066667},{'flexible_shipping_single': 50.066667},True
+TH,7.99,{'flexible_shipping_single': 50.066667},{'flexible_shipping_single': 50.066667},True
+TH,8,{'flexible_shipping_single': 50.066667},{'flexible_shipping_single': 50.066667},True
+TH,8.01,{'flexible_shipping_single': 53.824806},{'flexible_shipping_single': 53.824806},True
+TH,8.02,{'flexible_shipping_single': 53.824806},{'flexible_shipping_single': 53.824806},True
+TH,8.99,{'flexible_shipping_single': 53.824806},{'flexible_shipping_single': 53.824806},True
+TH,9,{'flexible_shipping_single': 53.824806},{'flexible_shipping_single': 53.824806},True
+TH,9.01,{'flexible_shipping_single': 57.581395},{'flexible_shipping_single': 57.581395},True
+TH,9.02,{'flexible_shipping_single': 57.581395},{'flexible_shipping_single': 57.581395},True
+TH,9.99,{'flexible_shipping_single': 57.581395},{'flexible_shipping_single': 57.581395},True
+TH,10,{'flexible_shipping_single': 57.581395},{'flexible_shipping_single': 57.581395},True
+TH,10.01,{},{},True
+NL,2,{'flexible_shipping_single': 38.874419},{'flexible_shipping_single': 38.874419},True
+NL,2.01,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+NL,2.02,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+NL,2.49,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+NL,2.5,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+NL,2.51,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+NL,2.52,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+NL,2.99,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+NL,3,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+NL,3.01,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+NL,3.02,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+NL,3.49,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+NL,3.5,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+NL,3.51,{'flexible_shipping_single': 61.07907},{'flexible_shipping_single': 61.07907},True
+NL,4,{'flexible_shipping_single': 61.07907},{'flexible_shipping_single': 61.07907},True
+NL,4.01,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+NL,4.02,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+NL,4.49,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+NL,4.5,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+NL,4.51,{'flexible_shipping_single': 72.773643},{'flexible_shipping_single': 72.773643},True
+NL,5,{'flexible_shipping_single': 72.773643},{'flexible_shipping_single': 72.773643},True
+NL,5.01,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+NL,5.02,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+NL,5.99,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+NL,6,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+NL,6.01,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+NL,6.02,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+NL,6.99,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+NL,7,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+NL,7.01,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+NL,7.02,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+NL,7.99,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+NL,8,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+NL,8.01,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+NL,8.02,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+NL,8.99,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+NL,9,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+NL,9.01,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+NL,9.02,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+NL,9.99,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+NL,10,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+NL,10.01,{},{},True
+BE,2,{'flexible_shipping_single': 38.874419},{'flexible_shipping_single': 38.874419},True
+BE,2.01,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+BE,2.02,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+BE,2.49,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+BE,2.5,{'flexible_shipping_single': 43.570543},{'flexible_shipping_single': 43.570543},True
+BE,2.51,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+BE,2.52,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+BE,2.99,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+BE,3,{'flexible_shipping_single': 49.406202},{'flexible_shipping_single': 49.406202},True
+BE,3.01,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+BE,3.02,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+BE,3.49,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+BE,3.5,{'flexible_shipping_single': 55.243411},{'flexible_shipping_single': 55.243411},True
+BE,3.51,{'flexible_shipping_single': 61.07907},{'flexible_shipping_single': 61.07907},True
+BE,4,{'flexible_shipping_single': 61.07907},{'flexible_shipping_single': 61.07907},True
+BE,4.01,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+BE,4.02,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+BE,4.49,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+BE,4.5,{'flexible_shipping_single': 66.937984},{'flexible_shipping_single': 66.937984},True
+BE,4.51,{'flexible_shipping_single': 72.773643},{'flexible_shipping_single': 72.773643},True
+BE,5,{'flexible_shipping_single': 72.773643},{'flexible_shipping_single': 72.773643},True
+BE,5.01,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+BE,5.02,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+BE,5.99,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+BE,6,{'flexible_shipping_single': 100.065116},{'flexible_shipping_single': 100.065116},True
+BE,6.01,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+BE,6.02,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+BE,6.99,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+BE,7,{'flexible_shipping_single': 109.587597},{'flexible_shipping_single': 109.587597},True
+BE,7.01,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+BE,7.02,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+BE,7.99,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+BE,8,{'flexible_shipping_single': 119.108527},{'flexible_shipping_single': 119.108527},True
+BE,8.01,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+BE,8.02,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+BE,8.99,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+BE,9,{'flexible_shipping_single': 139.475969},{'flexible_shipping_single': 139.475969},True
+BE,9.01,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+BE,9.02,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+BE,9.99,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+BE,10,{'flexible_shipping_single': 149.755039},{'flexible_shipping_single': 149.755039},True
+BE,10.01,{},{},True
+GB,0.59,{'flexible_shipping_single': 9.475969},{'flexible_shipping_single': 9.475969},True
+GB,0.6,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+GB,0.61,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+GB,0.68,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+GB,0.69,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+GB,0.7,{'flexible_shipping_single': 11.944186},{'flexible_shipping_single': 11.944186},True
+GB,1.49,{'flexible_shipping_single': 20.539535},{'flexible_shipping_single': 20.539535},True
+GB,1.5,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+GB,1.51,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+GB,1.58,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+GB,1.59,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+GB,1.6,{'flexible_shipping_single': 22.995349},{'flexible_shipping_single': 22.995349},True
+IE,0.59,{'flexible_shipping_single': 9.475969},{'flexible_shipping_single': 9.475969},True
+IE,0.6,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+IE,0.61,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+IE,0.68,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+IE,0.69,{'flexible_shipping_single': 10.716279},{'flexible_shipping_single': 10.716279},True
+IE,0.7,{'flexible_shipping_single': 11.944186},{'flexible_shipping_single': 11.944186},True
+IE,1.49,{'flexible_shipping_single': 20.539535},{'flexible_shipping_single': 20.539535},True
+IE,1.5,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+IE,1.51,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+IE,1.58,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+IE,1.59,{'flexible_shipping_single': 21.767442},{'flexible_shipping_single': 21.767442},True
+IE,1.6,{'flexible_shipping_single': 22.995349},{'flexible_shipping_single': 22.995349},True
+SG,1,{'flexible_shipping_single': 9.748837},{'flexible_shipping_single': 9.748837},True
+SG,1.01,{'flexible_shipping_single': 12.855814},{'flexible_shipping_single': 12.855814},True
+SG,1.02,{'flexible_shipping_single': 12.855814},{'flexible_shipping_single': 12.855814},True
+SG,1.49,{'flexible_shipping_single': 12.855814},{'flexible_shipping_single': 12.855814},True
+SG,1.5,{'flexible_shipping_single': 12.855814},{'flexible_shipping_single': 12.855814},True
+SG,1.51,{'flexible_shipping_single': 15.807752},{'flexible_shipping_single': 15.807752},True
+SG,7,{'flexible_shipping_single': 48.8},{'flexible_shipping_single': 48.8},True
+SG,7.01,{'flexible_shipping_single': 55.367442},{'flexible_shipping_single': 55.367442},True
+SG,7.02,{'flexible_shipping_single': 55.367442},{'flexible_shipping_single': 55.367442},True
+SG,7.99,{'flexible_shipping_single': 55.367442},{'flexible_shipping_single': 55.367442},True
+SG,8,{'flexible_shipping_single': 55.367442},{'flexible_shipping_single': 55.367442},True
+SG,8.01,{'flexible_shipping_single': 61.779845},{'flexible_shipping_single': 61.779845},True
+IT,5,{'flexible_shipping_single': 60.465116},{'flexible_shipping_single': 60.465116},True
+IT,5.01,{'flexible_shipping_single': 71.627907},{'flexible_shipping_single': 71.627907},True
+IT,5.02,{'flexible_shipping_single': 71.627907},{'flexible_shipping_single': 71.627907},True
+IT,5.99,{'flexible_shipping_single': 71.627907},{'flexible_shipping_single': 71.627907},True
+IT,6,{'flexible_shipping_single': 71.627907},{'flexible_shipping_single': 71.627907},True
+IT,6.01,{'flexible_shipping_single': 82.790698},{'flexible_shipping_single': 82.790698},True
+SA,1,{'flexible_shipping_single': 17.860465},{'flexible_shipping_single': 17.860465},True
+SA,1.01,{'flexible_shipping_single': 19.125581},{'flexible_shipping_single': 19.125581},True
+SA,1.02,{'flexible_shipping_single': 19.125581},{'flexible_shipping_single': 19.125581},True
+SA,1.09,{'flexible_shipping_single': 19.125581},{'flexible_shipping_single': 19.125581},True
+SA,1.1,{'flexible_shipping_single': 19.125581},{'flexible_shipping_single': 19.125581},True
+SA,1.11,{'flexible_shipping_single': 20.390698},{'flexible_shipping_single': 20.390698},True
+KW,1.09,{'flexible_shipping_single': 30.344186},{'flexible_shipping_single': 30.344186},True
+KW,1.1,{'flexible_shipping_single': 33.052713},{'flexible_shipping_single': 33.052713},True
+KW,1.11,{'flexible_shipping_single': 33.052713},{'flexible_shipping_single': 33.052713},True
+KW,1.18,{'flexible_shipping_single': 33.052713},{'flexible_shipping_single': 33.052713},True
+KW,1.19,{'flexible_shipping_single': 33.052713},{'flexible_shipping_single': 33.052713},True
+KW,1.2,{'flexible_shipping_single': 35.76124},{'flexible_shipping_single': 35.76124},True
+DK,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+DK,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DK,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DK,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DK,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DK,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+DK,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+DK,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DK,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DK,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DK,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DK,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+DE,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+DE,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DE,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DE,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DE,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+DE,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+DE,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+DE,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DE,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DE,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DE,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+DE,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+NO,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+NO,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+NO,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+NO,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+NO,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+NO,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+NO,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+NO,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+NO,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+NO,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+NO,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+NO,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+AT,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+AT,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+AT,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+AT,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+AT,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+AT,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+AT,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+AT,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+AT,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+AT,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+AT,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+AT,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+FI,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+FI,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+FI,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+FI,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+FI,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+FI,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+FI,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+FI,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+FI,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+FI,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+FI,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+FI,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+SE,0.8,{'flexible_shipping_single': 20.648062},{'flexible_shipping_single': 20.648062},True
+SE,0.81,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+SE,0.82,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+SE,0.89,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+SE,0.9,{'flexible_shipping_single': 22.444961},{'flexible_shipping_single': 22.444961},True
+SE,0.91,{'flexible_shipping_single': 24.24186},{'flexible_shipping_single': 24.24186},True
+SE,1.1,{'flexible_shipping_single': 26.03876},{'flexible_shipping_single': 26.03876},True
+SE,1.11,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+SE,1.12,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+SE,1.19,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+SE,1.2,{'flexible_shipping_single': 27.835659},{'flexible_shipping_single': 27.835659},True
+SE,1.21,{'flexible_shipping_single': 29.634109},{'flexible_shipping_single': 29.634109},True
+FR,1.59,{'flexible_shipping_single': 28.372093},{'flexible_shipping_single': 28.372093},True
+FR,1.6,{'flexible_shipping_single': 29.953488},{'flexible_shipping_single': 29.953488},True
+FR,1.61,{'flexible_shipping_single': 29.953488},{'flexible_shipping_single': 29.953488},True
+FR,1.68,{'flexible_shipping_single': 29.953488},{'flexible_shipping_single': 29.953488},True
+FR,1.69,{'flexible_shipping_single': 29.953488},{'flexible_shipping_single': 29.953488},True
+FR,1.7,{'flexible_shipping_single': 31.534884},{'flexible_shipping_single': 31.534884},True

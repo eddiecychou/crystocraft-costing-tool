@@ -1,0 +1,17 @@
+Language,Step,Staging URL,HTTP,PHP,Memory limit,WooCommerce,WPML language,Currency,Item,Total,Requires payment,Available gateways,Peak MiB,OPcache MiB
+en,cart,https://homepage-stage.crystocraft.com/cart/,200,8.3.37,512M,11.4.1,en,USD,64.99,77.08,True,0,106,128
+en,checkout,https://homepage-stage.crystocraft.com/checkout/,200,8.3.37,512M,11.4.1,en,USD,64.99,77.08,True,0,88,128
+zh-hant,cart,https://homepage-stage.crystocraft.com/zh-hant/cart/,200,8.3.37,512M,11.4.1,zh-hant,USD,64.99,77.08,True,0,96,128
+zh-hant,checkout,https://homepage-stage.crystocraft.com/zh-hant/checkout-2/,200,8.3.37,512M,11.4.1,zh-hant,USD,64.99,77.08,True,0,98,128
+es,cart,https://homepage-stage.crystocraft.com/es/carro/,200,8.3.37,512M,11.4.1,es,USD,64.99,77.08,True,0,96,128
+es,checkout,https://homepage-stage.crystocraft.com/es/verificar/,200,8.3.37,512M,11.4.1,es,USD,64.99,77.08,True,0,100,128
+fr,cart,https://homepage-stage.crystocraft.com/fr/cart/,200,8.3.37,512M,11.4.1,fr,USD,64.99,77.08,True,0,96,128
+fr,checkout,https://homepage-stage.crystocraft.com/fr/checkout/,200,8.3.37,512M,11.4.1,fr,USD,64.99,77.08,True,0,98,128
+ja,cart,https://homepage-stage.crystocraft.com/ja/cart/,200,8.3.37,512M,11.4.1,ja,USD,64.99,77.08,True,0,96,128
+ja,checkout,https://homepage-stage.crystocraft.com/ja/checkout/,200,8.3.37,512M,11.4.1,ja,USD,64.99,77.08,True,0,98,128
+ko,cart,https://homepage-stage.crystocraft.com/ko/cart/,200,8.3.37,512M,11.4.1,ko,USD,64.99,77.08,True,0,96,128
+ko,checkout,https://homepage-stage.crystocraft.com/ko/checkout/,200,8.3.37,512M,11.4.1,ko,USD,64.99,77.08,True,0,92,128
+de,cart,https://homepage-stage.crystocraft.com/de/cart/,200,8.3.37,512M,11.4.1,de,USD,64.99,77.08,True,0,100,128
+de,checkout,https://homepage-stage.crystocraft.com/de/checkout/,200,8.3.37,512M,11.4.1,de,USD,64.99,77.08,True,0,102,128
+ru,cart,https://homepage-stage.crystocraft.com/ru/cart/,200,8.3.37,512M,11.4.1,ru,USD,64.99,77.08,True,0,98,128
+ru,checkout,https://homepage-stage.crystocraft.com/ru/checkout/,200,8.3.37,512M,11.4.1,ru,USD,64.99,77.08,True,0,100,128

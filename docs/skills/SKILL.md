@@ -80,6 +80,7 @@ wins on *facts*; skill wins on *rules and lessons*.
 | **`UI-POLISH.md`** | The Crystocraft visual language (square/flat/hairline), storefront-vs-OpsCenter treatment, the measurable Second-Pass checklist, §7 Mobile | Any UI/layout/styling change — before "it looks fine" |
 | **`DESIGN-SYSTEM.md`** | The written spec of what's shipped (V2.5): token layer, component inventory + state matrix, WCAG contrast, the OpsCenter drift baseline, the V3 open-decision list | Changing tokens / component classes, or any V2.5→V3 work |
 | **`LESSONS-LEARNED.md`** | Every significant failure + permanent fix | "Fixing" anything familiar — and after any new incident |
+| **[WPML-CATALOGUE.md](WPML-CATALOGUE.md)** | Multilingual category redesigns, product translation gaps, WCML checks and interrupted DSH releases | Before staging or publishing catalogue changes |
 | **`SEO-CONTROL-PLANE.md`** | OC ⟷ DeepSeek Workbench contract: state store (`seo_state`/`seo_state_history`), the planned batch-review + `safeWrite` + reconciliation steps | Any work on the WordPress SEO / multilingual pipeline, or the `/seo-state` page |
 | **`ATELIER-ART-ENGINE.md`** | The Claude-as-Art-Director protocol for theming a real product around a client's brand — Technical Brief, Brand Deconstruction Framework, Atelier Style Library, Coordinate Correction feedback | Product Design tweak/apply-brand work — see §5 "Product Design" for where this is actually wired in |
 

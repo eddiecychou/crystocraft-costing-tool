@@ -1,0 +1,9 @@
+language,before_page_queries,before_sampled_SQL_ms,before_merchant_queries,before_merchant_SQL_ms,before_merchant_elapsed_ms,after_page_queries,after_sampled_SQL_ms,after_merchant_queries,after_merchant_SQL_ms,after_merchant_elapsed_ms
+en,461,597.18,0,0,108.26,457,185.602,0,0,61.59
+zh-hant,472,252.126,0,0,135.35,466,204.149,0,0,113.49
+es,468,212.605,0,0,130.04,462,227.874,0,0,87.28
+fr,467,227.492,0,0,121.24,461,179.992,0,0,89.6
+ja,466,218.297,0,0,128.08,465,201.484,0,0,71.27
+ko,578,380.997,0,0,96.32,574,262.739,0,0,59.41
+de,680,451.095,0,0,123.25,675,309.675,0,0,74.1
+ru,442,186.402,0,0,123.22,438,167.557,0,0,106.67

@@ -1,0 +1,47 @@
+Code,Destination,Available per Hongkong Post,Suspended per Hongkong Post,Checkout service IDs
+AO,ANGOLA,e-Express+ service Air letter and packet services All surface mail postal services,"All postal services to the localities of Huambo, Kuito, Luena, Mbanza- Congo, Menongue, N'dalatando and Uige Speedpost service Air parcel service",exp
+AR,ARGENTINA,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+BD,BANGLADESH,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+BH,BAHRAIN,-,All postal services,
+BY,BELARUS,e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail services,exp
+CI,CÔTE D'IVOIRE,e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp
+CL,CHILE,Speedpost service e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp spt_std
+CM,CAMEROON,e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp
+CR,COSTA RICA,e-Express+ service Air letter and packet services All surface mail services,Air parcel service,exp
+DZ,ALGERIA,e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp
+EC,ECUADOR,e-Express+ service Air letter and packet services Air parcel service,All surface mail services,exp
+ET,ETHIOPIA,e-Express+ service Air letter and packet services,Speedpost service Air parcel service All surface mail postal services,exp
+GE,GEORGIA,e-Express+ service Air letter and packet services,Registration mail service to Abkhazia region Air parcel service All surface mail postal services,exp
+GT,GUATEMALA,e-Express+ service Air letter and packet services Air parcel service All surface mail services,-,exp
+ID,INDONESIA,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+JO,JORDAN,e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail postal services,exp
+KE,KENYA,Speedpost service e-Express+ service Air letter and packet services,Air parcel service All surface mail postal services,exp spt_std
+KH,CAMBODIA,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+KZ,KAZAKHSTAN,e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp
+LB,LEBANON,e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail postal services,exp
+LK,SRI LANKA,Speedpost service (Weight Limit: 10kg) e-Express+ service Air letter and packet services,Air parcel service All surface mail postal services,exp spt_std
+MA,MOROCCO,Speedpost service e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp spt_std
+MG,MADAGASCAR,e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp
+MM,MYANMAR,Speedpost service e-Express+ service Air letter and packet services All surface mail postal services,Air parcel service,exp spt_std
+MU,MAURITIUS,e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,Speedpost service Bulk air mail service Periodicals,exp
+MY,MALAYSIA,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+MZ,MOZAMBIQUE,e-Express+ service Air letter and packet services,Speedpost service Air parcel service All surface mail postal services,exp
+NG,NIGERIA,Speedpost service e-Express+ service Air letter and packet services,Air parcel service All surface mail postal services,exp spt_std
+NI,NICARAGUA,e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp
+NP,NEPAL,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+OM,OMAN,Speedpost service e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp spt_std
+PA,PANAMA (REP.),Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+PE,PERU,Speedpost service e-Express+ service Air letter and packet services Air parcel service,-,exp spt_std
+PY,PARAGUAY,e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,Bulk air mail service Periodicals,exp
+SN,SENEGAL,e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail postal services,exp
+SV,EL SALVADOR,e-Express+ service Air letter and packet services Air parcel service All surface mail services,-,exp
+TN,TUNISIA,Speedpost service e-Express+ service Air letter and packet services All surface mail postal services,Air parcel service,exp spt_std
+TZ,TANZANIA (UNITED REP.),e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail postal services,exp
+UA,UKRAINE,e-Express+ service Air letter and packet services,Speedpost service Air parcel service All surface mail postal services,exp
+UG,UGANDA,e-Express+ service Air letter and packet services,Air parcel service All surface mail postal services,exp
+UY,URUGUAY,e-Express+ service Air letter and packet services Air parcel service,Speedpost service All surface mail services,exp
+UZ,UZBEKISTAN,Speedpost service e-Express+ service Air letter and packet services Air parcel service,All surface mail postal services,exp spt_std
+VE,VENEZUELA (BOLIVARIAN REP.),e-Express+ service Air letter and packet services All surface mail services,Air parcel service,exp
+ZA,SOUTH AFRICA,Speedpost service e-Express+ service Air letter and packet services Air parcel service All surface mail postal services,-,exp spt_std
+ZM,ZAMBIA,e-Express+ service Air letter and packet services,Air parcel service All surface mail postal services,exp
+ZW,ZIMBABWE,e-Express+ service Air letter and packet services,Speedpost service Air parcel service All surface mail postal services,exp

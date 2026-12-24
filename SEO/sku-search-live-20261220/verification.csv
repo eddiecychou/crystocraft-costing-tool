@@ -1,0 +1,14 @@
+language,search,sku_queries_original,sku_queries_candidate,public_cards,public_results_match,other_languages,chrome_widths_px,variation_id,sku,variation_USD,guest_checkout_USD,cart_emptied
+en,child,16,2,2,yes,7,1440 390,49107,UC022-C14-RENG,75.99,77.08,True
+en,parent,16,2,10,yes,7,,,,,,
+en,part,16,2,7,yes,7,,,,,,
+en,mix,32,4,5,yes,7,,,,,,
+en,text,16,2,10,yes,7,,,,,,
+en,no,14,2,0,yes,7,1440 390,,,,,
+zh-hant,child,16,2,2,yes,7,1440 390,49339,UC022-C14-RENG,75.99,77.08,True
+es,child,16,2,2,yes,7,1440 390,49321,UC022-C14-RENG,75.99,77.08,True
+fr,child,16,2,2,yes,7,1440 390,61690,UC022-C14-RENG,75.99,77.08,True
+ja,child,16,2,2,yes,7,1440 390,49327,UC022-C14-RENG,75.99,77.08,True
+ko,child,16,2,2,yes,7,1440 390,69745,UC022-C14-RENG,75.99,77.08,True
+de,child,16,2,2,yes,7,1440 390,81825,UC022-C14-RENG,75.99,77.08,True
+ru,child,16,2,2,yes,7,1440 390,74878,UC022-C14-RENG,75.99,77.08,True

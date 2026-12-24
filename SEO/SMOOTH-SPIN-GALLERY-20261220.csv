@@ -1,0 +1,17 @@
+Language,Device,Original LCP ms,On demand LCP ms,Change ms,Original bytes,On demand bytes,Original GIF requests,On demand GIF requests,Original LCP element,On demand LCP element
+en,mobile,523,555,32,13992279,3948605,5,0,Breadcrumb,Breadcrumb
+es,mobile,505,528,23,14923598,3866999,6,0,Breadcrumb,Breadcrumb
+zh-hant,mobile,2056,1527,-529,14110648,3901512,5,0,Gallery thumbnail,Gallery thumbnail
+ja,mobile,521,507,-14,13975653,3945422,5,0,Breadcrumb,Breadcrumb
+fr,mobile,531,559,28,14890986,3868155,6,0,Breadcrumb,Breadcrumb
+ko,mobile,1713,1786,73,14957886,4008256,6,0,img,Gallery thumbnail
+de,mobile,594,522,-72,14879197,3856035,6,0,Breadcrumb,Breadcrumb
+ru,mobile,518,530,12,13004979,3770090,5,0,Breadcrumb,Breadcrumb
+en,desktop,480,490,10,17061877,5514456,7,0,p,p
+es,desktop,492,481,-11,17597760,5432850,8,0,p,p
+zh-hant,desktop,534,552,18,17180246,5467363,7,0,p,p
+ja,desktop,503,545,42,17045251,5511273,7,0,p,p
+fr,desktop,495,533,38,16968014,5507358,7,0,p,p
+ko,desktop,530,556,26,17034914,5574107,7,0,p,p
+de,desktop,498,494,-4,16244072,4780439,7,0,p,p
+ru,desktop,500,470,-30,16106834,4645884,7,0,p,p

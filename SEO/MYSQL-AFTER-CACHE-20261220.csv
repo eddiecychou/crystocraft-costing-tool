@@ -1,0 +1,9 @@
+Page,Mode,Eligible menu calls,Total queries,SQL ms,Menu metadata rows,All metadata rows,WPML rows,WPML queries,WPML ms,Related language lookups
+spin,control,4,489,244.046,956,2748,1385,83,50.856,16
+spin,excluded,4,464,203.334,0,1751,1244,79,38.453,16
+de,excluded,4,456,218.678,0,1592,1212,77,39.735,15
+de,control,4,496,212.216,956,2590,1345,80,36.24,15
+bordeaux,control,4,509,210.208,956,2229,1247,81,34.315,14
+bordeaux,excluded,4,497,201.246,0,1390,1114,78,36.625,14
+home,excluded,4,358,120.837,0,401,642,40,18.623,0
+home,control,4,377,185.198,974,1375,817,44,27.012,0

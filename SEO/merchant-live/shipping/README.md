@@ -1,0 +1,14 @@
+# WooCommerce shipping release, 19 December 2026
+
+Production uses cc-shipping-live.php (SHA256 96c42972dc8f289401d6a2212b15094bf4474a5babf8a5d3f9b0791e28e93744). The production fallback HK Post instance is 2 and the dedicated testing instance is 89. This supersedes the original unrestricted two-service staging prototype for those 46 countries.
+
+- [Hongkong Post notice 1491](https://www.hongkongpost.hk/en/about_us/whats_new/notices/index_id_1491.html), revision metadata 24 November 2026, lists e-Express+ for 45 and Speedpost for 18 of those. Bahrain is suspended. See availability.csv. Recheck this static list when service notices change. Tariff refreshes alone do not change eligibility. The e-Express+ tariff ends before 2 kg. There is no automatic heavier-parcel substitute on e-Express+ only routes.
+- Applied only the [41 recorded range changes](../../merchant-staging/shipping-qa/bands.csv) to 11 flexible method settings. The owner elected to retain the amounts for GB, IE and TH. USD 25.53 at 1.2 kg to 19.31 at 1.3 kg for GB/IE and USD 33.08 at 2 kg to 25.99 at 2.1 kg for TH were reproduced after release. These values come from configured prices, not independent confirmation of contracted rates.
+- Full before/after comparison confirmed price preservation. Checkout order reviews used isolated carts without payment or order placement. The 94-destination comparison at USD 99.99 and 100 used 0.2 kg, including the HK and TW free shipping controls. No Merchant Center changes in this release.
+- Private recovery data is in outputs/dec19/merchant/delivery. The server-side settings backup name is in changed.json. Rollback requires comparing each current setting with after.json, reverting only the changed limits using original.json, moving only the checksum-matched plugin outside the web root and refreshing the WooCommerce shipping cache. Preserve any subsequent edits.
+
+## Merchant Center follow-up
+
+Google accepted the USD snapshot. The API readback matched all 157 service definitions and preserved warehouses. Of 94 destinations, 30 retained existing tables, 18 received corrected flexible rates, 45 received the lowest eligible Hongkong Post rate by weight and Bahrain was deactivated. Some destinations use two or three services because of Google's table size limit. Keep the weight intervals disjoint, including the no-shipping cells outside each interval.
+
+The [destination audit](merchant-sync.csv) compares the saved settings against 1,689 checkout samples including fresh 200 g probes either side of the free shipping threshold. No mismatches or duplicate quotes were found. Private backup and readback are in outputs/dec19/merchant/sync (before.json and saved.json). Recheck after tariff or eligibility changes. Never restore the old snapshot wholesale because it includes an active Bahrain service.

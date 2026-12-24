@@ -1,0 +1,22 @@
+Plugin folder,Installed,PHP header minimum,WooCommerce tested through (header),PHP files parsed,PHP 8.3 syntax,PHP 8.1 and 8.3 startup,Gateway class registered on both,Outside test scope
+all-in-one-wp-migration,7.114,Not stated,Not stated,172,Pass,Loaded,,Backup export and restore
+click-to-chat-for-whatsapp,4.48,Not stated,Not stated,158,Pass,Loaded,,WhatsApp launch
+fluent-smtp,2.5.0,7.4,Not stated,892,Pass,Loaded,,SMTP delivery
+woocommerce-google-analytics-integration,2.5.1,7.4,11.3,9,Pass,Loaded,,Analytics events
+google-listings-and-ads,3.13.0,7.4,11.3,4605,Pass,Loaded,,Merchant Center sync
+header-footer-code-manager,1.1.47,7.4,Not stated,6,Pass,Loaded,,Snippet rendering
+jetpack,16.5,7.4,Not stated,2466,Pass,Loaded,,Connected account services
+jetpack-boost,4.10.3,7.4,Not stated,590,Pass,Loaded,,CSS generation and CDN
+loginpress,7.0.0,7.4,Not stated,88,Pass,Loaded,,Login flow
+woocommerce-pdf-invoices-packing-slips,6.0.2,8.1,11.3,438,Pass,Loaded,,Invoice PDF generation
+redirection,5.10.1,7.4,Not stated,188,Pass,Loaded,,Redirection rules
+server-side-cache-autopurge,1.0.5,Not stated,Not stated,4,Pass,Loaded,,Host cache purge
+stopbadbots,11.90,Not stated,Not stated,74,Pass,Loaded,,First-run migration and traffic rules
+woocommerce-paypal-payments,4.2.3,7.4,11.3,888,Pass,Loaded,Yes,"PayPal approval, capture, refunds and webhooks"
+woocommerce-services,3.7.8,7.4,11.4,231,Pass,Loaded,,Shipping label purchase
+woocommerce-multistore,5.2.4,7.4,8.2.1,394,Pass,Loaded,,Inventory and order sync
+woocommerce-payments,11.3.1,7.4,11.3.0,1022,Pass,Loaded,Yes,"Card authentication, capture, refunds and webhooks"
+wp-sweep,1.1.8,Not stated,Not stated,7,Pass,Loaded,,Database cleanup
+wpml-woocommerce-multistore-add-on,2.1.1,Not stated,8.1.1,11,Pass,Loaded,,Cross-store translation sync
+wps-hide-login,1.9.23,7.0,Not stated,15,Pass,Loaded,,Login routing
+duplicate-post,4.7,7.4,Not stated,51,Pass,Loaded,,Post duplication

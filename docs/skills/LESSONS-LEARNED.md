@@ -31,6 +31,16 @@ Once the missing path resolves, retry the failed initialization with a fresh ker
 - Pass the Mac mtime to the File constructor. The admin date operation in `netlify/functions/lib/pdAssets.js` checks active status, version and original hash in a transaction. Update only current metadata. Read back the date and verify unchanged version, checksum and save time. Preserve immutable history.
 - Release 8fcb47d3 verified 231 files in 25 projects and all 14 Rose rows in Finder order. Run `node --test qa/pd-modified.test.mjs qa/pd-asset-preview.test.mjs` and the Mac watcher tests in Product Design under `tools/oc-design-sync`. Verify the installed watcher separately.
 
+## WPML catalogue releases · 24 December 2026
+
+- **A working URL can conceal a translation gap.** Suncatchers had 56 working URLs but only 28 native product records. Check WPML with fallback disabled. Compare raw taxonomy assignments with the language-filtered result. Spanish and Traditional Chinese needed native categories.
+- **A busy server can interrupt a claimed batch.** Spanish stopped after two of four draft writes. Reconcile the two IDs and submit only the untouched pair. Keep the original partial receipt and the recovery receipt together.
+- **The selector and grid have separate link sources.** Check both and the visible language switcher. A successful cache request cannot prove the right product opened.
+- **WooCommerce can omit the product argument.** The first label test passed with a product object. The live template passed an empty string. Test both calls, guard the current product and check the original option value remains purchasable.
+- **Compare gallery content before counting.** Translated media IDs can differ. The long teardrop page repeats the same seven images twice in the English markup too. Confirm file order before treating this as duplication.
+
+See the [release skill](WPML-CATALOGUE.md) and [verified URL register](../../SEO/SUNCATCHERS-LINKS-20261224.csv).
+
 ## Check Chinese quotation remarks in the rendered PDF
 
 12 November 2026. An unspaced Chinese remark flowed from Description into the
@@ -1951,3 +1961,19 @@ Netlify CLI may return masked secret values. Presence alone cannot prove a mail 
 - **Symptom:** a legacy applicant could seed an ERP code that survived status-only approval. **Fix:** strict self-create/update field boundaries, server-derived approval linkage, and an independent authoritative CRM read on every ERP history request.
 - **Symptom:** rename-only product save could restore an old hero or visibility. **Fix:** changed-field transaction over form-owned fields; same-field conflicts retain the draft.
 - **Symptom:** customers with recent linked-lead messages could enter quiet90. **Fix:** traverse only explicit linked lead IDs, deduplicate links/paths, select metadata only, and mark missing lead roots partial. Fictional tests cover all four mechanisms and preserve unrelated records.
+
+## 15 December 2026 — WPML currency checks before translation sync
+
+**Bordeaux pricing.** We initially treated 538 and 593 in the Spanish parent record as evidence of a current storefront error. Those are the correct HKD equivalents of USD 68.99 and 75.99. The October defect was displaying the HKD-sized numbers as USD. DeepSeek corrected 856 translated variations on 9 October. A 7.8× ratio alone cannot tell these cases apart.
+
+**Check the live configuration.** On 15 December WCML was set to `by_location`, but the active `crystocraft-default-currency.php` override defaults unidentified visitors to USD to match the Merchant Center feed. A saved currency choice takes precedence. With a billing or shipping country the override defers to WCML. WPML browser-language redirect was disabled. Language, IP location and currency selection are separate. Recheck these settings before diagnosing a future incident.
+
+**Before changing any prices or synchronizing translations**
+
+1. Match WPML groups and individual options. Read raw variation prices separately from parent price entries and lookup ranges. WCML can convert values returned by WordPress getters. Never copy a displayed amount into the base price.
+2. In a fresh browser compare the same options in the same currency across languages. Use the visible switcher and verify the active currency. A URL parameter alone did not switch our session. Compare the selector, Store API and structured data with their currency codes and rounding. Verify checkout separately before making claims about charges.
+3. For Bordeaux (group 67586, English 49106, Spanish 49113), active variation prices matched. Both storefronts showed USD 69–76 rounded and HKD 538–593 after switching. The Spanish parent still had a lookup maximum of 593. Russian copying and publication on staging changed that parent. Compare before and after on staging, including other languages. Establish whether WooCommerce is rebuilding a stale range before deciding on a repair. Keep the Russian release on hold pending verification.
+
+See [Russian rollout checks](../../SEO/RUSSIAN-PILOT.md). DeepSeek Workbench references include `reports/TRANSLATED-PRICE-DEFECT-2026-10-09.md`, `SEO/STATUS.md` (14 October currency override) and `SEO/LESSONS-LEARNED.md` (B226–B227).
+
+**Resolution on 15 December.** The staging sync had correctly rebuilt the stale Spanish parent range from its six visible variations. Restoring the old range had undone that correction. WooCommerce's native parent price sync was tested on staging and applied to Spanish 49113 on production. Use the corrected USD 68.99–75.99 baseline for future comparisons. All six English and Spanish SKUs matched in each of four selectable currencies after repair.

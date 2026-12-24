@@ -1,0 +1,9 @@
+Language,Queries missing markup,Queries with markup,Queries optimized,SQL ms missing markup,SQL ms with markup,SQL ms optimized,Offers,Languages
+en,508,633,510,925,937,300,32,8
+es,522,638,520,284,306,234,32,8
+zh-hant,522,659,525,318,391,261,32,8
+ja,515,643,520,280,372,213,32,8
+fr,508,641,510,268,259,288,32,8
+ko,650,641,641,413,368,334,32,8
+de,744,890,741,535,578,430,32,8
+ru,526,655,530,248,270,230,32,8
