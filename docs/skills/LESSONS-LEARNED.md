@@ -1,4 +1,15 @@
 # Lessons Learned — the Error Log (CRITICAL)
+## Crystal swatch identity and display order
+
+24 December 2026. The indexed chart omitted printed samples. The [live chart](https://www.crystocraft.com/blog/crystal-fabric/#samples) showed 100 Crystal AB Fabric backings. We named 91 existing records and filled nine gaps (39 and 61–68). The 17 printed Fine Rock samples belonged under Crystal Blue Light (001BBL). Moving those records preserved their IDs, labels, images and publication state. Crystal AB Rock White and Black stayed in place.
+
+- **Match the photo and the full sample identity.** Fabric / Crystal AB / 61 · Midnight teal and Fine Rock / Crystal Blue Light / Midnight Teal are different samples. Inspect the live chart’s `a[data-code]` and original `href` when available. Check spelling variants such as OC “Rodamine Red” and chart “Rhodamine Red” before creating a duplicate.
+- **Check the visible sequence.** The registry sorts by display order and ID, then groups slots by backing label. JavaScript enumerates integer keys ahead of other strings, so “10” can appear before “01”. Include the descriptive name, retain leading zeros and check every tile in both views. Keep Fine Rock prints in chart order.
+- **Check notes separately.** The editor can retain the previous `notes_key` when the effect changes. The first record in an effect group supplies its notes key. Some moved records still carry the legacy Crystal AB key. Check the displayed notes again if the first sample changes.
+- **Keep sample and production decisions separate.** White backing does not establish transparency. Confirm the physical colour, artwork, size, adhesive and application before production. A published sample does not confirm stock or a price.
+
+See the [maintenance workflow](SKILL.md#maintain-crystal-fabric-and-crystal-fine-rock-swatches).
+
 
 ## Recover a missing browser service on Eddie’s Mac
 

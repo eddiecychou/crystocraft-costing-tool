@@ -677,6 +677,21 @@ redirects there; /swatch-library remains the OC uploader reached from the single
 Fabric card. The project/sample intent selector shares exact Firebase references.
 No area-price calculator or stock mapping is added. Release evidence:
 docs/plans/V8.19-CRYSTAL-FABRIC-RELEASE.md.
+#### Maintain Crystal Fabric and Crystal Fine Rock swatches
+
+Use the [live sample chart](https://www.crystocraft.com/blog/crystal-fabric/#samples) for identity and order. The [internal design project](https://portal.crystocraft.com/design/projects/a213a448-9fb4-4428-a688-95e76724392b) records the December 2026 handoff. The customer page links to the guide through **What is Crystal Fabric?** in a new tab.
+
+| OC style | Crystal effect (`color_name`) | Backings in display order, December 2026 |
+| --- | --- | --- |
+| `fabric` | Crystal AB | 01–100 with names, then White and Black (orders 101 and 102) |
+| `rock` | Crystal Blue Light (001BBL) | White and Black (114 and 115), then 17 printed colours in website order (116–132) |
+| `rock` | Crystal AB | White and Black only |
+
+1. Compare `style`, `color_name` and `backing_label` together against the source photo. Check for existing drafts and published matches. The shared `rock` style alone does not identify stone size.
+2. Use [Swatch Library](https://portal.crystocraft.com/swatch-library) for approved edits. Keep the sample ID, preserve unrelated fields and use the current revision. For a missing sample, upload the original linked image as a draft. Compare its downloaded SHA-256 with the source before authorised publication.
+3. Set explicit `sort_order` and keep numbered labels in the form `01 · Colour name`. Check the rendered sequence and selected sample after reload in admin and the [customer catalogue](https://portal.crystocraft.com/shop/crystal-components/fabric). Verify image, label, sample ID and revision in the enquiry selection without submitting it.
+4. For ordering or notes issues inspect `src/domain/crystalSwatches.js`, `src/components/SwatchEditor.jsx` and `src/customer/SwatchLibraryPage.jsx`. See [swatch lessons](LESSONS-LEARNED.md#crystal-swatch-identity-and-display-order).
+
 
 The [topic-composer slice](../plans/V8.20-DAILY-DRAFTS-COMPOSER-CLEANUP.md)
 separates saved-topic/topic controls and master subject/body fields into
