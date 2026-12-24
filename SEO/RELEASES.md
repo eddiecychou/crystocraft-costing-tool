@@ -2,6 +2,10 @@
 
 Closeout dated **7 December 2026, Sydney**. The [page register](PAGE-REGISTER.md) lists the distinct published families. The tables here record release activity. A page can appear in more than one batch, and a public check can include unchanged siblings.
 
+## Product videos · 24 December 2026
+
+[Spinning wine decanter and Smooth-Spin whiskey glass](PRODUCT-VIDEO-20261224.md) — product-scoped gallery and description updates. Both live English pages passed desktop and mobile Chrome emulation. Eight language versions per product passed HTML and saved-record comparisons.
+
 ## Catalogue follow-up · 22–24 December 2026
 
 See the [category and product release history](CATALOGUE-REVIEW-20261222.md) and [Suncatchers URL register](SUNCATCHERS-LINKS-20261224.csv). The final Suncatchers release added 28 products and two native categories, updated 28 selector links and localized four dropdowns. All eight publication batches were reported to OC. The manual publishing pause was restored.

@@ -1,4 +1,14 @@
 # Lessons Learned — the Error Log (CRITICAL)
+## Product video · 24 December 2026
+
+- **Check the exact product and file.** The Smooth-Spin and Crystal Fine Rock tumblers are different products. The labelled edit, earlier decanter cut and off-centre opening all looked plausible by name. Match the approved SHA-256, runtime, source generation and visible finish.
+- **Use camera footage for motion.** Raising a GIF's output fps repeats frames. Check tilt, finger placement, glass type, reflections and real finish against the original. For a single-shot correction verify every later decoded frame.
+- **Preserve the still-image contract.** Legacy GIF paths can serve JPEGs. Verify MIME, actual bytes, download naming, access checks and export dependencies before archiving. One shared hero does not establish coverage for all variants.
+- **Separate publication from cache refresh.** The first decanter refresh timed out after a successful install. Read back the package and canonical pages before retrying. Use a fresh public MP4 filename and keep the previous dependency available for cached pages.
+- **Inspect all placements.** Gallery, description, translations and accessory images can diverge. Verify actual playback, completion, pause and inline behaviour. Report emulation separately from physical hardware.
+
+[Repeatable workflow](PRODUCT-VIDEO.md) · [Product IDs, evidence and recovery context](../../SEO/PRODUCT-VIDEO-20261224.md)
+
 ## Crystal swatch identity and display order
 
 24 December 2026. The indexed chart omitted printed samples. The [live chart](https://www.crystocraft.com/blog/crystal-fabric/#samples) showed 100 Crystal AB Fabric backings. We named 91 existing records and filled nine gaps (39 and 61–68). The 17 printed Fine Rock samples belonged under Crystal Blue Light (001BBL). Moving those records preserved their IDs, labels, images and publication state. Crystal AB Rock White and Black stayed in place.

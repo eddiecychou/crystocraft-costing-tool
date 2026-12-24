@@ -142,6 +142,8 @@ Persistent AI memory: `~/.claude/projects/-Users-eddie-Developer-costing-tool/me
 Each entry: pages · logic modules · edge functions · collections · spec. This is
 the fast path from a request to the exact code.
 
+**Product videos, GIF replacement, grouped finishes and WooCommerce playback** — [media workflow](PRODUCT-VIDEO.md) · [December release evidence](../../SEO/PRODUCT-VIDEO-20261224.md). Check OC and public media separately.
+
 ### Catalogue — Corp Gift products
 - [Corporate product groups](../plans/V8.20-CORPORATE-PRODUCT-GROUPS.md) — admin-only Portal versions in PricingTiers, product IDs and prices retained. See `corporateGroupSave.js`, `domain/corporateGroup.js` and `customerCatalogue.js`.
 - [Corporate product options](../plans/V8.20-CORPORATE-PRODUCT-OPTIONS.md) — pattern and packaging adjustments, portal comparison, independent enquiry choices.
