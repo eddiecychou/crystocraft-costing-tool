@@ -1,0 +1,13 @@
+Page,Viewport px,Round,Age header matched,Before Age (s),Before First byte (ms),Before Load (ms),Before Largest contentful paint (ms),Before Largest element,Before Scripts,Before Background cart checks,After Age (s),After First byte (ms),After Load (ms),After Largest contentful paint (ms),After Largest element,After Scripts,After Background cart checks
+Homepage,1440,1,True,-,5071,8782,6076,IMG HomeBanner-CrystalRose_1200x630.jpg.webp,42,2,-,2747,7990,3760,IMG HomeBanner-CrystalRose_1200x630.jpg.webp,40,0
+Homepage,390,1,True,16,1090,6372,2868,IMG wave.webp,44,2,15,1054,5894,2808,IMG wave.webp,42,0
+Corporate Gift Ideas,1440,1,True,-,4271,8731,5712,SECTION CatBanner-CorporateGifts_1600x400.jpg,50,2,-,5910,20491,10912,SECTION CatBanner-CorporateGifts_1600x400.jpg,40,0
+Corporate Gift Ideas,390,1,True,16,1048,4891,2384,SECTION CatBanner-CorporateGifts_1600x400.jpg,50,2,26,1059,4703,2404,SECTION CatBanner-CorporateGifts_1600x400.jpg,40,0
+Snow Globe,1440,1,True,-,5359,10669,8608,VIDEO snow.webp,56,2,-,4122,9158,7648,VIDEO snow.webp,54,0
+Snow Globe,390,1,True,18,1057,6457,1868,P ,56,2,17,1114,7958,1968,P ,54,0
+Homepage,390,2,True,-,4059,9638,5820,IMG wave.webp,44,2,-,3754,8712,5540,IMG wave.webp,42,0
+Homepage,1440,2,True,17,1074,5771,1908,IMG HomeBanner-CrystalRose_1200x630.jpg.webp,42,2,18,3378,25472,6104,IMG HomeBanner-CrystalRose_1200x630.jpg.webp,40,0
+Corporate Gift Ideas,390,2,False,90,1054,3857,2840,SECTION CatBanner-CorporateGifts_1600x400.jpg,50,2,-,5284,9296,6744,SECTION CatBanner-CorporateGifts_1600x400.jpg,40,0
+Corporate Gift Ideas,1440,2,True,101,1078,4151,2848,SECTION CatBanner-CorporateGifts_1600x400.jpg,50,2,16,1061,5489,2512,SECTION CatBanner-CorporateGifts_1600x400.jpg,40,0
+Snow Globe,390,2,False,85,1057,6217,1928,P ,56,2,-,4148,8879,5092,P ,54,0
+Snow Globe,1440,2,True,98,1062,6506,4464,VIDEO snow.webp,56,2,16,1062,6082,4560,VIDEO snow.webp,54,0

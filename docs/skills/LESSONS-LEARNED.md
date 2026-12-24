@@ -1987,3 +1987,14 @@ Netlify CLI may return masked secret values. Presence alone cannot prove a mail 
 See [Russian rollout checks](../../SEO/RUSSIAN-PILOT.md). DeepSeek Workbench references include `reports/TRANSLATED-PRICE-DEFECT-2026-10-09.md`, `SEO/STATUS.md` (14 October currency override) and `SEO/LESSONS-LEARNED.md` (B226–B227).
 
 **Resolution on 15 December.** The staging sync had correctly rebuilt the stale Spanish parent range from its six visible variations. Restoring the old range had undone that correction. WooCommerce's native parent price sync was tested on staging and applied to Spanish 49113 on production. Use the corrected USD 68.99–75.99 baseline for future comparisons. All six English and Spanish SKUs matched in each of four selectable currencies after repair.
+
+## WooCommerce performance and mobile cart checks · 24–25 December 2026
+
+[Session evidence and hosting review](../../SEO/SESSION-20261224-25-HK.md) · [Publishing coordination](../../SEO/WEBSITE-PACING.md)
+
+- Count background requests separately from page speed. Record cache age, first byte and largest contentful paint together. Retain 503s and slow samples. A successful retry cannot establish continuous availability.
+- On mobile, confirm the variation, quantity, font readiness and actual hit target in the visual viewport before tapping once. When the badge times out, check the request and cart after reload before concluding the operation failed. Never repeat a cart mutation to satisfy a test.
+- Coordinate bulk edits across operators. A local lock only covers participating processes. Check automatic invalidation before refreshing individual affected pages. Keep stock, price and checkout events intact.
+- Compare host counters over aligned windows and check for pool restarts. Keep test delays separate from visitor timings. Record reseller terms separately from public estimates.
+
+The cart test helpers and pacing scripts referenced in the handoff are local to the original working copy and excluded from this documentation release.
