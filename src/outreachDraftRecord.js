@@ -33,7 +33,9 @@ export function outreachDraftFields(meta, d, { imageUrls, links }) {
     // indicator on the review card so "was the email history actually
     // used?" has a real answer instead of the owner having to guess.
     contextSources: d.contextSources || [],
-    draftSubject: d.draftSubject,
+    ...(d.recommendedChannel==='whatsapp' ? {recommendedChannel:'whatsapp',whatsappLatest:d.whatsappLatest || null} : {}),
+    primaryPhone: d.primaryPhone || '',
+    draftSubject: d.draftSubject || '',
     draftBody: d.draftBody,
     imageUrls: imageUrls || [],
     links: links || [],

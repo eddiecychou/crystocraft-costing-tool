@@ -311,3 +311,33 @@ test('dated cards remain editable while held and cannot be sent or scheduled', a
   await change(field('customer','subject'),'Revised idea')
   assert.equal(btn(card('customer'),'Save draft').disabled,false)
 })
+
+test('thread-only recommendation defaults to manual, copies current edits, never queues with Green and requires a switch',async t=>{
+  f.pending[0]={...f.pending[0],whatsapp_personal:'',whatsapp_business:'',whatsapp:'',draftSubject:''}
+  f.handlers.screenOutreach=()=>[{gate:'green',gateReasons:[],recommendedChannel:'whatsapp',
+    whatsappNumbers:{primaryPhone:'+852 5555 0123'},whatsappLatest:{date:'2026-11-20',account:'personal',topic:'Sample PDF'}},{gate:'green',gateReasons:[]}]
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'navigator'), copied=[], opened=[]
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:value=>copied.push(value)}}})
+  t.after(()=>{if(prior)Object.defineProperty(globalThis,'navigator',prior);else delete globalThis.navigator})
+  window.open=(...args)=>opened.push(args)
+  f.handlers.reviewDailyDraft=({action})=>action==='schedule'?{queued:true}:action==='markWhatsApp'?{logged:true}:{changed:true,channelOverride:action==='switchEmail'?'email':''}
+  await remount()
+  const clickCard=text=>click(btn(card('customer'),text))
+  assert.match(card('customer').textContent,/WhatsApp Recommended.*Sample PDF.*WhatsApp \(from phone\)/)
+  assert.ok(!btn(card('customer'),'Send') && !btn(card('customer'),'Approve & Schedule'))
+  await click(button('Approve & Queue All Green'))
+  assert.deepEqual(calls('reviewDailyDraft').map(c=>c[1].draftId),['pending-lead'])
+  const message='早晨！\n樣辦 & PDF?'
+  await change(field('customer','body'),message)
+  await clickCard('Copy message')
+  await clickCard('Open WhatsApp')
+  assert.deepEqual(copied,[message])
+  assert.equal(opened[0][0],'https://wa.me/85255550123?text='+encodeURIComponent(message))
+  assert.equal(calls('reviewDailyDraft').length,1)
+  await clickCard('Switch to Email instead')
+  assert.ok(btn(card('customer'),'Send'))
+  await clickCard('Switch back to WhatsApp')
+  await clickCard('Mark Sent on WhatsApp')
+  assert.equal(cards().length,0)
+  assert.equal(calls('sendPersonalEmail').length,0)
+})

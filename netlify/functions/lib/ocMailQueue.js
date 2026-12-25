@@ -1,3 +1,4 @@
+import { whatsappMode, whatsappConflict } from '../../../src/draftWhatsapp.js'
 import { loadCustomerActivity } from './customerWorkbench.js'
 import { outreachHold } from '../../../src/dailyDraftReview.js'
 import { COOLDOWN_DAYS, TOPIC_COOLDOWN_DAYS, outreachBlocked, outreachDaysAgo } from '../../../src/outreachTiming.js'
@@ -49,6 +50,10 @@ export async function applicable(db, tx, job, id, instant, approving = false, au
   if (blocked.has(job.email)) return false
   const [gate]=await loadCustomerActivity(db,null,{tx,now:instant,newsletter:!daily,
     recipients:[{id:job.recipientId,source:job.recipientKind,email:job.email}]})
+  if (daily && approving && whatsappMode(data,gate)) {
+    audit.reason=whatsappConflict
+    return false
+  }
   if (gate.gate!=='green') {
     audit.reason=gate.gateReasons.join(' · ')
     return false
@@ -63,7 +68,7 @@ export async function applicable(db, tx, job, id, instant, approving = false, au
   if (data.topicLabel) {
     const history = await tx.get(db.collection('outreach_drafts').where('topicLabel', '==', data.topicLabel)
       .select('customerEmail', 'customerId', 'personId', 'sentAt', 'status'))
-    if (history.docs.some(row => row.id !== job.referenceId && row.get('status') === 'sent' &&
+    if (history.docs.some(row => row.id !== job.referenceId && ['sent','sent_whatsapp'].includes(row.get('status')) &&
         (normalize(row.get('customerEmail')) === job.email || row.get('customerId') === job.recipientId ||
           row.get('personId') === job.recipientId) &&
         outreachDaysAgo(row.get('sentAt'), instant) < TOPIC_COOLDOWN_DAYS)) return false

@@ -65,7 +65,11 @@ export function createCustomerWorkbenchHandler({verifyToken,getProfile,load,now=
 export async function loadCustomerActivity(db,documentId, outreach) {
   // Outreach requests opt into extra sources. Ordinary Dashboard requests
   // never load message text, financial history or project metadata.
-  if (outreach) return loadOutreachActivity(db,outreach)
+  if (outreach) {
+    // Only generation needs the six-message excerpt. Safety and queue checks
+    // reuse the thread headers, even without a generated WhatsApp summary.
+    return loadOutreachActivity(db,{...outreach,context:outreach.context===true && !outreach.newsletter})
+  }
   async function pages(target){
     const rows=[];let cursor
     for(let page=0;page<100;page++){

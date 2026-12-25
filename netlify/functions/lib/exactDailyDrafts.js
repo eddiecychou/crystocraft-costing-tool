@@ -53,7 +53,7 @@ function blockReason(row, exact, customer, legacy, blocked, optOut, prior, relat
   if (blocked.has(row.email) || isSuppressed(customer) || isSuppressed(optOut)) return 'Unsubscribed or suppressed.'
   if ([customer, legacy].some(record => outreachBlocked(record?.blockOutreachUntil, time))) return 'Outreach is currently paused.'
   if (related.some(draft => ['pending_review', 'scheduled'].includes(draft.status))) return 'This recipient already has a pending or scheduled draft for this topic.'
-  if (related.some(draft => draft.status === 'sent' && outreachDaysAgo(draft.sentAt, time) < TOPIC_COOLDOWN_DAYS)) {
+  if (related.some(draft => ['sent','sent_whatsapp'].includes(draft.status) && outreachDaysAgo(draft.sentAt, time) < TOPIC_COOLDOWN_DAYS)) {
     return `Sent this topic within the last ${TOPIC_COOLDOWN_DAYS} days.`
   }
   if (!reviewDate && [customer, legacy].some(record => outreachDaysAgo(record?.lastOutreachAt, time) < COOLDOWN_DAYS)) {
@@ -112,6 +112,9 @@ async function createExactDrafts(db, data, time) {
       tx.create(drafts.doc(id), {
         ...outreachDraftFields(data, {
           ...exact,
+          ...gates[index].whatsappNumbers,
+          recommendedChannel:gates[index].recommendedChannel,
+          whatsappLatest:gates[index].whatsappLatest,
           customerEmail: row.email,
           contactName: exact.name,
           customerName: exact.name || exact.company || row.email,

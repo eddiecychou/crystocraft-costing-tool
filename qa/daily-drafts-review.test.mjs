@@ -43,6 +43,11 @@ test('active portal instructions override the master, and contradictory output i
       b.onLoad({ filter:/.*/, namespace:'offline' }, () => ({ contents:'export const createRemoteJWKSet=()=>null,jwtVerify=()=>{throw Error()}' }))
     } }] })
   const edge = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const chat=edge.personalizePrompt({subject:'Hello',body:'Sample'},{recommendedChannel:'whatsapp',whatsappMessages:['有冇收到？','quote.pdf']},'Commitments','')
+  assert.match(chat.system,/2–4 short lines/)
+  assert.match(chat.system,/Cantonese/)
+  assert.match(chat.user,/有冇收到？/)
+  assert.match(chat.user,/quote.pdf/)
   const invoices=await edge.recentInvoices('https://erp.invalid','fake','FICT',async url=>Response.json(
     url.includes('_line?') ? [{invoice_no:'SI7',item_code:'D0026',description:'Swan'},{invoice_no:'SI8',item_code:'PRIVATE'}]
       : [{customer_code:'FICT',code:'SI7',status:'CONFIRMED',date:'2024-01-05'}]))
@@ -72,4 +77,58 @@ test('sender fallback, tracking tags, HTML escaping and plain text links match b
   assert.match(message.html, /A &amp; B/)
   assert.match(message.text, /https:\/\/example.invalid\/a/)
   assert.deepEqual(message.tags.map(tag => tag.name), ['draft_id','mc_id'])
+})
+
+test('WhatsApp detection uses the latest personal thread and never copies other contacts or groups',async()=>{
+  const {whatsappRecommendation}=await import('../netlify/functions/lib/outreachActivity.js')
+  const {whatsappLink,whatsappTarget}=await import('../src/draftWhatsapp.js')
+  const row={type:'whatsapp_threads',contact_id:'a',date_range:[null,ago(100)],account:'business'}
+  const rows=[row,{...row,last_message_at:ago(2),account:'personal'}, ...[{contact_id:'b'},{migrated_to:'old'},{thread_type:'group'}].map(extra=>({...row,...extra,last_message_at:ago(1)}))]
+  const person={contacts:[{id:'a',email:'a@example.test',whatsapp_personal:'+852 5555 0101',whatsapp_business:'+852 5555 0102'}],whatsapp_summary:{summary:'stale'}}
+  const {metadata}=whatsappRecommendation(rows,person,'a@example.test')
+  assert.equal(metadata.whatsappLatest.date,ago(2).toISOString())
+  assert.equal(whatsappTarget({},metadata).digits,'85255550101')
+  assert.equal(whatsappLink('','private text'),'https://web.whatsapp.com/')
+  assert.equal(whatsappRecommendation([],person,'a@example.test').metadata,undefined)
+  const multi={contacts:[...person.contacts,{id:'b',email:'b@example.test'}]}
+  const legacy=whatsappRecommendation([{...row,contact_id:null,topic:'Private topic'}],multi,'a@example.test')
+  assert.equal(legacy.privateMatch,false)
+  assert.equal(legacy.metadata.whatsappLatest.topic,'')
+  assert.equal(legacy.metadata.recommendedChannel,'whatsapp')
+})
+
+test('generation accepts a Cantonese body without subject and stores no live chat excerpts',async t=>{
+  const bundle=await build({entryPoints:['netlify/edge-functions/generate-outreach-drafts.js'],platform:'node',
+    bundle:true,write:false,format:'esm',plugins:[{name:'mock-auth',setup(b){
+      b.onResolve({filter:/^https:/},()=>({path:'jose',namespace:'offline'}))
+      b.onLoad({filter:/.*/,namespace:'offline'},()=>({contents:"export const createRemoteJWKSet=()=>null,jwtVerify=()=>({payload:{sub:'fixture'}})"}))
+    }}]})
+  const edge=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const old=globalThis.Deno
+  t.after(()=>{if(old) globalThis.Deno=old; else delete globalThis.Deno})
+  globalThis.Deno={env:{get:()=> 'fixture'}}
+  const body='早晨！\n份報價睇咗未？'
+  const latest={account:'business',date:'2026-12-10'}
+  const prompts=[]
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url.startsWith('https://firestore.googleapis.com/'))return Response.json({fields:{role:{stringValue:'admin'}}})
+    if(url.endsWith('/api/daily-drafts-review')) return Response.json({gates:[{gate:'green',recommendedChannel:'whatsapp',
+      whatsappLatest:latest,whatsappMessages:['internal-example.pdf']} ]})
+    assert.equal(url,'https://api.deepseek.com/chat/completions')
+    prompts.push(JSON.parse(options.body).messages)
+    return Response.json({choices:[{message:{content:JSON.stringify(prompts.length===1?{fitScore:0.8}:{body})}}]})
+  })
+  const result=await edge.default(new Request('https://portal.crystocraft.com/api/generate-outreach-drafts',{method:'POST',
+    headers:{Authorization:'Bearer mock'},body:JSON.stringify({master:{subject:'Quote',body:'Check quote'},
+      candidates:[{source:'customer',id:'sample',name:'Fixture',email:'buyer@example.invalid'}]})}))
+  const {drafts}=await result.json()
+  assert.equal(drafts.length,1)
+  assert.match(prompts[1][1].content,/internal-example.pdf/)
+  const {outreachDraftFields}=await import('../src/outreachDraftRecord.js')
+  const saved=outreachDraftFields({topicLabel:'Quote'},drafts[0],{})
+  assert.deepEqual(saved.whatsappLatest,latest)
+  assert.equal(saved.recommendedChannel,'whatsapp')
+  assert.equal(saved.draftSubject,'')
+  assert.equal(saved.draftBody,body)
+  assert.doesNotMatch(JSON.stringify(saved),/internal-example.pdf/)
 })

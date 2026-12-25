@@ -327,3 +327,87 @@ test('dated trade and customer selections keep identity, prevent retries and nev
   assert.equal(requests.length,0)
   assert.equal((await value(ref)).status,'pending_review')
 })
+
+test('WhatsApp without a summary blocks email including stale clients and logs one manual send atomically', async () => {
+  const messages=Array.from({length:8},(_,i)=>({date:new Date(clock-(42-i)*86400000),body_text:'樣辦'+i,attachment_filename:i===7?'quote.pdf':''}))
+  await customer.collection('whatsapp_threads').doc('wa').set({account:'personal',last_message_at:messages.at(-1).date,messages})
+  const recipients=[{id:customer.id,email,source:'customer'}]
+  const [summary]=(await (await invoke({action:'safety',recipients})).json()).gates
+  assert.equal(summary.recommendedChannel,'whatsapp')
+  assert.equal(summary.whatsappLatest.account,'personal')
+  assert.equal(summary.whatsappMessages,undefined)
+  const [context]=(await (await invoke({action:'context',recipients})).json()).gates
+  assert.equal(context.whatsappMessages.length,6)
+  assert.equal(context.whatsappMessages.at(-1),'樣辦7 quote.pdf')
+  assert.equal((await invoke({action:'schedule'})).status,409)
+  await draft.update({recommendedChannel:'whatsapp',draftSubject:''})
+  for(const action of ['send','schedule']) {
+    const r = await invoke({action})
+    assert.equal(r.status,409)
+    assert.match((await r.json()).error,/Switch to Email/)
+  }
+  const args={action:'markWhatsApp',reviewed:reviewSnapshot(await value(draft)),previousOverride:''}
+  assert.equal((await invoke({...args,reviewed:[]})).status,409)
+  const replies=await Promise.all([invoke(args),invoke(args)])
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  const saved=await value(draft)
+  assert.equal(saved.status,'sent_whatsapp')
+  assert.equal(saved.sentAt.toMillis(),(await value(customer)).lastOutreachAt.toMillis())
+  const rows=await customer.collection('enquiries').get()
+  assert.equal(rows.size,1)
+  assert.equal(rows.docs[0].get('channel'),'WhatsApp')
+  assert.equal(rows.docs[0].get('status'),'Closed')
+  assert.equal((await queue.get()).size,0)
+  assert.equal(requests.length,0)
+})
+
+test('switch requires explicit review and switching back prevents stale approval',async()=>{
+  await draft.update({recommendedChannel:'whatsapp'})
+  const args={action:'switchEmail',reviewed:reviewSnapshot(original),previousOverride:''}
+  assert.equal((await invoke(args,'editor')).status,403)
+  assert.equal((await invoke(args)).status,200)
+  assert.equal((await invoke(args)).status,409)
+  assert.equal((await invoke({...args,action:'switchWhatsApp',previousOverride:'email'})).status,200)
+  assert.equal((await invoke({action:'send'})).status,409)
+  assert.equal((await invoke(args)).status,200)
+  assert.equal((await invoke({action:'schedule'})).status,200)
+  assert.equal(requests.length,0)
+})
+
+test('active thread stays held and an explicit channel change never overrides contact safety',async()=>{
+  await customer.collection('whatsapp_threads').doc('new').set({account:'business',date_range:[null,new Date(clock-86400000)]})
+  const recipients=[{id:customer.id,email,source:'customer'}]
+  const [gate]=(await (await invoke({action:'context',recipients})).json()).gates
+  assert.equal(gate.gate,'red')
+  assert.equal(gate.recommendedChannel,'whatsapp')
+  assert.equal(gate.whatsappMessages,undefined)
+  assert.equal((await invoke({action:'switchEmail',reviewed:reviewSnapshot(original),previousOverride:''})).status,200)
+  assert.equal((await invoke({action:'send'})).status,409)
+  assert.equal((await queue.get()).size,0)
+  assert.equal(requests.length,0)
+})
+
+test('future-dated exact trade draft keeps manual mode, review date and the correct lead history',async()=>{
+  const email='lead@example.invalid',id=email,phone='+852 5555 1234'
+  const lead=db.doc('marketing_contacts/'+id)
+  await lead.set({email,first_name:'Lee',emailable:true,status:'subscribed',audiences:['trade'],phone})
+  await lead.collection('whatsapp_threads').doc('chat').set({date_range:[null,new Date(clock-60*86400000)],account:'business'})
+  const result=await exactDailyDraftsHandler(options)(request({
+    recipients:[{customerId:id,source:'contact',email}],topicLabel:'Winter',reviewDate:'2027-01-11',
+    master:{subject:'Samples',body:'樣辦好嗎？'},links:[],
+  },'reviewer'))
+  const {results}=await result.json()
+  const {draftId}=results[0]
+  assert.ok(draftId,results[0].reason)
+  const saved=await value(db.doc('outreach_drafts/'+draftId))
+  assert.equal(saved.recommendedChannel,'whatsapp')
+  assert.equal(saved.primaryPhone,phone)
+  const log={draftId,action:'markWhatsApp',reviewed:reviewSnapshot(saved),previousOverride:''}
+  assert.equal((await invoke(log)).status,409)
+  clock=Date.parse('2027-01-11T01:00:00Z')
+  assert.equal((await invoke(log)).status,200)
+  assert.equal((await lead.collection('enquiries').get()).size,1)
+  assert.equal((await customer.collection('enquiries').get()).size,0)
+  assert.equal((await queue.get()).size,0)
+  assert.equal(requests.length,0)
+})

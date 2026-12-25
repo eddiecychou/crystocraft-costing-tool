@@ -34,6 +34,39 @@ function clean(value, length=200) {
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,length)
 }
 const byDate = (a,b) => b.time-a.time
+// Reuse the safety scan. A summary can lag the latest import by months.
+// Never use a group, another contact's conversation or a migrated copy as prompt text.
+const threadTime = r => Math.max(activityTime(r.last_message_at)||0, activityTime(r.date_range?.[1])||0)
+export function whatsappRecommendation(records, person, target) {
+  const contacts=Array.isArray(person.contacts) ? person.contacts : []
+  const matches=contacts.filter(c=>address(c.email)===target)
+  const contact=matches.length===1 ? matches[0] : contacts.length<=1 ? contacts[0] || person : {}
+  const ambiguous=contacts.length>1 && matches.length!==1
+  const threads=records.filter(r=>r.type==='whatsapp_threads' && !r.migrated_to && !r.is_group && r.thread_type!=='group' && !r.group_name &&
+    (!r.contact_id || !contacts.length || r.contact_id===(contact.id || contact.contact_id)))
+    .sort((a,b)=>threadTime(b)-threadTime(a))
+  const latest=threads[0]
+  if (!latest) return {}
+  const time=threadTime(latest)
+  const account=['business','personal'].includes(latest.account) ? latest.account : 'unknown'
+  // An unattributed archive on a multi-contact company is a reason to
+  // avoid email automation, never evidence for personalizing a message.
+  const privateMatch=!ambiguous && (contacts.length<=1 || !!latest.contact_id)
+  return { latest, privateMatch, metadata:{recommendedChannel:'whatsapp',
+    whatsappLatest:{date:time ? new Date(time).toISOString() : '',account,topic:privateMatch ? clean(latest.topic || latest.subject,80) : ''},
+    whatsappNumbers:{primaryPhone:contact.phone || (!contacts.length && person.contact_phone) || '',whatsapp_personal:contact.whatsapp_personal || '',
+      whatsapp_business:contact.whatsapp_business || '',whatsapp:contact.whatsapp || (!contacts.length && person.contact_whatsapps?.[0]) || ''}} }
+}
+
+export async function whatsappExcerpt(row,read) {
+  const thread=await read(row.ref)
+  if(!thread || thread.migrated_to || threadTime(thread)!==threadTime(row) || thread.contact_id!==row.contact_id ||
+    thread.account!==row.account || thread.group_name || thread.is_group || thread.thread_type==='group') throw Error('Conversation changed')
+  return (thread.messages || []).map((m,i)=>({m,i,time:activityTime(m.date)||0}))
+    .sort((a,b)=>a.time-b.time || a.i-b.i).slice(-6)
+    .map(({m})=>[clean(m.body_text || m.text || m.transcript,240),clean(m.attachment_filename,90)].filter(Boolean).join(' ')).filter(Boolean)
+}
+
 export async function liveContext(records, read) {
   const latest = type => records.filter(r=>r.type===type && !r.migrated_to)
     .map(row=>({row,time:activityTime(row.date_range?.[1] || row.last_message_at || row.date)}))
@@ -70,9 +103,9 @@ export async function loadOutreachActivity(db,{tx,recipients,now,requireStandalo
     return docs
   }
   const targets=unique(recipients.map(r=>address(r.email)))
-  const leadFields=[...fields,'linked_customer_id','possible_customer_match','emailable','source_import','audiences']
+  const leadFields=[...fields,...(newsletter?[]:['phone','whatsapp','whatsapp_business','whatsapp_personal']),'linked_customer_id','possible_customer_match','emailable','source_import','audiences']
   const [directory,byEmail,other]=await Promise.all([
-    get(db.collection('customers').select(...fields,'contact_email','contact_emails','contacts','linked_marketing_contact_ids','erp_code','erp_code_shared')),
+    get(db.collection('customers').select(...fields,...(newsletter?[]:['contact_phone','contact_whatsapps']),'contact_email','contact_emails','contacts','linked_marketing_contact_ids','erp_code','erp_code_shared')),
     query('marketing_contacts','email',targets,leadFields),
     all(targets.flatMap(e=>[db.doc('website_newsletter/'+e),db.doc('contacts/'+e)])),
   ])
@@ -109,7 +142,7 @@ export async function loadOutreachActivity(db,{tx,recipients,now,requireStandalo
   const cache=new Map()
   function history(path){
     if(!cache.has(path)) cache.set(path,Promise.all(channels.map(async type=>{
-      const fields=type==='enquiries'?['date','channel','migrated_to','status','todo_text','todo_status',...(context?['description','outcome_notes','outcome']:[])]:['date_range','last_message_at','migrated_to']
+      const fields=type==='enquiries'?['date','channel','migrated_to','status','todo_text','todo_status',...(context?['description','outcome_notes','outcome']:[])]:['date_range','last_message_at','migrated_to',...(type==='whatsapp_threads'&&!newsletter?['account','contact_id','thread_type','group_name','is_group','topic','subject']:[])]
       const snap=await get(db.collection(path+'/'+type).select(...fields))
       return snap.docs.map(d=>({...d.data(),type,ref:d.ref}))
     })).then(groups=>groups.flat()))
@@ -160,6 +193,18 @@ export async function loadOutreachActivity(db,{tx,recipients,now,requireStandalo
           const one=classifyOutreach({people:[c,...related],now,strict:!newsletter || isDashboardB2B(c),
             records:records.filter(r=>r.ref && paths.has(r.ref.path.split('/').slice(0,2).join('/')))})
           if (one.gate!=='green') return one
+        }
+      }
+      if (!newsletter && (customer || lead)) {
+        const person=source==='customer'?customer:lead
+        const prefix=(source==='customer'?'customers/':'marketing_contacts/')+id+'/'
+        const own=records.filter(r=>r.ref?.path.startsWith(prefix) || (source==='customer' && linked.some(l=>
+          address(l.email)===target && (leadsFor(person).includes(l.id)||customerFor(l)===id) &&
+          r.ref?.path.startsWith('marketing_contacts/'+l.id+'/'))))
+        const {latest,metadata,privateMatch}=whatsappRecommendation(own,person,target)
+        if (latest) {
+          Object.assign(gate,metadata)
+          if (context && privateMatch && gate.gate==='green') gate.whatsappMessages=await whatsappExcerpt(latest,async ref=>(await get(ref)).data())
         }
       }
       if (context && gate.gate==='green') {

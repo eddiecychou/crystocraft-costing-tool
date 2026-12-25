@@ -1,3 +1,4 @@
+import { whatsappMode, whatsappConflict } from '../../../src/draftWhatsapp.js'
 import { ocDateOnly } from '../../../src/ocTime.js'
 import { loadCustomerActivity } from './customerWorkbench.js'
 import { FieldValue } from 'firebase-admin/firestore'
@@ -81,12 +82,12 @@ export function dailyReviewHandler({ db, verify, config, now = Date.now, apiFetc
       return json({ customers: await portalContext(db, now()) })
     }
     const { action = 'schedule', draftId, sendAt, reviewed } = input || {}
-    if (!validId(draftId) || !['schedule', 'cancel', 'send'].includes(action)) return json({ error: 'Invalid draft action.' }, 400)
+    if (!validId(draftId) || !['schedule', 'cancel', 'send', 'markWhatsApp', 'switchEmail', 'switchWhatsApp'].includes(action)) return json({ error: 'Invalid draft action.' }, 400)
     const requested = typeof sendAt === 'string' && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(sendAt)
       ? Date.parse(sendAt) : sendAt
     if (sendAt !== undefined && (action !== 'schedule' || !Number.isSafeInteger(requested) ||
         requested <= now() || requested > 8640000000000000)) return json({ error: 'Choose a future time.' }, 400)
-    if (action !== 'cancel' && (!config.FROM || !config.apiKey)) return json({ error: 'Mail is not configured.' }, 503)
+    const emailAction = action === 'schedule' || action === 'send'
 
     const draftRef = db.doc('outreach_drafts/' + draftId)
     const result = await db.runTransaction(async tx => {
@@ -105,6 +106,32 @@ export function dailyReviewHandler({ db, verify, config, now = Date.now, apiFetc
       if (existing.exists || d.status !== 'pending_review' || d.queuedMailId) return conflict('Already reviewed. Reload to check the draft.')
       if (reviewed !== undefined && JSON.stringify(reviewed) !== JSON.stringify(reviewSnapshot(d))) {
         return conflict('This draft changed since you reviewed it. Reload before approving.')
+      }
+      if (emailAction && whatsappMode(d)) return conflict(whatsappConflict)
+      if (emailAction && (!config.FROM || !config.apiKey)) return json({ error: 'Mail is not configured.' }, 503)
+      if (!emailAction) {
+        if (profile.data().role!=='admin' && !profile.data().modules?.includes('marketing')) return json({error:'Access denied.'},403)
+        if (!reviewed || (d.channelOverride || '') !== input.previousOverride) return conflict('Channel changed. Reload before continuing.')
+        const [gate] = await loadCustomerActivity(db,null,{tx,now:now(),recipients:[{id:recipientId,source:recipientKind,email}]})
+        if (d.recommendedChannel!=='whatsapp' && gate?.recommendedChannel!=='whatsapp') return conflict('Check the saved WhatsApp conversation.')
+        const stamp=FieldValue.serverTimestamp()
+        if (action!=='markWhatsApp') {
+          const override=action==='switchEmail'?'email':''
+          tx.update(draftRef,{recommendedChannel:'whatsapp',channelOverride:override,updatedAt:stamp,
+            ...(gate.whatsappLatest ? {whatsappLatest:gate.whatsappLatest} : {})})
+          return json({changed:true,channelOverride:override})
+        }
+        if (!whatsappMode(d,gate) || !d.draftBody?.trim() || gate.gate!=='green' || d.reviewDate>ocDateOnly(now()))
+          return conflict('Check the channel, message, safety and review date before logging WhatsApp.')
+        const person=db.doc((recipientKind==='contact'?'marketing_contacts/':'customers/')+recipientId)
+        tx.create(person.collection('enquiries').doc('whatsapp-'+id),{
+          date:stamp,contact_id:null,description:d.draftBody,channel:'WhatsApp',status:'Closed',draftId,
+          product_interest:[d.topicLabel || d.productName].filter(Boolean),follow_up_date:null,
+          outcome_notes:'Manually sent on WhatsApp',linked_quote_ids:[],createdAt:stamp,updatedAt:stamp,
+        })
+        tx.update(person,{lastOutreachAt:stamp})
+        tx.update(draftRef,{status:'sent_whatsapp',sentAt:stamp,reviewedAt:stamp,reviewedBy:identity.uid,updatedAt:stamp})
+        return json({logged:true})
       }
       const { subject, body, imageUrls, links } = draftFields(d)
       const web = value => typeof value === 'string' && /^https?:\/\/[^\s]+$/i.test(value)

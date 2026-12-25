@@ -1,3 +1,4 @@
+import { whatsappMode } from '../draftWhatsapp.js'
 import { draftPhotoLinks } from '../dailyDraftPhotos.js'
 import DailyDraftsPendingToolbar from '../components/marketing/DailyDraftsPendingToolbar'
 import {isDashboardB2B,quietCustomerIds,WORK_STAGES} from '../dashboardWorkbench'
@@ -112,7 +113,7 @@ function customerToEntity(c) {
     // shown as a neutral "WhatsApp" action, never relabeled); personal/
     // business are separate opt-in fields the admin fills in only when
     // actually known (CustomerForm.jsx's ContactsEditor).
-    whatsapp: contact?.whatsapp || '',
+    primaryPhone: contact?.phone || '', whatsapp: contact?.whatsapp || '',
     whatsapp_personal: contact?.whatsapp_personal || '',
     whatsapp_business: contact?.whatsapp_business || '',
     // V8.1 email ingestion — a DeepSeek read of this customer's actual email
@@ -253,7 +254,7 @@ function eligibleCandidates(entities, excludedIds, excludedEmails, holds) {
     // never appeared for ANY draft, customer or lead, because this trimmed
     // object was the only copy of the candidate the re-attach step could see,
     // and it never carried whatsapp data in the first place.
-    whatsapp: e.whatsapp, whatsapp_personal: e.whatsapp_personal, whatsapp_business: e.whatsapp_business,
+    primaryPhone: e.primaryPhone, whatsapp: e.whatsapp, whatsapp_personal: e.whatsapp_personal, whatsapp_business: e.whatsapp_business,
   }))
 }
 
@@ -798,7 +799,8 @@ export default function DailyDrafts({initialContactMode='all'}) {
   const [batchMessage,setBatchMessage] = useState('')
   const batchLock = useRef(false)
   const screenRevision = useRef(0)
-  const green = drafts.filter(d=>!d.reviewDate && gates[d.id]?.gate==='green')
+  const manual = drafts.filter(d=>!d.reviewDate && whatsappMode(d,gates[d.id]))
+  const green = drafts.filter(d=>!d.reviewDate && gates[d.id]?.gate==='green' && !whatsappMode(d,gates[d.id]))
   const dated = drafts.filter(d=>d.reviewDate).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate))
   const heldByAddress = new Map(screenedHolds.map(row=>[row.email,row]))
   for (const d of drafts) {
@@ -902,7 +904,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
       // anyone sent this topic within the cooldown window. Excluded by both
       // id and email — see eligibleCandidates' comment on duplicate records.
       const alreadyDrafted = existingDrafts.filter(d =>
-        ['pending_review','scheduled'].includes(d.status) || (d.status === 'sent' && daysAgo(d.sentAt) < TOPIC_COOLDOWN_DAYS)
+        ['pending_review','scheduled'].includes(d.status) || (['sent','sent_whatsapp'].includes(d.status) && daysAgo(d.sentAt) < TOPIC_COOLDOWN_DAYS)
       )
       const excludedIds = new Set(alreadyDrafted.map(d => d.customerId))
       const excludedEmails = new Set(alreadyDrafted.map(d => (d.customerEmail || '').trim().toLowerCase()).filter(Boolean))
@@ -978,7 +980,8 @@ export default function DailyDrafts({initialContactMode='all'}) {
         const checks=await screenOutreach(sample)
         sample.forEach((row,j)=>{
           if (checks[j].gate==='green') {
-            if (candidates.length<MAX_CANDIDATES) candidates.push(row)
+            if (candidates.length<MAX_CANDIDATES) candidates.push(checks[j].recommendedChannel==='whatsapp'
+              ? {...row,recommendedChannel:'whatsapp',whatsappLatest:checks[j].whatsappLatest} : row)
           } else holds.push({id:row.id,name:row.name,email:row.email,source:row.source,...checks[j]})
         })
         setScreenedHolds([...holds])
@@ -1014,7 +1017,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           : photoLinks
         const approved = photoLinks.filter(link => matching.some(match => match.url === link.url))
         return { ...d, photoLinks: approved, customerEmail: cand.email, source: cand.source, contactName: cand.contactName,
-          whatsapp: cand.whatsapp, whatsapp_personal: cand.whatsapp_personal, whatsapp_business: cand.whatsapp_business }
+          primaryPhone: cand.primaryPhone || (cand.source==='contact' ? cand.whatsapp : ''), whatsapp: cand.whatsapp, whatsapp_personal: cand.whatsapp_personal, whatsapp_business: cand.whatsapp_business }
       })
       if (!withWhatsapp.length) throw Error('No matching recipients returned. Please try again.')
       await createDrafts(
@@ -1076,7 +1079,25 @@ export default function DailyDrafts({initialContactMode='all'}) {
     catch (e) { setReviewErrors(prev => ({ ...prev, [d.id]: e.message || 'Could not save. Your edits are still here.' })) }
   }
 
+  async function changeWhatsApp(d, action) {
+    const fields = fieldsFor(d)
+    setApproving(prev => ({ ...prev, [d.id]: action }))
+    try {
+      if (JSON.stringify(reviewSnapshot(d)) !== JSON.stringify(reviewSnapshot(d,fields))) await persist(d,fields)
+      if (fields !== latestEdits.current[d.id] && latestEdits.current[d.id]) throw Error('Review your latest edit first.')
+      const result = await reviewDailyDraft({ action, draftId:d.id, reviewed:reviewSnapshot(d,fields), previousOverride:d.channelOverride || '' })
+      if (result.logged) setDrafts(prev => prev.filter(row => row.id !== d.id))
+      else if (result.changed) setDrafts(prev => prev.map(row => row.id===d.id
+        ? {...row,recommendedChannel:'whatsapp',channelOverride:result.channelOverride} : row))
+      else throw Error('Reload to check the draft.')
+      setReviewErrors(prev=>({...prev,[d.id]:''}))
+    } catch (e) {
+      setReviewErrors(prev=>({...prev,[d.id]:e.message || 'Could not update this draft.'}))
+    } finally { setApproving(prev=>({...prev,[d.id]:null})) }
+  }
+
   async function handleSend(d, action = 'send') {
+    if (whatsappMode(d,gates[d.id])) return false
     const fields = fieldsFor(d)
     if (!fields.subject?.trim() || !fields.body?.trim()) {
       setReviewErrors(prev => ({ ...prev, [d.id]: 'Enter a subject and message first.' }))
@@ -1567,7 +1588,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
           message={batchMessage} approve={approveGreen} retry={()=>{setError('');reload()}} />
         {drafts.some(d=>!gates[d.id]) && <button type="button" className="underline text-brand-600" onClick={reload}>Retry safety check</button>}
         <DailyDraftsPendingToolbar
-          datedCount={dated.length} pendingCount={green.length} canClear={green.length===drafts.length} bulkRewriteOpen={bulkRewriteOpen}
+          datedCount={dated.length + manual.length} pendingCount={green.length} canClear={green.length===drafts.length} bulkRewriteOpen={bulkRewriteOpen}
           setBulkRewriteOpen={setBulkRewriteOpen} bulkRewriteInput={bulkRewriteInput}
           setBulkRewriteInput={setBulkRewriteInput} bulkRewriteBusy={bulkRewriteBusy}
           bulkRewriteProgress={bulkRewriteProgress} bulkRewriteError={bulkRewriteError}
@@ -1575,7 +1596,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
         />
 
         {drafts.length === 0 && <div className="text-sm text-ink-60">No drafts waiting — generate some above.</div>}
-        {[...dated, ...green].map(d => {
+        {[...dated, ...manual, ...green].map(d => {
           const fields = edits[d.id] || draftFields(d)
           const isBusy = busyId === d.id || !!approving[d.id]
           const dirty = JSON.stringify(reviewSnapshot(d)) !== JSON.stringify(reviewSnapshot(d, fields))
@@ -1600,7 +1621,7 @@ export default function DailyDrafts({initialContactMode='all'}) {
                 handleSaveDraft, setSendTime: time => setSendTimes(prev => ({ ...prev, [d.id]: time })),
                 setField, removeDraftImage, setPhotoPickerOpenId, ensureProductImages,
                 handleDraftUpload, removeDraftLink, setLinkFormOpenId, toggleDraftImage,
-                setDraftLinkUrl, setDraftLinkTitle, applyDraftLink, handleSend, handleSkip,
+                setDraftLinkUrl, setDraftLinkTitle, applyDraftLink, changeWhatsApp, handleSend, handleSkip,
                 handleBlockOutreach, handleSendTest, openAddCustomer, setChatOpenId,
                 handleWhatsappOpen, handleLogWhatsapp, setAddCustomerMode, setAddCustomerError,
                 handleCreateNewCustomer, setAddCustomerPickId, handleAddAsContact,

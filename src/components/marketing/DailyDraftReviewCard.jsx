@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { whatsappLink, whatsappMode, whatsappTarget } from '../../draftWhatsapp.js'
 import { ocDateOnly } from '../../ocTime.js'
 import {
   Send, Loader2, SkipForward, Sparkles, X, Link2, Upload, MessageCircle,
@@ -25,6 +27,10 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
   } = actions
   const { maxAttachedImages: MAX_ATTACHED_IMAGES, blockDays: BLOCK_DAYS } = limits
   const held = d.reviewDate && (d.reviewDate > ocDateOnly(Date.now()) || view.safety?.gate !== 'green')
+  const [copyStatus,setCopyStatus] = useState('')
+  const manual = whatsappMode(d,view.safety)
+  const latest = view.safety?.whatsappLatest || d.whatsappLatest
+  const {digits,fromPhone} = whatsappTarget(d,view.safety)
   const approvalBusy = isBusy || saving || draftUploading === d.id || rewriting || isChatBusy
   const photos = productImagesCache[`${d.productSource || 'corporate'}:${d.productId}`]
   return (
@@ -76,9 +82,16 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
         </div>
       </div>
       <fieldset disabled={!!approving} className="min-w-0 space-y-3">
-        <input value={fields.subject} onChange={e => setField(d.id, 'subject', e.target.value)}
-          className="input w-full text-sm font-medium" />
-        <textarea value={fields.body} onChange={e => setField(d.id, 'body', e.target.value)}
+        {(manual || d.channelOverride==='email' && d.recommendedChannel==='whatsapp') && <div className="space-y-2">
+          <span className="inline-flex rounded-full bg-ivory-dark px-3 py-1 text-xs font-medium text-ink">WhatsApp Recommended</span>
+          <p className="text-sm text-ink-70">{[latest?.account,latest?.date && ocDateOnly(latest.date),latest?.topic || d.topicLabel].filter(Boolean).join(' · ')}</p>
+          {manual && <p className="text-sm">Manual send only. {digits ? (fromPhone ? 'WhatsApp (from phone)' : 'WhatsApp')+' +'+digits : 'No number saved. Copy the message and choose the chat in WhatsApp Web.'} Check the recipient before sending. Attachments and links outside the text are separate.</p>}
+          <button type="button" className="text-sm underline" disabled={approvalBusy}
+            onClick={()=>actions.changeWhatsApp(d,manual?'switchEmail':'switchWhatsApp')}>{manual?'Switch to Email instead':'Switch back to WhatsApp'}</button>
+        </div>}
+        {!manual && <input aria-label="Subject" placeholder="Subject" value={fields.subject} onChange={e => setField(d.id, 'subject', e.target.value)}
+          className="input w-full text-sm font-medium" />}
+        <textarea value={fields.body} onChange={e => { setCopyStatus(''); setField(d.id, 'body', e.target.value) }}
           rows={4} className="input w-full text-sm" />
         <div className="flex items-center gap-2 flex-wrap">
           {(fields.imageUrls || []).map(url => (
@@ -159,7 +172,19 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
         <span role="status" className="text-xs text-ink-70">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
       </div>
       <div className="flex items-center gap-2 flex-wrap gap-y-2">
-        <select aria-label="Schedule time" className="input text-sm max-w-full w-auto" value={sendTime}
+        {manual ? <>
+          <button type="button" className="btn-secondary" disabled={approvalBusy || !fields.body?.trim()} onClick={async()=>{
+            try { await navigator.clipboard.writeText(fields.body); setCopyStatus('Copied') }
+            catch { setCopyStatus('Select the message above and copy it manually.') }
+          }}>Copy message</button>
+          <span role="status">{copyStatus}</span>
+          <button type="button" className="btn-secondary" disabled={approvalBusy || !!held || view.safety?.gate!=='green' || !fields.body?.trim()}
+            onClick={()=>window.open(whatsappLink(digits,fields.body),'_blank','noopener,noreferrer')}>Open WhatsApp</button>
+          <button type="button" className="btn-primary" disabled={approvalBusy || !!held || view.safety?.gate!=='green' || !fields.body?.trim()}
+            onClick={()=>actions.changeWhatsApp(d,'markWhatsApp')}>Mark Sent on WhatsApp</button>
+          {view.safety?.gate!=='green' && <span>{view.safety?.gateReasons?.join(' · ') || 'Waiting for safety check'}</span>}
+        </> : <>
+        <select aria-label="Schedule time"  className="input text-sm max-w-full w-auto" value={sendTime}
           disabled={!!held || approvalBusy} onChange={e => setSendTime(e.target.value)}>
           <option value="next">Next 5-minute run</option>
           <option value="tomorrow">Tomorrow · 00:00 UTC</option>
@@ -171,6 +196,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
           {isBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
           {approving === 'send' ? 'Sending…' : 'Send'}
         </button>
+        </>}
         <button onClick={() => handleSkip(d)} disabled={isBusy} className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
           <SkipForward size={14} /> Skip
         </button>
@@ -179,7 +205,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
           className="btn-secondary shrink-0 inline-flex items-center gap-1.5">
           <BellOff size={14} /> Already in contact
         </button>
-        {(() => {
+        {!manual && (() => {
           const isTestBusy = busyId === `test-${d.id}`
           return (
             <button onClick={() => handleSendTest(d)} disabled={isBusy || isTestBusy}
@@ -226,7 +252,7 @@ export default function DailyDraftReviewCard({ d, fields, view, actions, limits 
           "WhatsApp" button, never relabeled Personal/Business without
           evidence. */}
       {(() => {
-        if (held) return null
+        if (manual || held || d.recommendedChannel==='whatsapp') return null
         const hasPersonal = !!d.whatsapp_personal
         const hasBusiness = !!d.whatsapp_business
         const hasNeutral = !hasPersonal && !hasBusiness && !!d.whatsapp
