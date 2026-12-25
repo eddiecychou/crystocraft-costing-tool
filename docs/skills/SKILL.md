@@ -142,6 +142,8 @@ Persistent AI memory: `~/.claude/projects/-Users-eddie-Developer-costing-tool/me
 Each entry: pages · logic modules · edge functions · collections · spec. This is
 the fast path from a request to the exact code.
 
+**Change a product video on Marketing → Front Page** — [Save the gallery first](PRODUCT-VIDEO.md#replace-a-gallery-video-and-its-front-page-card), [reselect the existing card](MARKETING-WORKFLOW.md#front-page-product-media) and [check playback by role](PRODUCT-VIDEO.md#playback-checks). See the [Crystal Fabric Rose example](LESSONS-LEARNED.md#rose-video-and-front-page).
+
 **Product videos, GIF replacement, grouped finishes and WooCommerce playback** — [media workflow](PRODUCT-VIDEO.md) · [December release evidence](../../SEO/PRODUCT-VIDEO-20261224.md). Check OC and public media separately.
 
 ### Catalogue — Corp Gift products
@@ -446,6 +448,7 @@ use drawings/application, with area/adhesive/effects as internal estimates and n
 customer calculator. [Implementation plan](../plans/V8.19-CRYSTAL-COMPONENTS-PLAN.md).
 
 - Pages: `SwatchLibrary.jsx`, `FrontPageConfig.jsx`, `FrontPageProductPicker.jsx`
+- Front Page media → [card selection and matching](MARKETING-WORKFLOW.md#front-page-product-media) · [poster and MP4 resolution](PRODUCT-VIDEO.md#how-oc-resolves-motion).
 - Logic: `src/customizerApi.js`, `src/customizerEngines.js`, `src/swatchLibraryApi.js` · Edge fns: `customizer-render`, `customizer-palette` (both **no auth check** — `TECH-DEBT.md`)
 - Render service: `render-service/` (Fly.io, PROTOTYPE). Specs: `../specs/Corp_Gift_Customizer_Spec.md`, `../plans/Customizer_Build_Plan.md`, `../specs/Crystal_Fabric_Studio_Spec.md`.
 - **`ATELIER-ART-ENGINE.md`** — the Claude-as-Art-Director protocol for

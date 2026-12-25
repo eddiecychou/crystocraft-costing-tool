@@ -1,4 +1,15 @@
 # Lessons Learned — the Error Log (CRITICAL)
+
+## Rose video and Front Page
+
+**25 December 2026 · D0610-001, Crystal Fabric Rose.** The first Marketing card and the Range cover both needed the faster turn. The previous Red 360° GIF had its own gallery identity.
+
+- **Two selections need two checks.** Marketing saves a specific image URL. Save and reopen the new gallery entry, then use Change image on the intended card. Retiring the old entry first risks losing the card in the buyer catalogue. Keep unrelated cards and the second rose product untouched.
+- **Keep the petal close-up when shortening the loop.** The 25 s, 24 fps master supplied 600 distinct frames. Playing those frames at 30 fps produced a 20 s loop at 640 × 640 and 4,870,044 bytes. The closest view runs from 12.6 to 16.3 s. Compare the sparkle, loop join and poster with the master before accepting a smaller encode. Choose dimensions and timing for each product.
+- **Check the actual player.** The saved Range cover and first Marketing card matched. The admin player advanced from 18.90 s through rollover to 7.13 s after reload. Seven stills retained their order, captions and URLs. The old GIF was removed from the gallery. Separate buyer playback and storage deletion were unverified in this case.
+
+[Replacement and diagnosis](PRODUCT-VIDEO.md#replace-a-gallery-video-and-its-front-page-card) · [Front Page controls](MARKETING-WORKFLOW.md#front-page-product-media) · [Product Design master and encoding record](https://github.com/eddiecychou/product-design/blob/6ae40dbe6996e0b96713469f2d89cac45da3b9e6/projects/2026-11-large-crystal-fabric-rose/11-rose-86/turn/Surface360/Slow/README.md)
+
 ## Product video · 24 December 2026
 
 - **Check the exact product and file.** The Smooth-Spin and Crystal Fine Rock tumblers are different products. The labelled edit, earlier decanter cut and off-centre opening all looked plausible by name. Match the approved SHA-256, runtime, source generation and visible finish.

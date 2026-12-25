@@ -1,5 +1,16 @@
 # Marketing Workflow — the Content Engine
 
+## Front Page product media
+
+A Marketing card keeps its own image selection in `settings/front_page`. A new gallery cover can leave that selection unchanged. Use the [product video workflow](PRODUCT-VIDEO.md#replace-a-gallery-video-and-its-front-page-card) for upload, removal and playback checks.
+
+1. In **Marketing → Front Page**, find the existing card by product type, product ID and current photo. Note its neighbours, position and featured status. Numbering and [pairing badges](../plans/FRONT-PAGE-PAIRING-BADGES-20261225.md) describe the layout only.
+2. Choose **Change image**, pick the saved gallery entry by caption and thumbnail, then **Save image**. Leave **Replace all matching cards** clear for a single placement. Use it only for an approved group with the same product type, ID and old image URL. Review the count. If OC reports a concurrent change, reload and review the current list before proceeding.
+3. Reload and confirm the card’s identity, media, order, highlight and pairing. Avoid adding another card or toggling featured status to refresh media. If the picker omits a photo, check gallery save, product eligibility and branding restrictions. Keep visibility unchanged unless separately authorised.
+4. Check the same placement as an approved customer. The [catalogue](../../netlify/functions/lib/customerCatalogue.js) filters picks for the viewer, and [Range](../../netlify/functions/lib/customerRange.js) requires an exact image match. The buyer [homepage](../../src/customer/HomePage.jsx) can therefore differ from the editor. Use the authenticated storefront for verification and keep raw settings internal.
+
+For maintenance, see [editor](../../src/pages/FrontPageConfig.jsx), [picker](../../src/components/FrontPageProductPicker.jsx) and [selection updates](../../src/frontPageFeatured.js).
+
 ## Outreach safety and Daily Drafts
 
 Use the customer **VIP / Manual outreach only** checkbox for manual pitches. It is independent of Sensitive, VIP segmentation and CRM status. Existing customers default to off. The Mac hourly sync reads INBOX, INBOX.Sent Messages and INBOX.Sent with separate UID cursors. A missing folder is skipped. Activity is current through the latest completed sync, not through the contents of an unsynced mailbox.

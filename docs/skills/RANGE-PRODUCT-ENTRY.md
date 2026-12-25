@@ -8,6 +8,10 @@ Crystocraft Range → **New product** opens Quick Add. Enter name, design/format
 
 An existing design/format cannot be created twice. The error offers **Open existing product** so corrections happen in place. Existing products retain the full editor and current prices, media and inventory; Quick Add never reclassifies an existing product. Normal manual OC saves retain normal authenticated staff/admin permissions. The separate MCP write switch does not turn off ordinary OC editing.
 
+## Existing Range video
+
+Open the existing family and confirm its design code, finish and gallery. The star moves an entry to first place for the main card. A Marketing Front Page tile keeps its own selected photo. Follow the [gallery and Front Page replacement steps](PRODUCT-VIDEO.md#replace-a-gallery-video-and-its-front-page-card) before removing a previous clip. Preserve finish images, colour chips and the relative order of all retained stills.
+
 ## With the agent
 
 Send one brief in normal language; no JSON or component IDs required from the owner:
