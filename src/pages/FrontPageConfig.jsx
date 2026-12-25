@@ -1,5 +1,6 @@
 import ProductMedia from '../components/ProductMedia'
 import { useState, useEffect } from 'react'
+import { frontPagePairing } from '../frontPagePairing'
 import { createFrontPageProducts } from '../frontPageProducts'
 import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, matchingPhotoCards, replaceMatchingPhotos, loadFrontPageProductImages } from '../frontPageFeatured'
 import { isGifImageUrl } from '../imageDownloadUrl'
@@ -7,10 +8,31 @@ import { prepareFrontPageGifPoster } from '../frontPageGifPoster'
 import FrontPageProductPicker from '../components/FrontPageProductPicker'
 import LoadingBar from '../components/LoadingBar'
 import ConfirmDialog from '../components/ConfirmDialog'
-import { ChevronUp, ChevronDown, GripVertical, Plus, Trash2, Star, Image as ImageIcon } from 'lucide-react'
+import { Check, AlertTriangle, ChevronUp, ChevronDown, GripVertical, Plus, Trash2, Star, Image as ImageIcon } from 'lucide-react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+
+function PairingBadge({ card }) {
+  const unpaired = card.featured ? card.count % 2 === 1 : card.unpaired
+  const Icon = unpaired ? AlertTriangle : Check
+  return (
+    <p className={`mb-2 flex items-center gap-1.5 px-2 py-1 text-xs font-medium ${unpaired ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>
+      <Icon size={15} className="shrink-0" aria-hidden="true" />
+      {card.featured ? (
+        <span>
+          {card.count} {card.count === 1 ? 'card follows' : 'cards follow'}
+          {unpaired && ' · 1 unpaired'}
+        </span>
+      ) : (
+        <span>
+          <strong className="tabular-nums">{card.position}/2</strong>
+          {unpaired ? ' · Unpaired' : ' · Paired'}
+        </span>
+      )}
+    </p>
+  )
+}
 
 function SortableFrontPageCard({ id, name, disabled, children }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled })
@@ -138,24 +160,14 @@ export default function FrontPageConfig({ embedded = false }) {
   )
   if (cfg === null || products === null) return <LoadingBar />
 
-  const highlights = items.map((item, index) => cfg.manual_highlights ? item.highlighted === true : index === 0)
-  const cardsAfterFeature = new Map()
-  let standardCount = 0
-  for (let index = items.length - 1; index >= 0; index--) {
-    if (highlights[index]) {
-      cardsAfterFeature.set(items[index].id, standardCount)
-      standardCount = 0
-    } else {
-      standardCount++
-    }
-  }
+  const { cards, leadingCount } = frontPagePairing(items, cfg.manual_highlights)
 
   return (
     <div className={embedded ? 'p-4 md:p-6' : 'p-4 md:p-6 max-w-4xl'}>
       {!embedded && <h1 className="text-xl md:text-2xl mb-1">Front Page Configuration</h1>}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
         <p className="text-sm text-ink-60">
-          Drag to arrange products. Keep standard cards between featured products in pairs (2, 4, 6…).
+          Drag to arrange products. Pair standard cards (1/2 and 2/2) before the next featured product.
         </p>
         <button type="button" className="btn-secondary text-xs" disabled={status === 'saving'}
           onClick={() => setCatalogue(createFrontPageProducts())}>Recheck images</button>
@@ -183,9 +195,9 @@ export default function FrontPageConfig({ embedded = false }) {
           ))}
         </section>
       )}
-      {standardCount % 2 === 1 && (
+      {leadingCount % 2 === 1 && (
         <p className="mb-4 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          {standardCount} standard {standardCount === 1 ? 'card' : 'cards'}{cardsAfterFeature.size > 0 && ' before the first featured product'} · 1 unpaired
+          {leadingCount} standard {leadingCount === 1 ? 'card' : 'cards'}{leadingCount < items.length && ' before the first featured product'} · 1 unpaired
         </p>
       )}
 
@@ -194,9 +206,7 @@ export default function FrontPageConfig({ embedded = false }) {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             {items.map((it, i) => {
               const meta = products[`${it.product_type}:${it.product_id}`]
-              const highlighted = highlights[i]
-              const cardsAfter = cardsAfterFeature.get(it.id) ?? 0
-              const unpaired = cardsAfter % 2 === 1
+              const highlighted = cards[i].featured
               const saving = status === 'saving'
               return (
                 <SortableFrontPageCard key={it.id} id={it.id} name={productName(it)} disabled={saving || items.length < 2}>
@@ -225,12 +235,7 @@ export default function FrontPageConfig({ embedded = false }) {
                         </button>
                       )}
                     </div>
-                    {highlighted && (
-                      <p className={`mb-2 px-2 py-1 text-xs ${unpaired ? 'bg-amber-50 text-amber-800' : 'bg-ivory text-ink-60'}`}>
-                        {cardsAfter} standard {cardsAfter === 1 ? 'card follows' : 'cards follow'}
-                        {unpaired && ' · 1 unpaired'}
-                      </p>
-                    )}
+                    <PairingBadge card={cards[i]} />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button type="button" onClick={() => move(i, i - 1)} disabled={saving || i === 0}
                         className="p-1 rounded-none border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move earlier">

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
+import { frontPagePairing } from '../src/frontPagePairing.js'
 
 test('the buyer homepage opens featured tiles and only refreshes on a stale return', async t => {
   const scratch = await mkdtemp(join(tmpdir(), 'oc-featured-home-'))
@@ -130,6 +131,31 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   assert.deepEqual(calls,[
     '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
   ])
+})
+
+test('Marketing pairs only consecutive standard cards and flags the last card of each odd run', () => {
+  const items = [...'sssffssssfsf'].map((kind, i) => Object.freeze({ id: String(i), highlighted: kind === 'f' }))
+  const { cards, leadingCount } = frontPagePairing(Object.freeze(items), true)
+  const first = { featured: false, position: 1, unpaired: false }
+  const second = { featured: false, position: 2, unpaired: false }
+  const single = { featured: false, position: 1, unpaired: true }
+  assert.equal(leadingCount, 3)
+  assert.deepEqual(cards, [
+    first, second, single, { featured: true, count: 0 }, { featured: true, count: 4 },
+    first, second, first, second, { featured: true, count: 1 }, single, { featured: true, count: 0 },
+  ])
+})
+
+test('Marketing re-pairs after moves and feature changes, including automatic first and no features', () => {
+  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }, f = { id: 'f', highlighted: true }
+  const labels = (items, manual = true) => frontPagePairing(items, manual).cards.map(card =>
+    card.featured ? 'after:' + card.count : card.unpaired ? 'unpaired' : card.position)
+  assert.deepEqual(labels([]), [])
+  assert.deepEqual(labels([a, b, c], false), ['after:2', 1, 2])
+  assert.deepEqual(labels([a, b, c]), [1, 2, 'unpaired'])
+  assert.deepEqual(labels([a, b, f, c]), [1, 2, 'after:1', 'unpaired'])
+  assert.deepEqual(labels([a, f, b, c]), ['unpaired', 'after:2', 1, 2])
+  assert.deepEqual(labels([a, { ...f, highlighted: false }, b, c]), [1, 2, 1, 2])
 })
 
 test('front page reordering compares GIF preview values and still rejects stale edits', async t => {
