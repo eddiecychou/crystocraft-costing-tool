@@ -11,7 +11,7 @@ import { newFirst } from '../newArrivals'
 import CollectionBand from './CollectionBand'
 import { collectionProducts } from '../catalogueCollections'
 import FavHeart from './FavHeart'
-import LoadingBar from '../components/LoadingBar'
+import { CatalogueCategories, CatalogueEmpty, CatalogueStatus } from './CatalogueControls'
 import CardImageCarousel from '../components/CardImageCarousel'
 import useCataloguePagination from '../hooks/useCataloguePagination'
 
@@ -84,9 +84,9 @@ export default function FigurineShop({ profile }) {
   const [cat, setCat] = useCatalogueFilter('fs-cat', categories, filtersReady)
   const filtered = useMemo(() => {
     // A Shop-by collection narrows (and, for manual, orders) the base set.
+    const q = search.trim().toLowerCase()
     const base = coll ? collectionProducts(coll, items, 'range') : items
     const out = base.filter(s => {
-      const q = search.toLowerCase()
       const ms = !q || s.name?.toLowerCase().includes(q) || s.code?.toLowerCase().includes(q)
       const md = !designFilter || s.design_key === designFilter
       const mf = !formatFilter || s.format_code === formatFilter
@@ -131,15 +131,30 @@ export default function FigurineShop({ profile }) {
     return s.minNet === s.maxNet ? fmtMoney(s.minNet, cur) : `${fmtMoney(s.minNet, cur)}–${fmtMoney(s.maxNet, cur)}`
   }
 
-  if (error) return <p role="alert">{error} <button onClick={retry}>Retry</button></p>
+  if (loading || error) return <CatalogueStatus title="Crystocraft Range" error={error} retry={retry} />
+
+  function selectCategory(value) {
+    setColl(null)
+    setCat(value)
+    sessionStorage.setItem('fs-cat', value)
+  }
+
+  function clearFilters() {
+    selectCategory('')
+    setSearch('')
+    sessionStorage.removeItem('fs-search')
+    setStatusFilter('')
+    sessionStorage.removeItem('fs-status')
+    if (designFilter || formatFilter) clearMoqFilter()
+  }
+
   return (
     <div>
-      {loading && <LoadingBar />}
       <div className="mb-5">
         <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
         <h1 className="text-2xl md:text-3xl text-ink">Crystocraft Range</h1>
-        <p className="text-sm text-ink-60 mt-0.5">{filtered.length} designs</p>
-        {!loading && !error && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} range cards={filtered} products={products} profile={profile} rates={rates}/>}
+        <p className="text-sm text-ink-60 mt-0.5">{filtered.length} design{filtered.length === 1 ? '' : 's'}</p>
+        <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} range cards={filtered} products={products} profile={profile} rates={rates}/>
       </div>
       {!designFilter && !formatFilter && (
         <CollectionBand catalogue="range" products={items} active={coll}
@@ -164,19 +179,9 @@ export default function FigurineShop({ profile }) {
         </div>
       )}
       <div className="mb-5 space-y-4">
-        <input type="text" placeholder="Search name or code…" className="input w-full sm:max-w-xs"
+        <input type="search" aria-label="Search catalogue" placeholder="Search name or code…" className="input w-full sm:max-w-xs"
           value={search} onChange={e => { setSearch(e.target.value); sessionStorage.setItem('fs-search', e.target.value) }} />
-        <div>
-          <p className="label mb-1.5">Category</p>
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => { setColl(null); setCat(''); sessionStorage.setItem('fs-cat', '') }}
-              className={(coll ? false : cat === '') ? 'tag-active' : 'tag-clickable'}>All categories</button>
-            {categories.map(c => (
-              <button key={c} type="button" onClick={() => { setColl(null); setCat(c); sessionStorage.setItem('fs-cat', c) }}
-                className={(!coll && cat === c) ? 'tag-active' : 'tag-clickable'}>{c}</button>
-            ))}
-          </div>
-        </div>
+        <CatalogueCategories categories={categories} category={cat} collection={coll} onSelect={selectCategory} />
         {/* Lifecycle status filter — All / Made to Order / Retired Stock / Concept.
             Sold-out retired designs are filtered out of the list entirely. */}
         <div>
@@ -194,10 +199,7 @@ export default function FigurineShop({ profile }) {
         </div>
       </div>
       {filtered.length === 0 ? (
-        <div className="text-center py-16">
-          <p className="eyebrow text-ink-60 mb-1.5">No matches</p>
-          <p className="text-sm text-ink-60">No designs match your search or filters.</p>
-        </div>
+        <CatalogueEmpty filtered={!!(search.trim() || cat || coll || statusFilter || designFilter || formatFilter)} onClear={clearFilters} />
       ) : (
         <div className="mosaic-grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(s => (

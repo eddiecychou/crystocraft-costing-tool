@@ -13,15 +13,20 @@ export default function CustomerLayout({ children, profile }) {
   const location = useLocation()
   const cart = useCart()
   const fav = useFavourites()
-  // Desktop nav is a horizontal strip — keep the current section's tab
-  // visible instead of letting it sit scrolled off-screen.
-  const navRef = useRef(null)
-  useEffect(() => {
-    navRef.current?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ inline: 'center', block: 'nearest' })
-  }, [location.pathname])
-  // Mobile "More" sheet — close it on any route change.
   const [moreOpen, setMoreOpen] = useState(false)
+  const moreButton = useRef(null)
+  useEffect(() => {
+    if (!moreOpen) return
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setMoreOpen(false)
+        moreButton.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [moreOpen])
+  // Mobile "More" sheet — close it on any route change.
   useEffect(() => { setMoreOpen(false) }, [location.pathname])
   const customerId = profile?.customer_id || null
   // Hidden until proven otherwise — an empty Brand Portal tab is a dead
@@ -80,7 +85,7 @@ export default function CustomerLayout({ children, profile }) {
         {/* Desktop / tablet: the full horizontal strip. Hidden on mobile,
             which gets the bottom tab bar instead. */}
         <div className="relative max-w-6xl mx-auto hidden md:block">
-          <nav ref={navRef} className="buyer-nav no-scrollbar px-4 flex overflow-x-auto">
+          <nav className="buyer-nav px-4 flex flex-wrap">
             {nav.map(({ to, label, Icon, badge, end }) => (
               <NavLink key={to} to={to} end={end}
                 className={({ isActive }) =>
@@ -118,7 +123,7 @@ export default function CustomerLayout({ children, profile }) {
             <span className="text-2xs font-medium leading-none truncate max-w-full px-0.5">{short}</span>
           </NavLink>
         ))}
-        <button onClick={() => setMoreOpen(o => !o)}
+        <button ref={moreButton} aria-expanded={moreOpen} onClick={() => setMoreOpen(o => !o)}
           className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-2 min-h-[56px] transition-colors ${
  moreActive || moreOpen ? 'text-brand-600 bg-brand-50' : 'text-ink-70'}`}>
           <span className="relative">

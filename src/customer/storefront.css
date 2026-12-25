@@ -75,3 +75,16 @@
     .buyer-intro .btn-primary { min-height: 46px; font-size: .8rem; letter-spacing: .06em; margin-top: 1.15rem; }
   }
 }
+
+@media screen and (min-width: 768px) and (max-width: 1119px) {
+  .buyer-shop .buyer-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .buyer-shop .buyer-nav a {
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    padding: .5rem .25rem;
+  }
+}

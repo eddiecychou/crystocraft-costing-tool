@@ -326,3 +326,31 @@ test('product editors without pricing rights do not see the coverage filter', as
   await mount(s, '/', {}, { role: 'staff', modules: ['products'] })
   assert.doesNotMatch(host.textContent, /Needs pricing review|Portal pricing/)
 })
+
+for (const s of surfaces.filter(s => s.page.startsWith('customer'))) {
+  test(`${s.name}: pending catalogue never reports an empty result`, async () => {
+    fixtures.reset(fixtures.catalogueData(), { ready: false })
+    await mount(s)
+    assert.match(host.textContent, /Loading catalogue/)
+    assert.doesNotMatch(host.textContent, /No matches|0 products|0 designs|No items/)
+    await act(async () => fixtures.publish())
+    assert.equal(ids(s).length, 24)
+  })
+
+  test(`${s.name}: mobile category and trimmed search persist until reset`, async () => {
+    await mount(s)
+    const picker = host.querySelector('label select')
+    await act(async () => {
+      picker.value = [...picker.options].find(option => option.textContent === s.category).value
+      picker.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    })
+    await search('  ' + s.term.toUpperCase() + '  ')
+    assert.deepEqual(ids(s), [...s.categoryMatch].sort())
+    assert.equal(sessionStorage.getItem(s.prefix + '-cat'), s.category)
+    await search('no-such-product-xyz')
+    await click('Clear search and filters')
+    assert.equal(ids(s).length, 24)
+    assert.equal(sessionStorage.getItem(s.prefix + '-cat'), '')
+    assert.equal(sessionStorage.getItem(s.prefix + '-search'), null)
+  })
+}
