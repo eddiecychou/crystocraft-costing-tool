@@ -153,3 +153,7 @@ After English publication, all 12 Traditional Chinese descriptions reverted to e
 - alts-ko · UMXADZXbbH2W3WDyOeWz
 - alts-ru · Nm2Ebf1mQwnaJQYFxNiG
 - alts-de · L17qTwg6KgjYsCvYxIVr
+
+## Public catalogue · 25 December 2026
+
+[Storefront changes and rollback notes](STORE-FRONT-UX-20261225.md) cover the Cool Charcoal styles, product cards, enquiry actions and the compact Corporate Gifts header on later pages. The one-off header file starts with SHA-256 732f5176. The bulk publishing pause remains in place.

@@ -43,3 +43,9 @@ Links into `outputs/` point to local working evidence. The committed registers r
 - Follow localized internal links to the expected product or blog in the same language. Test the quote destination or guest cart path appropriate to the listing. For a quote-only product, verify the localized enquiry action and absence of checkout controls. For a retail product, check the available selections and cart action without placing an order.
 - If WordPress readback is correct and the public response is stale, refresh the affected Elementor and host cache entries. Recheck the ordinary public URL. Resolve a site link issue using the exact destination post, product or translation ID. Record 404s and the evidence for any proposed redirect.
 - Record the batch ID, final WordPress IDs and URLs, public verification timestamp, photo and link checks, unresolved items, and the receipt path. Keep supplier pricing, private client media, credentials, and raw editor payloads out of this directory.
+
+## 25 December handoff
+
+- [Storefront design, product cards, stock, video and release checks](STORE-FRONT-UX-20261225.md)
+- [Mixed session index, including the separate OC release](../docs/reviews/SESSION-20261225.md)
+- [Hosting observations and pending decisions in Traditional Chinese](SESSION-20261224-25-HK.md)

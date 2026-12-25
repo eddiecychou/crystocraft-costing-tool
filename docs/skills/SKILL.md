@@ -742,3 +742,7 @@ shipping.saveOrderWithLines (one header/lines batch after a successful line read
 Pending is not success: await acknowledgement before registry follow-up/navigation;
 a late failure must remain visible. Existing lines-only and creation APIs remain.
 [Behavior, fictional/SDK tests and release limits](../plans/V8.20-SHIPPING-LIFECYCLE-FIX.md).
+
+### 25 December cross-project handoff
+
+See [session index](../reviews/SESSION-20261225.md) for the separate OC catalogue, public website, hosting, video, finance, inventory and outreach workstreams. For a WordPress category change, read [WPML catalogue](WPML-CATALOGUE.md) and [website pacing](../../SEO/WEBSITE-PACING.md) before testing or publication.

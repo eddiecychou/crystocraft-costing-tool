@@ -1998,3 +1998,9 @@ See [Russian rollout checks](../../SEO/RUSSIAN-PILOT.md). DeepSeek Workbench ref
 - Compare host counters over aligned windows and check for pool restarts. Keep test delays separate from visitor timings. Record reseller terms separately from public estimates.
 
 The cart test helpers and pacing scripts referenced in the handoff are local to the original working copy and excluded from this documentation release.
+
+## 25 December 2026 · Storefront and buyer catalogue
+
+A working page number does not demonstrate header parity. A page-one-only template guard and a required description both hid the corporate banner on later pages. Check the markup and compare translated destinations. First-page and paginated cache entries age independently. See [category checks](WPML-CATALOGUE.md) and [release evidence](../../SEO/STORE-FRONT-UX-20261225.md).
+
+On the buyer portal, distinguish a failed request from zero matches. Test whitespace, long filters and tablet access with fictional buyer roles. For recovery and evidence see [the session index](../reviews/SESSION-20261225.md).

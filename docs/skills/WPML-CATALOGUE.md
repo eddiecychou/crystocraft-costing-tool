@@ -28,3 +28,11 @@ If DSH stops after claiming a batch, preserve its ID, item indexes and receipts.
 - Check cache refresh results and perform ordinary public GETs. A missing refresh status requires a direct read. Compare gallery sequence with English, including repeated markup. Verify equivalent WPML media by file and checksum.
 - Localize customer-facing labels separately from saved option values. Test the actual template with and without an explicit product argument. Restrict display filters to the approved ID, language, WPML family and attribute. Verify the selected variation, price, availability and submitted value in rendered HTML. Distinguish this from a completed order.
 - Exercise every selector choice at desktop and mobile widths. Check playback, pause, image decoding, overflow, sorting and stock. Compare protected records again. Report verified results to OC. Save a public URL register, release receipts, exceptions and rollback instructions. Keep private backups and raw admin responses out of the repo.
+
+## Paginated category checks · December 2026
+
+Compare the first, second and a deep page. WordPress may omit the term description on later pages even with the same heading. Check the actual hero, links and tiles, not just a shared heading class or CSS marker. Scope a compact variant to the translated parent term. Do not let it replace unrelated category banners or product videos. Reuse the page-one translations, destinations, image sources and alt text. Preserve one H1, ordering, results, card permissions and the active page.
+
+Check the public HTML, compiled assets and interactive state separately. Compare the shortcuts with page one in each locale. Verify actual image decode, focus order, 44 px targets and grid edges. Test 360, 768 and 1440 px plus 320 px for long labels. Scope selectors to the product list because header navigation also uses cc-grid. Disable smooth scrolling for screenshot measurements and wait for fonts, images and layout. A missing local image is not proof of a broken public image. Verify on the intended host. Keep preview, staged, public and cached responses distinct.
+
+See the [December storefront record](../../SEO/STORE-FRONT-UX-20261225.md) for one-off handling and evidence. A future change needs its own publication approval.
