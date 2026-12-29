@@ -20,7 +20,7 @@ export function saveCorporateGroup(db, product, choices, next) {
         throw new Error('Versions changed. Reload before editing the group.')
       if (retained) {
         const expected = id === product.id ? product : choices.find(p => p.id === id)
-        if (!expected || !visibleCorporate(live) || !product.category || live.category !== product.category ||
+        if (!expected || (!wasMember && !visibleCorporate(live)) || !product.category || live.category !== product.category ||
             live.name !== expected.name) throw new Error('These products changed. Reload to check availability before linking.')
       }
       tx.update(refs[i], { portal_group: retained ? next : deleteField() })

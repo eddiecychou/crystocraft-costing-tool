@@ -10,6 +10,7 @@ export default async req => {
     const db = getFirestore()
     return await createCustomerCatalogueHandler({ ...customerDependencies(db, getAuth()),
       load: (id, uid, priced, options) => loadCorporateCatalogue(db, id, uid, priced, options),
+      loadDisplay: async () => (await db.doc('catalogue_display/corporate').get()).data(),
       loadBrandedImages: id => loadCorporateBrandedImages(db, id),
       loadFeaturedProducts: (corporate, rangeIds, profile) => loadFeaturedProducts(db, corporate, rangeIds, profile),
       hasBrandedImages: id => hasCorporateBrandedImages(db, id),

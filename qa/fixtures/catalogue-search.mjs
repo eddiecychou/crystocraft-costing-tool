@@ -8,7 +8,7 @@ export function reset(next, options = {}) {
   if (listeners.size) throw Error('Previous catalogue subscription was not cleaned up')
   data = next; ready = options.ready !== false; reads.length = 0; crystalQueries.length = 0
 }
-const snapshot = path => ({ docs: (data[path] || []).map(({ id, ...value }) => ({ id, data: () => value })) })
+const snapshot = path => path === 'catalogue_display/corporate' ? {data:()=>data.display} : ({ docs: (data[path] || []).map(({ id, ...value }) => ({ id, data: () => value })) })
 export function publish(next = data) {
   data = next; ready = true
   for (const [cb, path] of listeners) cb(snapshot(path))

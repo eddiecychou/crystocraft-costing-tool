@@ -2,12 +2,13 @@ import { coverageLabel, HIDDEN, PUBLISHED } from '../domain/corporateCoverage'
 import CorporateCardPrices from '../components/CorporateCardPrices'
 import { optionPrices } from '../domain/corporateOptions'
 import { DEFAULT_MARKUP } from '../pricingCore'
-import { completeGroups } from '../domain/corporateGroup'
+import { catalogueCards, coverFor, displayPlan } from '../domain/corporateDisplay'
+import CorporateDisplayEditor from '../components/CorporateDisplayEditor'
 import { visibleCorporate, publishedBasis } from '../domain/corporatePublication'
-import { useCan } from '../access'
+import { useCan, useRole } from '../access'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { collection, query, orderBy, onSnapshot, getDocs } from 'firebase/firestore'
+import { doc, collection, query, orderBy, onSnapshot, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Link } from 'react-router-dom'
 import { CATEGORIES, PRODUCT_STATUSES, productStatusOf } from '../constants'
@@ -18,21 +19,6 @@ import { buildCardImages } from '../cardImages'
 import useInViewOnce from '../hooks/useInViewOnce'
 
 const PAGE_SIZE = 24
-
-// Keep the first position in catalogue order, but use the configured cover.
-// Validate before filtering so a match on a secondary version opens that record.
-function catalogueCards(products) {
-  const groups = new Map(products.map(p => [p.id, p.portal_group]))
-  const byMember = new Map()
-  for (const { group, members } of completeGroups(products.filter(visibleCorporate), groups)) {
-    const card = {
-      title: group.title,
-      rows: members.map((product, i) => ({ product, label: group.labels[i] })),
-    }
-    for (const member of members) byMember.set(member.id, card)
-  }
-  return [...new Set(products.map(product => byMember.get(product.id) || { rows: [{ product }] }))]
-}
 
 // One loader per product for this visit. Filter changes may unmount the
 // card while the read is pending. Share that read and discard failed loads.
@@ -87,6 +73,14 @@ export default function Products() {
     }
   }, [loading, products])
 
+  const admin = useRole() === 'admin'
+  const [display,setDisplay] = useState(null)
+  const [editing,setEditing] = useState(false)
+  const [saved,setSaved] = useState(false)
+  const [displayError,setDisplayError] = useState(false)
+  useEffect(() => onSnapshot(doc(db,'catalogue_display','corporate'),
+    snap => setDisplay(snap.data() || {}), () => setDisplayError(true)), [])
+  const plan = useMemo(()=>displayPlan(display),[display])
   const can = useCan()
   const canPrice = can('pricing')
   const [needsPricing, setNeedsPricing] = useState(() => sessionStorage.getItem('pf-needs-pricing') === '1')
@@ -103,7 +97,7 @@ export default function Products() {
     return { published, labels, review }
   }, [products, canPrice])
 
-  const cards = useMemo(() => catalogueCards(products), [products])
+  const cards = useMemo(() => catalogueCards(products, plan), [products, plan])
   const term = search.trim().toLowerCase()
   const filtered = cards.map(({ title, rows }) => ({
     title,
@@ -114,7 +108,11 @@ export default function Products() {
       return !term || [p.name, title, label].some(s => s?.toLowerCase().includes(term))
     }),
   })).filter(card => card.rows.length)
-  const visible = filtered.slice(0, visibleCount)
+  const visible = filtered.slice(0, visibleCount).map(card => {
+    const cover = coverFor(card.rows.map(r=>r.product),plan)
+    // Keep the image and its detail link together. Never mutate the saved version order.
+    return { ...card, rows:card.rows.slice().sort((a,b)=>Number(b.product === cover)-Number(a.product === cover)) }
+  })
 
   useEffect(() => {
     if (!filtersMounted.current) { filtersMounted.current = true; return }
@@ -122,17 +120,26 @@ export default function Products() {
     sessionStorage.setItem('pf-visible', String(PAGE_SIZE))
   }, [search, filterCat, filterStatus, needsPricing])
 
+  if (editing && admin && !displayError) return <CorporateDisplayEditor cards={cards} plan={plan}
+    revision={display?.revision ?? 0} close={didSave=>{ setSaved(didSave); setEditing(false) }}/>
+
   return (
     <div className="p-6">
+      {saved && <p role="status" className="text-sm mb-3">Catalogue display saved.</p>}
+      {displayError && <p role="alert" className="text-sm mb-3">Could not load display order. Reload to try again.</p>}
       {loading && <LoadingBar />}
 
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
         <div>
           <h1 className="text-xl md:text-2xl text-ink">Products</h1>
           <p className="text-sm text-ink-60 mt-0.5">{cards.length === products.length ? `${products.length} items in catalogue` :
             `${cards.length} cards · ${products.length} product records`}</p>
         </div>
-        <Link to="/products/new" className="btn-primary text-sm">+ New</Link>
+        <div className="flex gap-2">
+          {admin && <button className="btn-secondary text-sm" disabled={!display || displayError || loading || !cards.length}
+            onClick={()=>setEditing(true)}>Display order</button>}
+          <Link to="/products/new" className="btn-primary text-sm">+ New</Link>
+        </div>
       </div>
 
       {coverage && !loading && (
@@ -179,7 +186,7 @@ export default function Products() {
           {visible.map(({ title, rows }) => (
             <article className="card overflow-hidden flex flex-col hover:border-brand-300" key={rows[0].product.id}>
               {rows.map(({ product, label }, i) => (
-                <ProductCard key={product.id} product={product} coverage={coverage?.labels.get(product.id)}
+                <ProductCard key={product.id} product={product} coverage={coverage?.labels.get(product.id) ?? (!visibleCorporate(product) ? HIDDEN : null)}
                   title={title} label={label} secondary={i > 0} />
               ))}
             </article>

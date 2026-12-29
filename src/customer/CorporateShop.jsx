@@ -18,7 +18,7 @@ const PAGE_SIZE = 24
 
 export default function CorporateShop({ profile }) {
   const { data, loading, error, retry } = useCustomerCatalogue(profile)
-  const products = useMemo(() => [...(data?.products || [])].sort((a, b) => newFirst(a, b) || (a.name || '').localeCompare(b.name || '')), [data])
+  const products = useMemo(() => data?.ordered ? data.products : [...(data?.products || [])].sort((a, b) => newFirst(a, b) || (a.name || '').localeCompare(b.name || '')), [data])
   const filtersReady = !loading && !error
   // Filters persist across a detail visit so returning keeps your search/category.
   const [search, setSearch] = useState(() => sessionStorage.getItem('cs-search') || '')

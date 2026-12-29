@@ -293,7 +293,13 @@ test('OC collapses only complete groups and keeps exact version links, filters a
   await click('Needs pricing review')
   assert.deepEqual(links().map(a => a.getAttribute('href')), ['/products/solo','/products/case'])
   await click('Needs pricing review')
-  for (const change of [{active:false},{status:'retired'},{category:'Other'},
+  for (const change of [{active:false},{status:'retired'}]) {
+    await act(async()=>fixtures.publish({products:[{...products[0],...change},products[1],products[2]]}))
+    assert.deepEqual(ids(s),['solo'])
+    assert.equal(links().length,3)
+    assert.match(host.textContent,/Hidden from portal/)
+  }
+  for (const change of [{category:'Other'},
     {portal_group:{...group,title:'Another'}},{portal_group:null}]) {
     await act(async()=>fixtures.publish({products:[products[0],products[1],{...products[2],...change}]}))
     assert.deepEqual(ids(s),['case','kit','solo'])
@@ -302,7 +308,7 @@ test('OC collapses only complete groups and keeps exact version links, filters a
   assert.deepEqual(ids(s),['kit','solo'])
   await act(async()=>fixtures.publish(data))
   assert.deepEqual(ids(s),['kit'])
-  assert.deepEqual(fixtures.reads,['products'])
+  assert.deepEqual(fixtures.reads,['products','catalogue_display/corporate'])
 })
 
 test('Corporate pricing review intersects search, excludes hidden items and reads no private roster', async () => {
@@ -354,3 +360,35 @@ for (const s of surfaces.filter(s => s.page.startsWith('customer'))) {
     assert.equal(sessionStorage.getItem(s.prefix + '-search'), null)
   })
 }
+
+test('Display order previews pins, version visibility and covers, cancels without writing and rejects a stale tab',async()=>{
+  const s=surfaces.find(s=>s.page==='adminCorp')
+  const group={title:'Wallet',ids:['fabric','rock'],labels:['Fabric','Rock']}
+  const products=[{id:'other',name:'Other'},...group.ids.map(id=>({id,name:id,category:'Tech',portal_group:group,heroImage:id+'.jpg'}))]
+  fixtures.reset({products})
+  await mount(s)
+  await click('Display order')
+  const press=async label=>act(async()=>host.querySelector('button[aria-label="'+label+'"]').click())
+  const first=()=>host.querySelector('li').textContent
+  assert.match(first(),/Other/)
+  await press('Move Wallet up')
+  assert.match(first(),/Wallet/)
+  await press('Move Wallet down')
+  await press('Pin Wallet')
+  assert.match(first(),/Wallet/)
+  await act(async()=>{
+    const cover=host.querySelector('select')
+    cover.value='rock'
+    cover.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  assert.equal(host.querySelector('li img').getAttribute('src'),'rock.jpg')
+  await act(async()=>host.querySelectorAll('li input')[1].click())
+  assert.equal(host.querySelector('li img').getAttribute('src'),'fabric.jpg')
+  await act(async()=>fixtures.publish({products,display:{revision:2,order:['other','fabric','rock'],covers:['rock']}}))
+  assert.match(host.querySelector('[role="alert"]').textContent,/Catalogue changed/)
+  assert.ok([...host.querySelectorAll('button')].find(el=>el.textContent==='Save order').disabled)
+  await click('Cancel')
+  assert.deepEqual(cards(s).map(el=>el.id),['product-card-other','product-card-rock'])
+  await mount(s,'/',{},{role:'staff',modules:['products']})
+  assert.doesNotMatch(host.textContent,/Display order/)
+})

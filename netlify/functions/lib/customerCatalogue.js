@@ -1,4 +1,5 @@
 import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { displayPlan, orderForBuyer, catalogueLayout } from '../../../src/domain/corporateDisplay.js'
 import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
 import { optionPrices } from '../../../src/domain/corporateOptions.js'
 import { effectiveMarkup } from '../../../src/pricingCore.js'
@@ -93,7 +94,10 @@ export function createCustomerCatalogueHandler(deps) {
       if (url.searchParams.get('range') === '1')
         return privateJson({ products: await deps.loadRange(id, ctx.profile) })
       if (view === 'proposal' && !id) return privateJson({ error: 'Choose a product.' }, 400)
-      const records = await deps.load(id, ctx.uid, view !== 'proposal', { groupDetail: view === 'products', sensitive: viewer.sensitive })
+      const plan = displayPlan(!id && view === 'products' ? await deps.loadDisplay?.() : null)
+      const records = await deps.load(id, ctx.uid, view !== 'proposal', {
+        groupDetail: view === 'products', sensitive: viewer.sensitive, ...(plan.order.length ? { plan } : {}),
+      })
       let products = records.map(({ product, images, price }) => projectCorporateProduct(product, images, price, viewer))
         .filter(Boolean)
       if (view === 'products') {
@@ -104,14 +108,19 @@ export function createCustomerCatalogueHandler(deps) {
       if (view === 'proposal') return privateJson({ products: products.map(
         ({ id, name, status, active, heroImage, images }) => ({ id, name, status, active, heroImage, images })
       ) })
-      if (view === 'products') return privateJson({ products })
+      if (view === 'products') {
+        if (id) return privateJson({ products })
+        const positions = new Map(records.filter(r=>r.position != null).map(r=>[r.product.id,r.position]))
+        const sorted = orderForBuyer(products, plan, positions)
+        return privateJson({ products: sorted, ...(plan.order.length && { ordered: true }) })
+      }
       return privateJson({ products, featured: await loadFeaturedSelection(deps, ctx, viewer, products) })
     } catch (e) { return privateJson({ error: e.status ? e.message : 'Catalogue could not load. Please try again.' }, e.status || 503) }
   }
 }
 const imageFields = ['file_url', 'caption', 'visibility', 'is_hero', 'sort_order', 'branded_for_customer_id']
 
-export async function loadCorporateCatalogue(db, id, uid, priced = true, { groupDetail = true, sensitive = true } = {}) {
+export async function loadCorporateCatalogue(db, id, uid, priced = true, { groupDetail = true, sensitive = true, plan } = {}) {
   const docs = id ? [await db.doc('products/' + id).get()] : (await db.collection('products').get()).docs
   // Only a direct detail visit needs peers. Never follow chains or use another buyer's prices.
   if (id && groupDetail && priced && docs[0].exists && visibleCorporate(docs[0].data())) {
@@ -119,10 +128,11 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true, { group
     if (validGroup(group, id)) {
       const refs = group.ids.filter(pid => pid !== id).map(pid => db.doc('products/' + pid))
       const peers = await db.getAll(...refs)
-      if (peers.length === refs.length && peers.every(d => d.exists && visibleCorporate(d.data()) &&
+      if (peers.length === refs.length && peers.every(d => d.exists &&
           sameGroup(group, d.data().portal_group))) docs.push(...peers)
     }
   }
+  const {groups: groupsById, positions} = catalogueLayout(docs, plan)
   const results = []
   const automatic = []
   // Keep gallery reads bounded. Pricing needs only the publication already
@@ -130,10 +140,11 @@ export async function loadCorporateCatalogue(db, id, uid, priced = true, { group
   for (let i = 0; i < docs.length; i += 20) {
     const visible = docs.slice(i, i + 20).filter(d => d.exists && visibleCorporate(d.data()))
     const batch = await Promise.all(visible.map(async d => {
-      const product = { ...d.data(), id: d.id }
+      const product = { ...d.data(), id: d.id, portal_group: groupsById.get(d.id) }
       const gallery = id && id !== d.id && !sensitive
         ? { docs: [] } : await d.ref.collection('images').select(...imageFields).get()
       const record = {
+        ...(positions.size ? {position:positions.get(d.id)} : {}),
         product, images: gallery.docs.map(im => ({ ...im.data(), id: im.id })), price: undefined,
       }
       const publication = priced && portalPublication(product)

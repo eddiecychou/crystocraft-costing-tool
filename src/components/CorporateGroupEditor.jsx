@@ -41,7 +41,7 @@ export default function CorporateGroupEditor({ product, onSaved }) {
     const snapshot = await getDocsFromServer(query(collection(db, 'products'), where('category', '==', product.category)))
     setChoices(snapshot.docs.map(d => ({ ...d.data(), id: d.id }))
       .filter(p => p.id !== product.id && (!p.portal_group || current?.ids.includes(p.id)) &&
-        visibleCorporate(p) && validGroupId(p.id))
+        (visibleCorporate(p) || current?.ids.includes(p.id)) && validGroupId(p.id))
       .sort((a,b) => (a.name || '').localeCompare(b.name || '')))
     setTitle(current?.title || product.name || '')
     setRows(current ? current.ids.map((id,i) => ({ id, label: current.labels[i] })) : [{ id: product.id, label: '' }, blank()])
@@ -59,7 +59,7 @@ export default function CorporateGroupEditor({ product, onSaved }) {
 
   return <section className="card p-5 mb-4 space-y-3 text-sm">
     <h2 className="text-ink">Portal versions</h2>
-    <p className="text-xs text-ink-60">One card for up to {MAX_VERSIONS} products in this category. The first supplies the cover photo. Each keeps its own photos, quantity breaks and buyer prices. Changes appear immediately.</p>
+    <p className="text-xs text-ink-60">One card for up to {MAX_VERSIONS} products in this category. The first visible version supplies the cover unless you choose another in Corp Gifts → Display order. Each keeps its own photos, quantity breaks and buyer prices. Changes appear immediately.</p>
     {choices === null ? <>
       {current && <>
         <p className="font-medium">{current.title}</p>

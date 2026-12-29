@@ -1,0 +1,81 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { catalogueCards, coverFor, displayPlan } from '../src/domain/corporateDisplay.js'
+import { versionCards } from '../src/domain/corporateGroup.js'
+import { createCustomerCatalogueHandler, loadCorporateCatalogue } from '../netlify/functions/lib/customerCatalogue.js'
+
+const group = { title:'Wallet', ids:['fabric','rock','plain'], labels:['Fabric','Fine Rock','Plain'] }
+const variants = group.ids.map(id=>({id,name:'Wallet '+id,category:'Tech',portal_group:group}))
+const plan = displayPlan({ order:['last',...group.ids], pinned:group.ids, covers:['rock'] })
+const single = id => ({id,category:'Tech',name:id})
+const ids = items => items.map(p=>p.id)
+
+async function visit(products, display=plan, detail='', sensitive=false) {
+  const gallery = []
+  const docs = products.map(p=>({
+    id:p.id, exists:true, data:()=>p,
+    ref:{collection:()=>({select:()=>({get:async()=>{
+      gallery.push(p.id)
+      return {docs:[{id:'image',data:()=>({file_url:p.id+'.jpg',visibility:p.private ? 'internal':'public'})}]}
+    }})})},
+  }))
+  const db = { collection:()=>({get:async()=>({docs})}),
+    doc:path=>({get:async()=>docs.find(d=>d.id===path.slice(9))}), getAll:(...refs)=>Promise.all(refs.map(r=>r.get())) }
+  const handler = createCustomerCatalogueHandler({
+    verifyToken:async()=>({uid:'buyer'}), getProfile:async()=>({role:'customer',status:'approved',customer_id:'ours',sensitive}),
+    getCustomer:async()=>({sensitive}), loadDisplay:async()=>display,
+    load:(...args)=>loadCorporateCatalogue(db,...args),
+  })
+  const response = await handler(new Request('https://example.test/?view=products'+(detail?'&id='+detail:''),{headers:{Authorization:'Bearer fictional'}}))
+  assert.equal(response.status,200)
+  const data = await response.json()
+  assert.doesNotMatch(JSON.stringify(data),/pinned|covers|position|portal_group|revision|SECRET/)
+  return {...data,gallery,cards:versionCards(data.products,data.products)}
+}
+
+test('Pinned group leads both lists, distinct cover and version order, new cards after pins',async()=>{
+  const rows = [single('last'),single('new'),...variants,{...single('newest'),createdAt:{toMillis:()=>123}}]
+  const staff = catalogueCards([rows.at(-1),...rows.slice(0,-1)],plan)
+  assert.deepEqual(staff.map(c=>c.rows[0].product.id),['fabric','newest','new','last'])
+  assert.equal(coverFor(variants,plan).id,'rock')
+  const {cards,ordered} = await visit(rows)
+  assert.equal(ordered,true)
+  assert.deepEqual(ids(cards),['rock','newest','new','last'])
+  assert.deepEqual(ids(cards[0].versions),group.ids)
+  assert.equal(cards[0].heroImage,'rock.jpg')
+  assert.deepEqual(ids(versionCards([cards[3],cards[0]],cards)),['last','rock'])
+})
+test('One hidden version retains its staff link and is absent from buyer galleries, list and details',async()=>{
+  const rows = variants.map(p=>p.id==='rock' ? {...p,active:false,name:'SECRET'} : p)
+  assert.equal(catalogueCards(rows,plan)[0].rows.length,3)
+  assert.equal(coverFor(rows,plan).id,'fabric')
+  for (const detail of ['','plain','rock']) {
+    const page = await visit(rows,plan,detail)
+    assert.doesNotMatch(JSON.stringify(page),/rock|Fine Rock/i)
+    if (detail==='rock') assert.deepEqual(page.products,[])
+    else assert.deepEqual(ids(page.products[0].versions),['fabric','plain'])
+  }
+})
+test('A wallet pair with only Fine Rock visible remains one card and never exposes Fabric',async()=>{
+  const pair = {...group,ids:group.ids.slice(0,2),labels:group.labels.slice(0,2)}
+  const rows = variants.slice(0,2).map(p=>({...p,portal_group:pair,active:p.id==='rock'}))
+  const staff = catalogueCards(rows,plan)
+  assert.equal(staff.length,1)
+  assert.equal(staff[0].rows.length,2)
+  assert.equal(coverFor(rows,plan).id,'rock')
+  const page = await visit(rows)
+  assert.deepEqual(ids(page.cards),['rock'])
+  assert.doesNotMatch(JSON.stringify(page),/fabric|versions/i)
+  assert.deepEqual((await visit(rows.map(p=>({...p,active:false})))).products,[])
+})
+test('No sorting metadata before first save, broken groups split and private covers cannot leak',async()=>{
+  assert.equal((await visit(variants,null)).ordered,undefined)
+  const rows = variants.map(p=>p.id==='rock'?{...p,private:true}:p)
+  const page = await visit(rows)
+  assert.equal(page.cards[0].id,'fabric')
+  assert.doesNotMatch(JSON.stringify((await visit(rows,plan,'',true)).products),/rock.jpg|cover_id/)
+  for (const broken of [variants.slice(1),[{...variants[0],category:'Other'},...variants.slice(1)]]) {
+    assert.equal(catalogueCards(broken,plan).length,broken.length)
+    assert.equal((await visit(broken)).cards.length,broken.length)
+  }
+})

@@ -30,8 +30,10 @@ async function bundle(version) {
       b.onResolve({filter:/^(firebase\/firestore|\.\.\/firebase)$/},a=>({path:a.path,namespace:'fixture'}))
       b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
         export const db={},collection=(_, ...path)=>path.join('/'),query=path=>path,orderBy=()=>null
+        export const doc=collection,runTransaction=()=>{throw Error('Unexpected write')}
         const snapshot=rows=>({docs:rows.map(({id,...row})=>({id,data:()=>row}))})
         export function onSnapshot(path,cb){
+          if(path==='catalogue_display/corporate'){cb({data:()=>undefined});return ()=>{}}
           window.publish=(rows,ids)=>cb({...snapshot(rows),docChanges:()=>ids.map(id=>({doc:{id}}))})
           window.fixture(path).then(rows=>{window.rows=rows;window.publish(rows,rows.map(r=>r.id))})
           return ()=>{}

@@ -21,6 +21,7 @@ import {
   doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc, deleteField, updateDoc, serverTimestamp, writeBatch,
 } from 'firebase/firestore'
 import { ref as storageRef, uploadString } from 'firebase/storage'
+import { saveDisplay } from '../src/corporateDisplaySave.js'
 import { publishRangeCosting, setRangeCostingHold } from '../src/rangePersistence.js'
 
 const PROJECT = process.env.FIREBASE_TEST_PROJECT || 'crystocraft-rbac-test'
@@ -114,6 +115,33 @@ await ok('admin write settings/pricing_groups', assertSucceeds(setDoc(doc(admin,
 await ok('admin create marketing backup', assertSucceeds(setDoc(doc(admin, 'product_marketing_history/run_p1'), { product_id: 'p1', previous_description: 'Old copy' })))
 await ok('admin read marketing backup', assertSucceeds(getDoc(doc(admin, 'product_marketing_history/run_p1'))))
 await ok('admin DENIED overwrite marketing backup', assertFails(setDoc(doc(admin, 'product_marketing_history/run_p1'), { previous_description: 'Changed' })))
+
+const cardPath = 'catalogue_display/corporate'
+const cardPlan = { order:['a','b'], pinned:['a'], covers:['b'], revision:1 }
+await ok('admin sets display order', assertSucceeds(setDoc(doc(admin,cardPath),cardPlan)))
+await ok('stale display revision rejected', assertFails(setDoc(doc(admin,cardPath),cardPlan)))
+await ok('reject unknown pins', assertFails(updateDoc(doc(admin,cardPath),{revision:2,pinned:['c']})))
+await ok('reject duplicate IDs', assertFails(updateDoc(doc(admin,cardPath),{revision:2,order:['a','a','b']})))
+await ok('staff reads order', assertSucceeds(getDoc(doc(supply,cardPath))))
+await ok('staff cannot sort', assertFails(updateDoc(doc(supply,cardPath),{revision:2})))
+await ok('customer cannot read raw IDs', assertFails(getDoc(doc(cust,cardPath))))
+await ok('admin reorders', assertSucceeds(updateDoc(doc(admin,cardPath),{revision:2,order:['b','a']})))
+
+const walletGroup = { title:'Wallet', ids:['fabric','rock'], labels:['Fabric','Rock'] }
+const wallets = walletGroup.ids.map(id=>({id,name:id,category:'Accessories',active:true,portal_group:walletGroup}))
+for (const {id,...data} of wallets) await setDoc(doc(admin,'products',id),data)
+const layout = [{pinned:true,cover:'rock',rows:wallets.map(product=>({product,active:product.id==='rock'}))}]
+await ok('save linked visibility and order together', assertSucceeds(saveDisplay(admin,layout,2)))
+await ok('preserves original grouping and hides only Fabric', (async()=>{
+  const {id,...old} = wallets[0]
+  assert.deepEqual((await getDoc(doc(admin,'products',id))).data(),{...old,active:false})
+  assert.equal((await getDoc(doc(admin,'products','rock'))).data().active,true)
+  assert.deepEqual((await getDoc(doc(admin,cardPath))).data(),{revision:3,order:['fabric','rock'],pinned:['fabric','rock'],covers:['rock']})
+})())
+await ok('reject stale display editor',assert.rejects(saveDisplay(admin,layout,2),/order changed/))
+await ok('reject stale visibility and preserve order',assert.rejects(saveDisplay(admin,layout,3),/version changed/))
+await ok('customer cannot update order',assertFails(updateDoc(doc(cust,cardPath),{revision:4})))
+for (const {id} of wallets) await deleteDoc(doc(admin,'products',id))
 
 // ---- staff(supply) ALLOWED — supply + catalogue keys --------------------
 await ok('supply read products',        assertSucceeds(getDoc(doc(supply, 'products/p1'))))

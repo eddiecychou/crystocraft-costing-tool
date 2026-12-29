@@ -651,6 +651,20 @@ service cloud.firestore {
     // reads are allow-listed to the customer-facing docs only; the cost docs
     // (pricing_groups markup %, crystal_unit_costs) open to `pricing` / the
     // supply side; everything else is the `settings` module (sensitive).
+    // Card order is private. Buyers get only their projected, sorted records.
+    match /catalogue_display/corporate {
+      allow get: if can('products');
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['order','pinned','covers','revision'])
+        && request.resource.data.order is list && request.resource.data.order.size() <= 10000
+        && request.resource.data.pinned is list && request.resource.data.covers is list
+        && request.resource.data.order.toSet().size() == request.resource.data.order.size()
+        && request.resource.data.order.hasAll(request.resource.data.pinned)
+        && request.resource.data.order.hasAll(request.resource.data.covers)
+        && request.resource.data.revision is int
+        && request.resource.data.revision == (resource == null ? 1 : resource.data.revision + 1);
+    }
+
     match /settings/{docId} {
       allow read: if isAdmin()
         || can('settings')

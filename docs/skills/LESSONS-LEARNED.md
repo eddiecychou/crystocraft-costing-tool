@@ -1,5 +1,9 @@
 # Lessons Learned — the Error Log (CRITICAL)
 
+## Corporate Gifts · cover and visibility
+
+A hidden first member used to split the staff card. Check the full group before filtering. Keep hidden records available to staff, then build buyer labels and prices only for visible members. Store every member ID when ranking a group so changing its cover never moves it down the catalogue. Test a hidden preferred cover, a single visible member, zero visible members, sensitive photos and stale saves. See [Display order](../plans/V8.20-CORPORATE-PRODUCT-GROUPS.md).
+
 ## Rose video and Front Page
 
 **25 December 2026 · D0610-001, Crystal Fabric Rose.** The first Marketing card and the Range cover both needed the faster turn. The previous Red 360° GIF had its own gallery identity.

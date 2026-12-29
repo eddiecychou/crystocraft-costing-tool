@@ -51,5 +51,5 @@ export function attachVersions(products, groups, sensitive) {
 // Keep manual collections referencing any member, in the order of their first occurrence.
 export function versionCards(items, products) {
   const bases = new Map(products.map(p => [p.id, p]))
-  return [...new Set(items.map(p => bases.get(p.versions?.[0]?.id) || p))]
+  return [...new Set(items.map(p => bases.get(p.cover_id || p.versions?.[0]?.id) || p))]
 }
