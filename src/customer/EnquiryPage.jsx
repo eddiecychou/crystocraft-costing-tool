@@ -1,3 +1,4 @@
+import { RateNotice, usePortalRates } from './PortalRates'
 import { setAmount } from '../domain/setSelection'
 import { useEnquiryAvailability } from '../hooks/useCustomerAvailability'
 import { positiveWhole, quantityIssue, rangeOrderMode, remainingStock } from '../domain/enquiryQuantity'
@@ -12,7 +13,7 @@ import { Gem, Package, Trash2, ClipboardList, CheckCircle2, Plus, Minus } from '
 import { useCart, designGroupKey, formatGroupKey, formatCodeOf, designNumberOf } from './store'
 import { useFormatMoq } from '../formatMoq'
 import { RANGE_FORMAT_CODES } from '../constants'
-import { useRates, convertFromUSD, fmtMoney } from '../currency'
+import { convertFromUSD, fmtMoney } from '../currency'
 import {crystalEnquirySnapshot,CRYSTAL_UNITS} from '../domain/crystalProducts'
 import {validateCrystalEnquirySelections,uploadEnquiryDrawing} from '../crystalEnquiries'
 import SwatchPhoto from '../components/SwatchPhoto'
@@ -24,7 +25,6 @@ const FORMAT_LABEL = Object.fromEntries(RANGE_FORMAT_CODES.map(f => [f.code, f.l
 export default function EnquiryPage({ profile }) {
   const cart = useCart()
   const { moq: formatMoqMap, labels: formatLabels } = useFormatMoq()
-  const rates = useRates()
   const cur = profile?.base_currency || 'USD'
   const [drawing,setDrawing]=useState(null)
   const [drawingId,setDrawingId]=useState(()=>crypto.randomUUID())
@@ -38,6 +38,11 @@ export default function EnquiryPage({ profile }) {
   const range = useCustomerCatalogue(profile, null, true, hasRange)
   const items = saved.map(i => i.type === 'figurine' ? resolveRangeSelection(i, range.data?.products || []) : i)
     .filter(Boolean)
+  const fx = usePortalRates(profile, {
+    range: items.some(i => i.type === 'figurine' && i.customer_price_usd != null),
+    gifts: items.some(i => i.type === 'corporate' && i.set_tiers?.length),
+  })
+  const { rates } = fx
   const unavailable = saved.filter(i => !items.some(current => current.key === i.key))
 
   const rangeLines = items.filter(i => i.type === 'figurine')
@@ -78,7 +83,7 @@ export default function EnquiryPage({ profile }) {
   }, {})
 
   async function submit() {
-    if (!items.length || needsReview || sending) return
+    if (!fx.ready || !items.length || needsReview || sending) return
     setSending(true); setError('')
     const ownerUid = cart.uid
     function checkDraftOwner() {
@@ -186,6 +191,7 @@ export default function EnquiryPage({ profile }) {
       <h1 className="text-xl md:text-2xl mb-1">Enquiry <span className="text-ink-60 text-base">({items.length})</span></h1>
       <p className="text-sm text-ink-60 mb-5">Review your selection, add quantities and notes, then send us a request for quotation.</p>
 
+      <RateNotice fx={fx}/>
       {unavailable.map(i => <p className="mb-3" key={i.key}>This Range selection is no longer available.{' '}
         <button type="button" className="underline" onClick={() => cart.remove(i.key)}>Remove from enquiry</button></p>)}
       <div className="card divide-y divide-ivory-dark mb-5">
@@ -298,7 +304,7 @@ export default function EnquiryPage({ profile }) {
       <div className="card p-4 mb-5">
         <div className="flex items-center justify-between">
           <span className="text-sm text-ink-70">Estimated total <span className="text-ink-60">({cur})</span></span>
-          <span className="text-lg font-medium text-ink">{swatchOnly ? 'On quotation' : fmtMoney(total, cur)}</span>
+          <span className="text-lg font-medium text-ink">{!fx.ready ? '—' : swatchOnly ? 'On quotation' : fmtMoney(total, cur)}</span>
         </div>
         <p className="text-xs text-ink-60 mt-2">
           Ex-factory prices — freight not included.{' '}
@@ -316,7 +322,7 @@ export default function EnquiryPage({ profile }) {
       {error && <p role="alert" className="text-sm text-red-600 mt-2">{error}</p>}
 
       <div className="flex items-center gap-3 mt-4">
-        <button onClick={submit} disabled={sending || needsReview || unavailable.length > 0} className="btn-primary">
+        <button onClick={submit} disabled={!fx.ready || sending || needsReview || unavailable.length > 0} className="btn-primary">
           {sending ? 'Sending…' : 'Send enquiry'}
         </button>
         <button onClick={() => cart.clear()} className="text-sm text-ink-60 hover:text-ink">Clear list</button>

@@ -25,15 +25,16 @@ export const DEFAULT_RATES = { RMB: 1.09, USD: 7.78, EUR: 8.60, HKD: 1 }
 // number at all. fmtMoney() renders null as "—". See LESSONS-LEARNED L-35.
 export const fromHKD = (amountHKD, cur, rates) => {
   if (cur === 'HKD') return Number(amountHKD)
-  const rate = Number(rates?.[cur])
+  const rate = rates?.[cur]
   if (!Number.isFinite(rate) || rate <= 0) return null
   return Number(amountHKD) / rate
 }
 
 // Convert a USD amount into the target currency (USD -> HKD -> target).
 export const fromUSD = (amountUSD, cur, rates) => {
-  const hkd = Number(amountUSD) * (rates.USD || DEFAULT_RATES.USD)
-  return fromHKD(hkd, cur, rates)
+  if (cur === 'USD') return Number(amountUSD)
+  if (!Number.isFinite(rates?.USD) || rates.USD <= 0) return null
+  return fromHKD(Number(amountUSD) * rates.USD, cur, rates)
 }
 
 // Convert a USD (ex-factory base) amount into the customer's display currency,
@@ -57,8 +58,8 @@ export const convertFromHKD = (amountHKD, profile, rates) => {
   if (amountHKD == null) return null
   const fx = Number(profile?.fx_rate)
   if (Number.isFinite(fx) && fx > 0) {
-    const usd = Number(amountHKD) / (rates.USD || DEFAULT_RATES.USD)  // HKD → USD (pegged)
-    return usd * fx                                                   // USD → display (locked)
+    const usd = fromHKD(amountHKD, 'USD', rates)
+    return usd == null ? null : usd * fx
   }
   return fromHKD(amountHKD, customerCurrency(profile?.base_currency), rates)
 }

@@ -1,3 +1,4 @@
+import { RateNotice, usePortalRates } from './PortalRates'
 import { optionKey } from '../domain/corporateOptions'
 import { corporateCardRange } from './corporateCardRange'
 import { versionCards } from '../domain/corporateGroup'
@@ -7,7 +8,6 @@ import CatalogueDownload from './CatalogueDownload'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { Link } from 'react-router-dom'
 import { Package } from 'lucide-react'
-import { useRates } from '../currency'
 import { isNew, newFirst } from '../newArrivals'
 import CollectionBand from './CollectionBand'
 import { collectionProducts } from '../catalogueCollections'
@@ -26,7 +26,8 @@ export default function CorporateShop({ profile }) {
   const [coll, setColl] = useState(null)
   const [visibleCount, setVisibleCount] = useState(() => Number(sessionStorage.getItem('cs-visible')) || PAGE_SIZE)
   const filtersMounted = useRef(false)
-  const rates = useRates()
+  const fx = usePortalRates(profile, { gifts: true })
+  const { rates } = fx
   const byId = useMemo(() => new Map(products.map(p => [p.id, p])), [products])
   const sensitive = !!profile?.sensitive
 
@@ -96,7 +97,8 @@ export default function CorporateShop({ profile }) {
         <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
         <h1 className="text-2xl md:text-3xl text-ink">Corporate Gifts</h1>
         <p className="text-sm text-ink-60 mt-0.5">{filtered.length} product{filtered.length === 1 ? '' : 's'}</p>
-        <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} cards={filtered} products={products} profile={profile} rates={rates}/>
+        <RateNotice fx={fx}/>
+        {fx.ready && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} cards={filtered} products={products} profile={profile} rates={rates}/>}
       </div>
       <div className="bg-gold/10 border border-gold/40 text-ink-80 text-xs px-3 py-2 mb-5">
         Corporate gifts are made to order. Prices shown are indicative reference points only — final pricing varies
@@ -120,7 +122,7 @@ export default function CorporateShop({ profile }) {
       ) : (
         <div className="mosaic-grid auto-rows-fr grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(p => (
-            <CorpCard key={p.id} p={p} byId={byId} rates={rates} profile={profile}
+            <CorpCard pricingReady={fx.ready} key={p.id} p={p} byId={byId} rates={rates} profile={profile}
               images={imagesFor(p)} />
           ))}
         </div>
@@ -141,7 +143,7 @@ export default function CorporateShop({ profile }) {
   )
 }
 
-function CorpCard({ p, byId, rates, profile, images: initialImages }) {
+function CorpCard({ pricingReady, p, byId, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
   const sets = p.options?.filter(o=>o.packaging==='set')
   const [choice, choose] = useState('')
@@ -168,7 +170,7 @@ function CorpCard({ p, byId, rates, profile, images: initialImages }) {
         <p className="text-xs text-ink-60">{p.category}</p>
         <div className="mt-auto pt-2">
           <p className="text-sm font-medium text-ink tabular-nums [overflow-wrap:anywhere]">
-            {price ? <>{price}<span className="text-xs text-ink-60">{sets?.length?' / set':' / pc'}</span></> : 'Enquire for pricing'}
+            {!pricingReady ? "—" : price ? <>{price}<span className="text-xs text-ink-60">{sets?.length?' / set':' / pc'}</span></> : 'Enquire for pricing'}
           </p>
           <p className="text-xs text-ink-60 mt-0.5 min-h-4">{caption}</p>
           <p className="mt-2 border-t border-ivory-dark pt-2 text-xs text-brand-600 flex justify-between">

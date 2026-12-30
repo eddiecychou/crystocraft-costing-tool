@@ -1,3 +1,4 @@
+import { RateNotice, usePortalRates } from './PortalRates'
 import CatalogueDownload from './CatalogueDownload'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
@@ -5,7 +6,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Gem, X } from 'lucide-react'
 import { designNumber, brandLetter, galleryUrl, RANGE_FORMAT_CODES, RANGE_STATUS_CUSTOMER, RANGE_STATUSES, brandSortRank } from '../constants'
-import { useRates, convertFromUSD, fmtMoney } from '../currency'
+import { convertFromUSD, fmtMoney } from '../currency'
 import { useFormatMoq } from '../formatMoq'
 import { newFirst } from '../newArrivals'
 import CollectionBand from './CollectionBand'
@@ -36,7 +37,8 @@ export default function FigurineShop({ profile }) {
   const { labels: formatLabels } = useFormatMoq()
   const designFilter = params.get('design') ? normDesign(params.get('design')) : ''
   const formatFilter = params.get('format') || ''
-  const rates = useRates()
+  const fx = usePortalRates(profile, { range: true })
+  const { rates } = fx
   const cur = profile?.base_currency || 'USD'
 
   const net = usd => usd == null ? null : convertFromUSD(usd, profile, rates)
@@ -127,6 +129,7 @@ export default function FigurineShop({ profile }) {
   }
 
   const priceLabel = s => {
+    if (!fx.ready) return '—'
     if (s.minNet == null) return 'Enquire'
     return s.minNet === s.maxNet ? fmtMoney(s.minNet, cur) : `${fmtMoney(s.minNet, cur)}–${fmtMoney(s.maxNet, cur)}`
   }
@@ -154,7 +157,8 @@ export default function FigurineShop({ profile }) {
         <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
         <h1 className="text-2xl md:text-3xl text-ink">Crystocraft Range</h1>
         <p className="text-sm text-ink-60 mt-0.5">{filtered.length} design{filtered.length === 1 ? '' : 's'}</p>
-        <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} range cards={filtered} products={products} profile={profile} rates={rates}/>
+        <RateNotice fx={fx}/>
+        {fx.ready && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} range cards={filtered} products={products} profile={profile} rates={rates}/>}
       </div>
       {!designFilter && !formatFilter && (
         <CollectionBand catalogue="range" products={items} active={coll}

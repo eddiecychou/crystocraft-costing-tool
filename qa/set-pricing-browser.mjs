@@ -49,10 +49,10 @@ const snap=async(page,file)=>{
 let activePage
 try {
   await mkdir(output,{recursive:true})
-  for(const uid of ['staff','buyer','trade']){
+  for(const uid of ['staff','buyer','trade','fxbuyer']){
     const email=uid+'@example.test'
     if (!await auth.getUser(uid).catch(()=>null)) await auth.createUser({uid,email,password})
-    await db.doc('users/'+uid).set({email,role:uid==='staff'?'admin':'customer',status:'approved',base_currency:'HKD',company_name:'Sample Studio'})
+    await db.doc('users/'+uid).set({email,role:uid==='staff'?'admin':'customer',status:'approved',base_currency:uid==='fxbuyer'?'USD':'HKD',company_name:'Sample Studio'})
   }
   await db.doc('settings/exchange_rates').set(rates)
   await db.doc('settings/pricing_groups').set({groups})
@@ -159,6 +159,45 @@ try {
   await panel.getByText(/Up to date/).waitFor()
   assert.notEqual((await current()).prices_signature,previous)
   console.log('PASS saved draft, reload and reviewed republication from mobile')
+  // Hold only the Settings read. The real portal and catalogue still render.
+  const fxPage=activePage=await signIn('fxbuyer',390)
+  await fxPage.route('**/src/configuredExchangeRates.js*',route=>route.fulfill({
+    contentType:'text/javascript',
+    body:`export const HKD_ONLY={HKD:1}
+      export const loadConfiguredExchangeRates=()=>new Promise(resolve=>{
+        window.finishRates=USD=>resolve({rates:{HKD:1,USD}})
+      })`,
+  }))
+  const pending = () => fxPage.getByText('Loading prices…',{exact:true}).waitFor()
+  await fxPage.goto(origin+'/shop/corporate')
+  await fxPage.locator('#corp-card-'+gift.id).waitFor()
+  await pending()
+  assert.equal(await fxPage.getByRole('button',{name:/Download (PDF|Excel)/}).count(),0)
+  assert.doesNotMatch(await fxPage.locator('#corp-card-'+gift.id).innerText(),/USD\s*\d/)
+  await fxPage.evaluate(()=>window.finishRates(0))
+  await fxPage.getByRole('button',{name:'Retry prices'}).click()
+  await pending()
+  await fxPage.evaluate(()=>window.finishRates(8))
+  for (const format of ['PDF','Excel']) await fxPage.getByRole('button',{name:new RegExp('Download '+format)}).waitFor()
+  await fxPage.locator('#corp-card-'+gift.id).click()
+  await fxPage.getByRole('radio').nth(1).check()
+  await pending()
+  assert.doesNotMatch(await fxPage.locator('fieldset').innerText(),/USD\s*\d/)
+  const priceHKD=(await current()).pricing_summary.find(t=>t.quantity===1000&&t.variation==='Set of 2').price_hkd
+  const expected='USD '+(Number((priceHKD/8).toFixed(2))*1000).toLocaleString('en-US')
+  await fxPage.evaluate(()=>window.finishRates(8))
+  await fxPage.getByText(expected,{exact:true}).first().waitFor()
+  await fxPage.getByRole('button',{name:'Add to enquiry'}).click()
+  await fxPage.goto(origin+'/shop/enquiry')
+  await pending()
+  const send=fxPage.getByRole('button',{name:'Send enquiry'})
+  assert(await send.isDisabled())
+  assert.doesNotMatch(await fxPage.locator('body').innerText(),/USD\s*\d/)
+  await fxPage.evaluate(()=>window.finishRates(8))
+  await fxPage.getByText(expected,{exact:true}).first().waitFor()
+  assert(await send.isEnabled())
+  await fxPage.close()
+  console.log('PASS delayed USD, invalid rate, retry, catalogue downloads, detail and enquiry totals')
   for (const [width,uid] of [[1360,'buyer'],[820,'trade'],[390,'buyer']]) {
     const page=activePage=await signIn(uid,width)
     await page.goto(origin+'/shop/corporate')

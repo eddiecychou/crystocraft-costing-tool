@@ -1,3 +1,4 @@
+import { RateNotice, usePortalRates } from './PortalRates'
 import ProductMedia from '../components/ProductMedia'
 import CorporateVersions from './CorporateVersions'
 import SetPicker from './SetPicker'
@@ -7,7 +8,7 @@ import { useState } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { Package, ArrowLeft, Check, Plus, Sparkles, Download, ExternalLink } from 'lucide-react'
-import { useRates, convertFromHKD, fmtMoney } from '../currency'
+import { convertFromHKD, fmtMoney } from '../currency'
 import FavHeart from './FavHeart'
 import { useCart } from './store'
 import LoadingBar from '../components/LoadingBar'
@@ -38,7 +39,8 @@ function VersionDetail({ profile, id }) {
   const selected = p?.options?.find(o => choice?.id === id && optionKey(o) === choice.key) || p?.options?.[0]
   const tiers = selected?.tiers || p?.tiers || []
   const [lightboxIndex, setLightboxIndex] = useState(null)
-  const rates = useRates()
+  const fx = usePortalRates(profile, { gifts: true })
+  const { rates } = fx
   const cart = useCart()
   const cur = profile?.base_currency || 'USD'
 
@@ -81,6 +83,7 @@ function VersionDetail({ profile, id }) {
       <Link to="/shop/corporate" className="inline-flex items-center gap-1 text-sm text-ink-60 hover:text-ink mb-4">
         <ArrowLeft size={15} /> Back to Corporate Gifts
       </Link>
+      <RateNotice fx={fx}/>
       <div className="grid md:grid-cols-2 gap-6">
         <div className="card overflow-hidden bg-white aspect-square flex items-center justify-center relative group">
           {displayHero ? (

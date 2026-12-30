@@ -19,6 +19,7 @@ const originalFetch = globalThis.fetch
 globalThis.fetch = () => { throw Error('Live network forbidden in Range download regressions') }
 const forbidden = `()=>{throw Error('A photo download must not write business data')}`
 const stubs = {
+  configuredExchangeRates: 'export const HKD_ONLY={HKD:1};export const loadConfiguredExchangeRates=async()=>({rates:{USD:7.8,HKD:1}})',
   useCustomerCatalogue: `export const useCustomerCatalogue=()=>({data:{products:[{...globalThis.__rangeDownloadProduct,id:'qa'}]},loading:false})`,
   firebase: 'export const db={}',
   currency: 'export const useRates=()=>({});export const wsPriceFactor=()=>1;export const convertFromUSD=x=>x;export const fmtMoney=x=>String(x??"—")',

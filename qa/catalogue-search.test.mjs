@@ -28,6 +28,7 @@ const { createRoot } = await import('react-dom/client')
 let scratch, pages, Router, root, host, errors, originalError
 const empty = 'export default function Empty(){return null}'
 const stubs = {
+  configuredExchangeRates: 'export const HKD_ONLY={HKD:1};export const loadConfiguredExchangeRates=async()=>({rates:{USD:7.8,HKD:1}})',
   firebase: 'export const db={}; export const auth={currentUser:null}',
   useCustomerCatalogue: `import {useState,useEffect} from 'react';
     import {onSnapshot,getDocs} from '${fixturePath}';

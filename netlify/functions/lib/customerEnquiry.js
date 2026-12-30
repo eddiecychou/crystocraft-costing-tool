@@ -9,7 +9,7 @@ import {availableOf, availabilityComponent, buildableFromComponents, refApplies,
 import {optionKey, optionName, publishedOptions} from '../../../src/domain/corporateOptions.js'
 import {setAmount} from '../../../src/domain/setSelection.js'
 import {visibleCorporate, portalPrice, portalPublication, visibleCorporateImage} from '../../../src/domain/corporatePublication.js'
-import {customerCurrency, convertFromUSD, DEFAULT_RATES} from '../../../src/domain/customerCurrency.js'
+import {customerCurrency, convertFromUSD, convertFromHKD} from '../../../src/domain/customerCurrency.js'
 
 class EnquiryError extends Error {
   constructor(message, status) { super(message); this.status = status }
@@ -84,7 +84,7 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
     const stockIds = [...new Set(range.filter(i => i.order_mode === 'stock').map(i => i.id))]
     const refs = stockIds.flatMap(id => products.get(id)?.critical_components || [])
     const parts = (await loadAvailabilityComponents(db, tx, refs)).map(c => ({id:c.id, ...availabilityComponent(c)}))
-    const rates = range.length ? {...DEFAULT_RATES, ...(await tx.get(db.doc('settings/exchange_rates'))).data(), HKD:1} : {}
+    const rates = range.length ? {...(await tx.get(db.doc('settings/exchange_rates'))).data(), HKD:1} : {}
     const demand = new Map()
     const availability = new Map()
     for (const id of stockIds) {
@@ -109,7 +109,8 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
         validCatalogueId(profile.customer_id) ? tx.get(db.doc('customers/'+profile.customer_id)) : null,
       ])
       const viewer = {customerId:company?.exists ? company.id : '', sensitive:(company?.data() || profile).sensitive===true}
-      if (!range.length) Object.assign(rates,DEFAULT_RATES,fx.data(),{HKD:1})
+      if (!range.length) Object.assign(rates,fx.data(),{HKD:1})
+      if (convertFromHKD(1,profile,rates) == null) conflict('Currency conversion unavailable. Retry prices before sending.')
       for (const [id,publication] of sets) {
         if (!visibleCorporate(configured.get(id))) conflict('A set is no longer available.')
         if (viewer.sensitive) {
@@ -144,6 +145,7 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
       if (issue) conflict(issue)
       if (line.order_mode === 'stock') countStockDemand(line, products.get(line.id).critical_components || [], parts, demand)
       const unit = convertFromUSD(line.customer_price_usd, profile, rates)
+      if (line.customer_price_usd != null && unit == null) conflict('Currency conversion unavailable. Retry prices before sending.')
       const total = line.status === 'concept' || unit === null ? null : unit * line.qty
       if (unit !== item.unit_price || total !== item.line_total) conflict('A customer price changed. Refresh My Enquiry before sending.')
       return {...line, cartons:line.order_mode === 'mto' ? line.cartons : 0, unit_price:unit, line_total:total}

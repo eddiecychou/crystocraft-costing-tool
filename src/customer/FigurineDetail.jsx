@@ -1,3 +1,4 @@
+import { RateNotice, usePortalRates } from './PortalRates'
 import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { stockLimit, positiveWhole } from '../domain/enquiryQuantity'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
@@ -7,7 +8,7 @@ import { Gem, ArrowLeft, Check, Plus, Minus, Download, ExternalLink } from 'luci
 import { designNumber, brandLetter, RANGE_CRYSTAL_BRANDS, normGallery, RANGE_STATUS_CUSTOMER, normVideos, youtubeEmbed, normBlogLinks } from '../constants'
 
 const BRAND_NAME = Object.fromEntries(RANGE_CRYSTAL_BRANDS.map(b => [b.code, b.name]))
-import { useRates, convertFromUSD, fmtMoney } from '../currency'
+import { convertFromUSD, fmtMoney } from '../currency'
 import { useCrystalColors, colorMap } from '../crystalColors'
 import FavHeart from './FavHeart'
 import { useCart, designGroupKey, formatGroupKey } from './store'
@@ -50,7 +51,8 @@ export default function FigurineDetail({ profile }) {
   const [orderMode, setOrderMode] = useState('stock')  // 'stock' | 'mto' — for MTO products with available parts
   const [showMoqInfo, setShowMoqInfo] = useState(false)  // expandable "how minimums work"
   const [lightboxIndex, setLightboxIndex] = useState(null)
-  const rates = useRates()
+  const fx = usePortalRates(profile, { range: true })
+  const { rates } = fx
   const { colors: libColors } = useCrystalColors()
   const lookup = useMemo(() => colorMap(libColors), [libColors])
   const cart = useCart()
@@ -210,6 +212,7 @@ export default function FigurineDetail({ profile }) {
       <Link to="/shop/figurine" className="inline-flex items-center gap-1 text-sm text-ink-60 hover:text-ink mb-4">
         <ArrowLeft size={15} /> Back to Crystocraft Range
       </Link>
+      <RateNotice fx={fx}/>
       <div className="grid md:grid-cols-2 gap-6">
         <div className="card overflow-hidden bg-white aspect-square flex items-center justify-center relative group">
           {heroUrl ? (
