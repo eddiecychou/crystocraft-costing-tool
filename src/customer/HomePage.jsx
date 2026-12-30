@@ -1,3 +1,4 @@
+import { PinnedUpdate } from './PortalUpdates'
 import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { hasCustomerBrandedImages } from '../customerCatalogueApi'
 import { useState, useEffect, useRef } from 'react'
@@ -203,6 +204,7 @@ export default function HomePage({ profile }) {
 
   return (
     <div className="buyer-home">
+      <PinnedUpdate />
       <section className="buyer-hero -mt-6">
         <picture>
           <source media="(max-width: 639px)" srcSet={heroMobileImage} />

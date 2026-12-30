@@ -380,6 +380,43 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/customers/$(profile().get('customer_id', ''))).data.get('sensitive', false) == true;
     }
 
+    function validPortalLink(link) {
+      return link is map && link.keys().hasOnly(['label','url'])
+        && link.label is string && link.label.size() > 0 && link.label.size() <= 60
+        && link.url in ['/shop','/shop/figurine','/shop/corporate','/shop/crystal-components','/shop/enquiry'];
+    }
+
+    function validPortalUpdate(d) {
+      let links = d.get('links', []);
+      return d.keys().hasOnly(['title','body','category','audience','effective_date','pinned',
+          'status','links','published_at','created_at','updated_at','created_by','updated_by'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 100
+        && d.body is string && d.body.size() > 0 && d.body.size() <= 1500
+        && d.category in ['new_arrivals','price_update','notice']
+        && d.audience in ['all','figurine','corporate']
+        && d.get('effective_date','').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')
+        && d.pinned is bool && d.status in ['draft','published','archived']
+        && links is list && links.size() <= 2
+        && (links.size() < 1 || validPortalLink(links[0]))
+        && (links.size() < 2 || validPortalLink(links[1]))
+        && d.updated_by == request.auth.uid && d.updated_at == request.time
+        && (d.status == 'published' ? d.published_at is timestamp : d.published_at == null);
+    }
+
+    match /portal_updates/{id} {
+      // Both catalogue routes are currently available to every approved buyer.
+      allow read: if can('marketing') || (isApprovedCustomer() && resource.data.status == 'published'
+        && resource.data.audience in ['all','figurine','corporate']);
+      allow create: if can('marketing') && validPortalUpdate(request.resource.data)
+        && request.resource.data.created_by == request.auth.uid && request.resource.data.created_at == request.time
+        && (request.resource.data.status != 'published' || request.resource.data.published_at == request.time);
+      allow update: if can('marketing') && validPortalUpdate(request.resource.data)
+        && request.resource.data.created_by == resource.data.created_by
+        && request.resource.data.created_at == resource.data.created_at
+        && (request.resource.data.status != 'published' ||
+          request.resource.data.published_at == (resource.data.status == 'published' ? resource.data.published_at : request.time));
+    }
+
     match /users/{uid} {
       // `portal` module = view-only account roster (Portal → Login activity).
       // update/delete stay admin-only — a staff account can never change a
@@ -392,7 +429,12 @@ service cloud.firestore {
         && request.resource.data.role == 'customer'
         && request.resource.data.status == 'pending'
         && request.resource.data.ws_discount_pct == 0;
-      allow update: if (isAdmin()
+      allow update: if (request.auth.uid == uid && isApprovedCustomer()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last_seen_update_at'])
+          && request.resource.data.last_seen_update_at is timestamp
+          && request.resource.data.last_seen_update_at <= request.time
+          && request.resource.data.last_seen_update_at >= resource.data.get('last_seen_update_at', timestamp.value(0)))
+        || (isAdmin()
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['corp_markup_override', 'pricing_group']))
         || (request.auth.uid == uid
           && request.auth.uid != 'mcp-figurine-range-service' && request.auth.uid != 'mcp-range-upload-service'

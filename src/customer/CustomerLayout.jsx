@@ -5,10 +5,11 @@ import { auth } from '../firebase'
 import { Home, Gem, Package, Heart, ClipboardList, Images, Receipt, Sparkles, MoreHorizontal } from 'lucide-react'
 import { useCart, useFavourites } from './store'
 import { hasBrandPortalContent } from '../customerProposal'
+import { PortalUpdates, UpdatesButton } from './PortalUpdates'
 import logo from '../assets/logo.png'
 import './storefront.css'
 
-export default function CustomerLayout({ children, profile }) {
+export default function CustomerLayout({ children, profile, uid }) {
   const navigate = useNavigate()
   const location = useLocation()
   const cart = useCart()
@@ -66,18 +67,20 @@ export default function CustomerLayout({ children, profile }) {
   const moreHasBadge = moreNav.some(n => n.badge > 0)
   const moreActive = moreNav.some(n => location.pathname === n.to || location.pathname.startsWith(n.to + '/'))
   return (
+    <PortalUpdates key={uid} uid={uid} profile={profile} lanes={nav.map(n => n.to.split('/')[2])}>
     <div className="buyer-shop min-h-screen flex flex-col">
       <header className="sticky top-0 z-40 shrink-0 bg-white border-b border-line">
         <div className="buyer-mast text-white">
-          <div className="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-1 sm:gap-4">
             <Link to="/shop" className="flex items-center gap-4 shrink-0">
               <img src={logo} alt="Crystocraft" className="h-7 w-auto brightness-0 invert shrink-0" />
               <span className="text-xs text-white/85 uppercase tracking-widest hidden md:inline">Wholesale Catalogue</span>
             </Link>
-            <div className="flex items-center gap-4 text-sm min-w-0">
+            <div className="flex items-center gap-1 sm:gap-4 text-sm min-w-0">
               <span className="text-white/90 hidden sm:inline truncate">
                 {profile?.company_name || profile?.email} · {profile?.base_currency}
               </span>
+              <UpdatesButton />
               <button onClick={handleSignOut} className="text-white/90 hover:underline underline-offset-4 whitespace-nowrap min-h-11 transition-colors">Sign out</button>
             </div>
           </div>
@@ -160,5 +163,6 @@ export default function CustomerLayout({ children, profile }) {
         </>
       )}
     </div>
+    </PortalUpdates>
   )
 }

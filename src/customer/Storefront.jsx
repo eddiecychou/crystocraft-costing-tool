@@ -32,7 +32,7 @@ export default function Storefront({ uid, profile }) {
           <Route path="/shop/invoice/:key" element={<CustomerInvoicePrint profile={profile} />} />
           <Route path="/shop/proposal/print" element={<ProposalPrint profile={profile} />} />
           <Route path="/*" element={
-            <CustomerLayout profile={profile}>
+            <CustomerLayout uid={uid} profile={profile}>
               <ErrorBoundary home="/shop">
               <Suspense fallback={<LoadingBar />}>
               <Routes>

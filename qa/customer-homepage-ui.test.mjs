@@ -49,11 +49,11 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     loader:{'.webp':'dataurl'},
     plugins:[{name:'fictional-buyer',setup(b) {
       const stubs = {
-        firebase: 'export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
+        firebase: 'export const db={}; export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
         customerProposal:'export const loadProposal=async()=>null',
         store:'export const useCart=()=>({count:0}); export const useFavourites=()=>({count:0});',
       }
-      b.onResolve({filter:/^(react(?:\/.*)?|react-router-dom|lucide-react)$/}, a=>({path:require.resolve(a.path),external:true}))
+      b.onResolve({filter:/^(react(?:\/.*)?|react-router-dom|firebase\/firestore|lucide-react)$/}, a=>({path:require.resolve(a.path),external:true}))
       b.onResolve({filter:/^\.\.?\/(?:firebase|customerProposal|store)$/}, a=>({path:a.path.split('/').at(-1),namespace:'fixture'}))
       b.onLoad({filter:/.*/,namespace:'fixture'}, a=>({contents:stubs[a.path],loader:'js'}))
     }}],

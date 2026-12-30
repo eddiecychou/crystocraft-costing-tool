@@ -1,0 +1,92 @@
+// Run from repository root with demo-portal-updates Auth and Firestore on loopback.
+import { createServer } from 'vite'
+import { chromium } from '../.qa-playwright/node_modules/playwright-core/index.mjs'
+import assert from 'node:assert/strict'
+const project='demo-portal-updates'
+const server=await createServer({server:{host:'127.0.0.1',port:15198,strictPort:true},plugins:[{
+ name:'portal-updates-emulators',enforce:'pre',transform(code,id){
+  if(!id.endsWith('/src/firebase.js'))return
+  return code.replace(/const firebaseConfig = \{[^}]*\}/,`const firebaseConfig={apiKey:'fictional',projectId:'${project}',authDomain:'localhost',storageBucket:'demo-portal-updates.appspot.com'}`)+`
+    import {connectAuthEmulator} from 'firebase/auth'
+    import {connectFirestoreEmulator} from 'firebase/firestore'
+    connectAuthEmulator(auth,'http://127.0.0.1:19198',{disableWarnings:true})
+    connectFirestoreEmulator(db,'127.0.0.1',18198)`
+ }
+}]})
+await server.listen()
+const b=await chromium.launch({channel:'chrome'})
+const root='http://127.0.0.1:15198'
+let p
+const button=name=>p.getByRole('button',{name,exact:true})
+const title='Spring arrivals '+Date.now()
+async function login(role,width) {
+ const email=role+Date.now()+'@example.test',password='QA-only-1234'
+ const account=await fetch('http://127.0.0.1:19198/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fictional',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})}).then(r=>r.json())
+ assert(account.localId)
+ const res=await fetch('http://127.0.0.1:18198/v1/projects/'+project+'/databases/(default)/documents/users/'+account.localId,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:{role:{stringValue:role},email:{stringValue:email},status:{stringValue:'approved'},base_currency:{stringValue:'HKD'}}})})
+ assert(res.ok)
+ p=await b.newPage({viewport:{width,height:850},serviceWorkers:'block'})
+ p.setDefaultTimeout(16000)
+ p.on('pageerror',e=>console.log(e.message.slice(0,120)))
+ await p.route('**/*',r=>{
+  const u=new URL(r.request().url())
+  if(u.hostname!=='127.0.0.1')return r.abort()
+  if(u.pathname.startsWith('/.netlify/')||u.pathname.startsWith('/api/'))return r.fulfill({json:{products:[],items:[],featured:[]}})
+  return r.continue()
+ })
+ await p.goto(root+'/login')
+ await p.locator('input[type=email]').fill(email)
+ await p.locator('input[type=password]').fill(password)
+ await p.locator('button[type=submit]').click()
+ await p.waitForURL(root+(role==='admin'?'/dashboard':'/shop'))
+ console.log('fresh sign-in',role,width)
+}
+try{
+ await login('admin',1440)
+ await p.goto(root+'/marketing?tab=updates')
+ await button('New update').click()
+ await p.getByLabel('Title',{exact:true}).fill(title)
+ await p.getByLabel('Message',{exact:true}).fill('Explore the latest collection.')
+ await p.getByLabel('Pin to homepage').check()
+ await p.getByRole('checkbox',{name:'Corporate Gifts'}).check()
+ await button('Save draft').click()
+ await p.locator('button').filter({hasText:title}).click()
+ p.on('dialog',d=>d.accept())
+ await button('Publish').click()
+ await button('New update').waitFor()
+ const admin=p
+ for(const w of [1440,768,390,320]){
+  await login('customer',w)
+  if(w===768){
+   await p.locator('header button[aria-haspopup=dialog]').click()
+   await p.locator('dialog').getByText(title).waitFor()
+   await button('Close updates').click()
+  }else await button('Updates, unread').waitFor()
+  await p.locator('aside button').filter({hasText:title}).click()
+  await p.locator('dialog').getByText(title).waitFor()
+  await button('Close updates').click()
+  await button('Updates').waitFor()
+  await button('Dismiss announcement').click()
+  await p.reload()
+  await button('Updates').waitFor()
+  await button('Updates').click()
+  await p.locator('dialog').getByText(title).waitFor()
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+  assert.equal(await p.locator('header nav a[href="/shop/figurine"]').count(),1)
+  assert.equal(await p.locator('header nav a[href="/shop/corporate"]').count(),1)
+  assert.equal(await p.locator('aside').filter({hasText:title}).count(),0)
+  await p.locator('dialog a[href="/shop/corporate"]').first().click()
+  await p.waitForURL(root+'/shop/corporate')
+  console.log('read, dismissal, link passed',w)
+ }
+ const customer=p
+ p=admin
+ await p.locator('button').filter({hasText:title}).click()
+ await button('Archive').click()
+ await button('New update').waitFor()
+ p=customer
+ await button('Updates').click()
+ await p.locator('dialog').getByText(title).waitFor({state:'hidden'})
+ console.log('archive passed')
+}catch(e){console.log((await p?.locator('body').innerText())?.slice(-480));throw e}
+finally{await b.close();await server.close()}

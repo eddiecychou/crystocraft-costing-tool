@@ -4,6 +4,7 @@ import Catalogues from './Catalogues'
 import BlogGenerator from './BlogGenerator'
 import MarketingContacts from './MarketingContacts'
 import Campaigns from './Campaigns'
+import PortalUpdatesAdmin from './PortalUpdatesAdmin'
 import FrontPageConfig from './FrontPageConfig'
 import DailyDrafts from '../marketing/DailyDrafts'
 import { useRole } from '../access'
@@ -15,6 +16,7 @@ const TABS = [
   // Front Page config writes settings/front_page, which is admin-only in
   // firestore.rules — so hide it from sales (they'd only hit a save error).
   { v: 'frontpage',  label: 'Front Page', adminOnly: true },
+  { v: 'updates', label: 'Portal Updates' },
   { v: 'blog',       label: 'Blog Writer' },
   { v: 'catalogues', label: 'Catalogues' },
 ]
@@ -65,6 +67,7 @@ export default function Marketing() {
 
       {tab === 'catalogues' && <Catalogues embedded />}
       {tab === 'frontpage'  && <FrontPageConfig embedded />}
+      {tab === 'updates' && <PortalUpdatesAdmin />}
       {tab === 'blog'       && <BlogGenerator embedded />}
       {tab === 'contacts'   && (
         <MarketingContacts onSendEmail={ids => { setPresetContactIds(ids); selectTab('campaigns') }} />
