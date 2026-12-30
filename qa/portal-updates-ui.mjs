@@ -25,7 +25,7 @@ async function login(role,width) {
  assert(account.localId)
  const res=await fetch('http://127.0.0.1:18198/v1/projects/'+project+'/databases/(default)/documents/users/'+account.localId,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:{role:{stringValue:role},email:{stringValue:email},company_name:{stringValue:'Demo Studio'},status:{stringValue:'approved'},base_currency:{stringValue:'HKD'}}})})
  assert(res.ok)
- p=await b.newPage({viewport:{width,height:width===1440?960:844},hasTouch:width<768,serviceWorkers:'block'})
+ p=await b.newPage({viewport:{width,height:width===1440?960:844},hasTouch:width<=768,serviceWorkers:'block'})
  p.setDefaultTimeout(16000)
  p.on('pageerror',e=>console.log(e.message.slice(0,120)))
  await p.route('**/*',r=>{
@@ -141,6 +141,10 @@ try{
  }
  for(const width of [1440,768,390,320]){
   await login('customer',width)
+  const gestureErrors=[]
+  p.on('console',msg=>{
+   if (/cancel.*touchend|preventDefault.*passive/i.test(msg.text())) gestureErrors.push(msg.text())
+  })
   const capture=async name=>{
    if(process.env.PORTAL_PREVIEW_DIR) await p.screenshot({path:process.env.PORTAL_PREVIEW_DIR+'/'+width+'-'+name+'.png'})
   }
@@ -161,7 +165,7 @@ try{
   await position(4)
   await button('Next announcement').click()
   await position(1)
-  if(width<768){
+  if(width<=768){
    const client=await p.context().newCDPSession(p)
    const swipe=async (x,dx,dy=0)=>{
     const y=Math.round((await bar.boundingBox()).y+32)
@@ -177,6 +181,7 @@ try{
    await position(1)
    await swipe(100,2,-42)
    await position(1)
+   assert.deepEqual(gestureErrors,[])
    await client.detach()
    await p.evaluate(()=>window.scrollTo(0,0))
   }

@@ -122,7 +122,8 @@ function AnnouncementStrip({ pins, open, dismiss }) {
     const { clientX, clientY } = event.changedTouches[0]
     const dx = clientX - start.clientX
     if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(clientY - start.clientY) * 1.5) return
-    event.preventDefault() // Don't also activate the title or control under the finger.
+    // Once the browser has claimed the gesture it already suppresses the tap.
+    if (event.cancelable) event.preventDefault()
     move(dx < 0 ? 1 : -1)
   }
 
