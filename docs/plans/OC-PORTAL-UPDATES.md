@@ -4,6 +4,12 @@ Editors with Marketing access use Marketing → Portal Updates. Choose New updat
 
 Approved customers see the latest matching pin and can dismiss it per browser and account. Opening Updates advances only their own read marker to the newest displayed publication. Both catalogue lanes are currently accessible to approved buyers. If OC introduces restricted lanes, change the route permissions, matching query and Firestore read rule together before enabling them. The audience field currently organises content within the approved buyer portal. Never include confidential text, costs or supplier names. Creator and editor IDs are audit fields in the published document.
 
+## Expiry
+
+Set **Expiry date** to the last day buyers should see a notice, in Hong Kong time. A blank date keeps the existing behaviour. At the next midnight the shared OC clock removes the notice from the drawer, unread calculation and homepage, including when a sleeping tab resumes. The next eligible pinned notice can then appear. Staff can find the original under **Expired**, extend the date, clear it or archive it.
+
+Expiry controls presentation in the updated portal. It does not delete or rewrite the record, revoke Firestore access to published content or send an email. Use Archive to withdraw a publication from all clients, including older browser builds. No database migration or scheduled job is needed. For the 2027 Chinese New Year notice, the confirmed last visible date is 20 February 2027. Set it through the editor after the rules and app release, without republishing or resetting read history.
+
 ## Verification
 
 - Run node --test qa/portal-updates.test.mjs qa/customer-homepage-ui.test.mjs qa/access-contracts.test.mjs and npm run test:oc-time.

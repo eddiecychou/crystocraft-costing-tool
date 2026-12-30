@@ -388,13 +388,17 @@ service cloud.firestore {
 
     function validPortalUpdate(d) {
       let links = d.get('links', []);
-      return d.keys().hasOnly(['title','body','category','audience','effective_date','pinned',
+      let expiry = d.get('expiry_date', '');
+      return d.keys().hasOnly(['title','body','category','audience','effective_date','expiry_date','pinned',
           'status','links','published_at','created_at','updated_at','created_by','updated_by'])
         && d.title is string && d.title.size() > 0 && d.title.size() <= 100
         && d.body is string && d.body.size() > 0 && d.body.size() <= 1500
         && d.category in ['new_arrivals','price_update','notice']
         && d.audience in ['all','figurine','corporate']
         && d.get('effective_date','').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')
+        && expiry is string && (expiry == '' || (
+          expiry.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && expiry >= d.get('effective_date','')))
         && d.pinned is bool && d.status in ['draft','published','archived']
         && links is list && links.size() <= 2
         && (links.size() < 1 || validPortalLink(links[0]))
@@ -413,6 +417,8 @@ service cloud.firestore {
       allow update: if can('marketing') && validPortalUpdate(request.resource.data)
         && request.resource.data.created_by == resource.data.created_by
         && request.resource.data.created_at == resource.data.created_at
+        // An editor running an old build must not silently strip an expiry.
+        && (!('expiry_date' in resource.data) || 'expiry_date' in request.resource.data)
         && (request.resource.data.status != 'published' ||
           request.resource.data.published_at == (resource.data.status == 'published' ? resource.data.published_at : request.time));
     }

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, X } from 'lucide-react'
 import { collection, doc, onSnapshot, query, runTransaction, where } from 'firebase/firestore'
+import useOcToday from '../hooks/useOcToday'
 import { formatOcDate } from '../ocTime'
 import { db } from '../firebase'
 import { announcementState, categories, destinations, visibleUpdates } from './portalUpdateState.js'
@@ -41,7 +42,8 @@ export function PortalUpdates({ uid, profile, lanes, children }) {
       setRows(snap.docs.map(d => ({...d.data(),id:d.id})))
       setError(false)
     }, () => { setRows([]); setError(true) }), [])
-  const items = visibleUpdates(rows || [], lanes)
+  const today = useOcToday()
+  const items = visibleUpdates(rows || [], lanes, today)
   const {unread,key,banner} = announcementState(items,profile.last_seen_update_at,dismissed)
   function dismiss() {
     setDismissed(key)

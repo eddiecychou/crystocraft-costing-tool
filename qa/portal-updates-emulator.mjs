@@ -1,5 +1,5 @@
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing'
-import {collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,serverTimestamp,deleteDoc} from 'firebase/firestore'
+import {collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,serverTimestamp,deleteDoc,deleteField} from 'firebase/firestore'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^127\.0\.0\.1:\d+$/)
@@ -27,6 +27,16 @@ try{
  await getDocs(query(collection(buyer,'portal_updates'),where('status','==','published'),where('audience','in',['all','figurine','corporate'])))
  await assertFails(updateDoc(ref('buyer'),{title:'changed',updated_by:'buyer',updated_at:stamp}))
  await assertFails(setDoc(ref('buyer','new'),{...entry,created_by:'buyer',updated_by:'buyer'}))
+ const editExpiry = (expiry_date,extra={}) => updateDoc(ref('editor'),{expiry_date,updated_by:'editor',updated_at:stamp,...extra})
+ await editExpiry('2027-02-20')
+ const saved=(await getDoc(ref('buyer'))).data()
+ assert.equal(saved.expiry_date,'2027-02-20')
+ assert(saved.published_at.isEqual(published.published_at))
+ await assertFails(editExpiry(deleteField()))
+ await assertFails(editExpiry('2027-13-01'))
+ await assertFails(editExpiry('2027-02-20',{effective_date:'2027-02-21'}))
+ await assertFails(updateDoc(ref('buyer'),{expiry_date:''}))
+ await editExpiry('')
  const seen={last_seen_update_at:published.published_at}
  await updateDoc(doc(buyer,'users','buyer'),seen)
  await assertFails(updateDoc(doc(buyer,'users','admin'),seen))

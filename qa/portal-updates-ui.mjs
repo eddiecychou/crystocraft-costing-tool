@@ -34,6 +34,7 @@ async function login(role,width) {
   if(u.pathname.startsWith('/.netlify/')||u.pathname.startsWith('/api/'))return r.fulfill({json:{products:[],items:[],featured:[]}})
   return r.continue()
  })
+ await p.clock.setFixedTime(new Date('2027-02-20T15:59:55Z'))
  await p.goto(root+'/login')
  await p.locator('input[type=email]').fill(email)
  await p.locator('input[type=password]').fill(password)
@@ -55,6 +56,17 @@ try{
  await button('Publish').click()
  await button('New update').waitFor()
  const admin=p
+ // Add an expiry to an already published notice, as for the CNY announcement.
+ const expiry='2027-02-20'
+ await p.clock.setFixedTime(new Date('2027-02-20T15:59:55Z'))
+ await p.locator('button').filter({hasText:title}).click()
+ await p.getByLabel('Expiry date',{exact:false}).fill(expiry)
+ await button('Save changes').click()
+ await button('New update').waitFor()
+ await p.reload()
+ await p.locator('button').filter({hasText:title}).click()
+ assert.equal(await p.getByLabel('Expiry date',{exact:false}).inputValue(),expiry)
+ await button('Cancel').click()
  for(const w of [1440,768,390,320]){
   await login('customer',w)
   if(w===768){
@@ -80,6 +92,28 @@ try{
   console.log('read, dismissal, link passed',w)
  }
  const customer=p
+ for(const w of [1440,390]){
+  await login('customer',w)
+  const pin=p.locator('aside button').filter({hasText:title})
+  await pin.waitFor()
+  await button('Updates, unread').waitFor()
+  if(w===390) await pin.click()
+  await p.clock.setFixedTime(new Date('2027-02-20T16:00:00Z'))
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await pin.waitFor({state:'detached'})
+  if(w===1440)await button('Updates').click()
+  await p.locator('dialog').getByText('No updates yet.').waitFor()
+  assert.equal(await p.locator('dialog article').count(),0)
+  console.log('expiry passed',w)
+ }
+ p=admin
+ await p.clock.setFixedTime(new Date('2027-02-20T16:00:00Z'))
+ await p.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await p.getByLabel('Filter status').selectOption('expired')
+ await p.locator('button').filter({hasText:title}).click()
+ await p.getByLabel('Expiry date',{exact:false}).fill('')
+ await button('Save changes').click()
+ await button('New update').waitFor()
  p=admin
  await p.locator('button').filter({hasText:title}).click()
  await button('Archive').click()
