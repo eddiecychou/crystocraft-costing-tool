@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, X } from 'lucide-react'
 import { collection, doc, onSnapshot, query, runTransaction, where } from 'firebase/firestore'
+import { formatOcDate } from '../ocTime'
 import { db } from '../firebase'
 import { announcementState, categories, destinations, visibleUpdates } from './portalUpdateState.js'
 
 const Updates = createContext(null)
-const dateLabel = date => date.toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Hong_Kong'})
+const dateLabel = date => formatOcDate(date, {day:'numeric', month:'short', year:'numeric'})
 
 export function UpdateArticle({ item, close, preview }) {
   const date = item.effective_date ? new Date(item.effective_date) : item.published_at?.toDate() || new Date()
