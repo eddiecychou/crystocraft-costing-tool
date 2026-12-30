@@ -60,6 +60,7 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
   const columns=corporate ? giftColumns(model.rows,model.currency) : null
   const widths=corporate?columns.map(([,width])=>width):[12,30,20,18,18,48,19,15,21]
   const priceColumn=corporate?columns.findIndex(([,,key])=>key==='price'):6
+  const leadColumn=columns?.findIndex(([,,key])=>key==='leadDays')
   const lastColumn=ws.getColumn(widths.length).letter
   const colorNames=new Map(model.colors.map(c=>[c.code,c.name]))
   widths.forEach((width,i)=>{ws.getColumn(i+1).width=width})
@@ -86,7 +87,11 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
     'Crystal colours and codes are listed per price option. See Code guide for the full item-code format.\nRetired stock can be ordered subject to availability. We’ll confirm available quantities after receiving your enquiry.',
     {muted:true});ws.getRow(3).height=38
   const headers=corporate?columns.map(([label])=>label):['Photo','Product','Code','Size','Plating','Crystal options available',`Unit price (${model.currency})`,'Pieces per carton','Stock status']
-  headers.forEach((label,i)=>{const c=set(ws,HEADER,i+1,label,{bold:true});c.font.color={argb:C.white};c.fill=fill(C.brand)})
+  headers.forEach((label,i)=>{
+    const c=set(ws,HEADER,i+1,label,{bold:true})
+    if(i===leadColumn)c.alignment.horizontal='center'
+    c.font.color={argb:C.white};c.fill=fill(C.brand)
+  })
   ws.getRow(HEADER).height=32
   const imageIds=new Map();let next=HEADER+1
   for(const [index,item]of model.rows.entries()) {
@@ -110,9 +115,10 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
       for(let i=0;i<widths.length;i++) {
         const value=parts[i][part]??null,cell=set(ws,next,i+1,value,{bold:i===priceColumn,moneyFormat:i===priceColumn&&typeof value==='number'})
         if(corporate && typeof value==='number' && i!==priceColumn){
-          cell.alignment={...cell.alignment,horizontal:'right'}
+          cell.alignment.horizontal='right'
           cell.numFmt='#,##0'
         }
+        if(i===leadColumn)cell.alignment.horizontal='center'
         cell.fill=fill(index%2?C.alt:C.white);cell.border={bottom:{style:'hair',color:{argb:C.border}}}
         if(value!=null)rowHeight=Math.max(rowHeight,height(value,widths[i]-2))
       }
