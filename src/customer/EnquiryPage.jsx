@@ -1,3 +1,4 @@
+import { setAmount } from '../domain/setSelection'
 import { useEnquiryAvailability } from '../hooks/useCustomerAvailability'
 import { positiveWhole, quantityIssue, rangeOrderMode, remainingStock } from '../domain/enquiryQuantity'
 import { resolveRangeSelection } from '../domain/customerRangeSelection'
@@ -48,9 +49,10 @@ export default function EnquiryPage({ profile }) {
   // Concept items keep their indicative unit price on display, but never
   // contribute to the line/grand total — they're not tooled or orderable yet,
   // just an estimate of interest.
-  const unitPrice = i => (i.type === 'figurine' && i.customer_price_usd != null)
+  const setPrice = i => i.type==='corporate' && i.set_tiers ? setAmount(i.set_tiers,i.qty,profile,rates) : null
+  const unitPrice = i => setPrice(i) ? setPrice(i).unit_price : (i.type === 'figurine' && i.customer_price_usd != null)
     ? convertFromUSD(i.customer_price_usd, profile, rates) : null
-  const lineTotal = i => { if (isConcept(i)) return null; const u = unitPrice(i); return u == null ? null : u * (Number(i.qty) || 1) }
+  const lineTotal = i => { if (setPrice(i)) return setPrice(i).line_total; if (isConcept(i)) return null; const u = unitPrice(i); return u == null ? null : u * (Number(i.qty) || 1) }
   const total = items.reduce((s, i) => s + (lineTotal(i) || 0), 0)
   const hasIndicative = items.some(i => !isConcept(i) && unitPrice(i) == null)
   const hasConcept = items.some(isConcept)
@@ -243,7 +245,7 @@ export default function EnquiryPage({ profile }) {
               </div>
               <div className="col-span-2 sm:col-span-1 flex flex-wrap sm:flex-col justify-end items-center sm:items-end gap-3 sm:gap-1">
                 <span className="text-xs text-ink-60">
-                  {unitPrice(i) != null ? `${fmtMoney(unitPrice(i), cur)} ea` : 'On enquiry'}
+                  {unitPrice(i) != null ? fmtMoney(unitPrice(i), cur)+(setPrice(i)?' / set':' ea') : 'On enquiry'}
                 </span>
                 {isRange && !mode && <div className="flex flex-col items-end gap-1 text-xs">
                   <span>Saved quantity: {qtyPcs} pcs</span>
@@ -267,7 +269,7 @@ export default function EnquiryPage({ profile }) {
                     <span className="text-xs text-ink-60">{cartons} ctn · {qtyPcs.toLocaleString()} pcs</span>
                   </div>
                 ) : (!isRange || mode) && (
-                  <label className="text-xs text-ink-60">{concept ? 'Estimated qty' : 'Qty ('+(CRYSTAL_UNITS[i.unit]||'pcs')+')'}
+                  <label className="text-xs text-ink-60">{concept ? 'Estimated qty' : 'Qty ('+(setPrice(i)?'sets':CRYSTAL_UNITS[i.unit]||'pcs')+')'}
                     <input type="number" min="1" max={limit ?? undefined} disabled={mode === 'stock' && !limit} value={qtyPcs}
                       onChange={e => setPcs(Number(e.target.value))}
                       className="input py-2 w-20 ml-1 inline-block" />

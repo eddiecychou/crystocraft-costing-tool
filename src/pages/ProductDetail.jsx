@@ -297,7 +297,7 @@ export default function ProductDetail() {
                 <Link to={`/products/${id}/pricing`} onClick={remember} className="btn-secondary text-xs py-1 px-3">Manage Pricing</Link>
               </div>
               <p className="text-sm text-ink-60 text-center py-2">{product.set_costing_revision
-                ? 'Set costs are separate from base pricing. Portal prices unchanged.'
+                ? 'Manage set prices, review estimates and check the last publication.'
                 : Array.isArray(product.corporate_options) && product.corporate_options.length
                 ? product.corporate_options.map(row => row?.pattern).join(' · ')
                 : 'Manage quantity tiers, patterns and packaging choices.'}</p>

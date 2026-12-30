@@ -9,7 +9,7 @@ export default function CorporateVersions({ versions, current, profile, rates })
       const content = <>
         <span className="block font-medium break-words">{v.label}</span>
         <span className="block text-xs text-ink-70">{price === undefined ? '…' : price == null ? 'Enquire for pricing' :
-          <>{fmtMoney(price, profile?.base_currency || 'USD')}{v.quantity > 0 && ' at ' + v.quantity.toLocaleString() + ' pcs'}</>}</span>
+          <>{fmtMoney(price, profile?.base_currency || 'USD')}{v.quantity > 0 && ' at ' + v.quantity.toLocaleString() + (v.unit==='set'?' sets':' pcs')}</>}</span>
       </>
       return <Link key={v.id} to={'/shop/corporate/' + v.id} aria-current={active ? 'page' : undefined}
         className={'min-w-0 border p-2.5 text-sm ' + (versions.length % 2 && index === versions.length - 1 ? 'col-span-2 ' : '') + (active ? 'bg-brand-50 text-brand-700 border-brand-600' : 'border-ivory-dark hover:border-brand-400')}>

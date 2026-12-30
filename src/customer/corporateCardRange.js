@@ -33,6 +33,6 @@ export function corporateCardRange(product, byId, profile, rates) {
   let caption = ''
   if (partial) caption = 'Some prices on request'
   else if (quantities.size > 1) caption = 'Varies by quantity'
-  else if (qty > 0) caption = 'At ' + qty.toLocaleString() + ' pcs'
+  else if (qty > 0) caption = 'At ' + qty.toLocaleString() + (choices.every(o=>o?.packaging==='set')?' sets':' pcs')
   return { count, price, caption }
 }

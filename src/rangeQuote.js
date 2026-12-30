@@ -81,7 +81,7 @@ export function quoteItemKey(item) {
   if (!item.product_id) return null
   return item.product_collection === 'range_products'
     ? rangeChoiceKey(item.product_id, item.product_variant_sku, item.product_variant_index)
-    : `products:${item.product_id}`
+    : `products:${item.product_id}` + (item.set_key ? ':set:'+item.set_key : '')
 }
 
 export function hasIncompleteRangeLine(item) {

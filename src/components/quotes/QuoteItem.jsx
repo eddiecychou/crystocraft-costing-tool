@@ -129,8 +129,15 @@ export default function QuoteItem({ item, quoteCurrency, customerId, rates, hero
               </button>
             )}
             {isGiftItem(item) && <>
-              {item.gift_pair ? <p className="mt-1 text-sm font-medium text-brand-700">{item.gift_variation}</p>
+              {item.set_key && costBreaks?.steps.some(s=>s.estimated) && <p className="text-xs text-amber-800">Estimated cost at {costBreaks.steps.filter(s=>s.estimated).map(s=>s.min_qty.toLocaleString()).join(' / ')} sets</p>}
+              {item.gift_pair || item.set_key ? <p className="mt-1 text-sm font-medium text-brand-700">{item.gift_variation}</p>
                 : <GiftVariation item={item} onSave={onVariation} />}
+              {item.set_key && tiers.length>1 && <label className="block text-xs my-2">First tier for totals and PI
+                <select className="input ml-2 text-xs" value={0} onChange={e=>{
+                  const first=Number(e.target.value)
+                  onTiersChange([tiers[first],...tiers.filter((_,i)=>i!==first)])
+                }}>{tiers.map((tier,i)=><option value={i} key={i}>{tier.quantity} sets · {currency} {tier.price}</option>)}</select>
+              </label>}
               {item.quote_cost_incomplete && <p className="mt-1 text-xs text-amber-800">Margin unavailable. Check the components and preferred supplier quotes.</p>}
               {costBreaks?.minimum > 0 && tiers.some(t => t.quantity > 0 && t.quantity < costBreaks.minimum) &&
                 <p className="mt-1 text-xs text-amber-800">Estimated below {costBreaks.minimum.toLocaleString()} {item.product_unit || 'pcs'}. Confirm the supplier minimum before quoting.</p>}

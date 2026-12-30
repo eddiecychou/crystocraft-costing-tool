@@ -5,7 +5,7 @@ import { optionPrices } from '../domain/corporateOptions'
 import { DEFAULT_MARKUP } from '../pricingCore'
 import { catalogueCards, coverFor, displayPlan } from '../domain/corporateDisplay'
 import CorporateDisplayEditor from '../components/CorporateDisplayEditor'
-import { visibleCorporate, publishedBasis } from '../domain/corporatePublication'
+import { visibleCorporate, publishedBasis, portalPublication, portalPrice } from '../domain/corporatePublication'
 import { useCan, useRole } from '../access'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -216,7 +216,8 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
   const [legacyTiers, setTiers] = useState(null)
   const tiers = publishedTiers ?? legacyTiers
-  const options = tiers && p.corporate_options?.length
+  const sets = portalPublication(p)
+  const options = sets?.variants ? portalPrice(sets,null,[])?.options : tiers && p.corporate_options?.length
     ? optionPrices(p, tiers, publishedBasis(p), DEFAULT_MARKUP) : []
   const tiersRequested = useRef(false)
   const status = productStatusOf(p.status)

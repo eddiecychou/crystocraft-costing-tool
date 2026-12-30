@@ -4,7 +4,7 @@ import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
 import { validateOptions } from '../domain/corporateOptions'
 import { useRole } from '../access'
 import { checkCorporateCoverage } from '../corporateCoverage'
-import { fixedPriceFromPublication, fixedPublicationFields, fixedAmountFields, canSetFixedAmount, publishedBasis } from '../domain/corporatePublication'
+import { portalPublication, fixedPriceFromPublication, fixedPublicationFields, fixedAmountFields, canSetFixedAmount, publishedBasis } from '../domain/corporatePublication'
 import { costCurrencies, costSignature, pricingSignature, publishRequest } from '../domain/corporatePublishPreview'
 import { formatOcDateTime } from '../ocTime.js'
 import { useState, useEffect, useMemo } from 'react'
@@ -206,13 +206,13 @@ function PricingTiersEditor({ id }) {
     setConfirmDelete(null)
   }
 
-  async function submitPublication(mode, amount) {
+  async function submitPublication(mode, amount, request) {
     setPublishing(true)
     setPublishMsg(null)
     try {
       const response = await fetch('/api/publish-corporate-price', {
         method: 'POST', headers: { ...await authHeader(), 'Content-Type': 'application/json' },
-        body: JSON.stringify(publishRequest(mode, product, tiers, components, groups, rates, amount)),
+        body: JSON.stringify(request || publishRequest(mode, product, tiers, components, groups, rates, amount)),
       })
       const result = await response.json()
       if (!response.ok || !result.published) {
@@ -223,6 +223,7 @@ function PricingTiersEditor({ id }) {
       if (!saved.exists()) throw Error()
       setProduct({ ...saved.data(), id })
       setFixedEdit(null)
+      showSetNotice('')
       setPublishMsg('Published to the portal. Saved quotations, PIs and invoices are unchanged.')
     } catch {
       setPublishMsg('Error: Could not confirm the publication. Reload and check prices before retrying.')
@@ -247,21 +248,24 @@ function PricingTiersEditor({ id }) {
   ]
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl">
+    <div className={'p-4 md:p-6 min-w-0 '+(product?.set_costing_revision?'max-w-5xl':'max-w-3xl')}>
       <Link to={`/products/${id}`} className="text-sm text-brand-600 hover:underline">← {product?.name}</Link>
       <h1 className="text-2xl text-ink mt-1 mb-6">Pricing</h1>
 
       {setNotice && <p role="status" className="mb-2 text-sm">{setNotice}</p>}
       {role === 'admin' && product && tiersReady && rateStatus !== 'loading' && (components.length > 0 || product.set_costing_revision) &&
         <ProductSetEditor key={id + (product.set_costing_revision || JSON.stringify(product.corporate_options))} product={product} parts={components}
+          groups={groups} publishDisabled={groupsLoading || groupError || rateStatus==='error'}
+          onPublish={request=>submitPublication('sets',null,request)} publishMessage={publishMsg}
           rates={rates} tiers={tiers} disabled={publishing || savingOptions || optionsDirty}
           onSaved={revision=>{
+            setPublishMsg(null)
             setProduct(p=>({...p,set_costing_revision:revision}))
             showSetNotice(revision ? 'Draft saved. Portal prices unchanged.' : 'Draft removed.')
           }} />}
       {product?.set_costing_revision && <h2 className="mb-3 text-ink">Base product · separate from set drafts</h2>}
       {product && <div className="card p-5 mb-4">
-        <h2 className="text-sm text-ink-80">Portal pricing · {fixed ? 'Fixed' : publishedBasis(product) ? 'Automatic' : 'Enquire for pricing'}</h2>
+        <h2 className="text-sm text-ink-80">Portal pricing · {portalPublication(product)?.variants ? 'Set variations' : fixed ? 'Fixed' : publishedBasis(product) ? 'Automatic' : 'Enquire for pricing'}</h2>
         <p className="text-xs text-ink-60 mt-2">{fixed
           ? `HKD ${fixed.price_hkd} at ${fixed.quantity} for every buyer, converted to their currency.`
           : 'Automatic prices use the last published cost and each buyer’s current markup.'}</p>
@@ -341,7 +345,7 @@ function PricingTiersEditor({ id }) {
         </div>
       )}
 
-      {publishBlock && (
+      {publishBlock && !product?.set_costing_revision && (
         <div role="status" className="bg-amber-50 border border-amber-200 rounded-none px-4 py-3 mb-4 text-sm text-amber-800">
           <AlertTriangle size={13} className="inline align-[-2px] mr-1" />{publishBlock} Cost-based publishing is paused.
           {rateBlock && rateStatus !== 'loading' && (
@@ -487,7 +491,7 @@ function PricingTiersEditor({ id }) {
       )}
 
       {/* Publish */}
-      <div className="card p-5 mb-6">
+      {!product?.set_costing_revision && <div className="card p-5 mb-6">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h2 className="text-sm text-ink-80">Automatic pricing</h2>
@@ -509,7 +513,7 @@ function PricingTiersEditor({ id }) {
         </div>
         <p className="text-xs mt-3 text-ink-60">{fixedEdit ? 'Save or cancel the fixed amount before publishing Automatic prices.' : 'Publishing updates current and future buyers. Account markups stay unchanged.'}</p>
         {publishMsg && <p className={`text-xs mt-3 ${publishMsg.startsWith('Error') ? 'text-red-500' : 'text-green-600'}`}>{publishMsg}</p>}
-      </div>
+      </div>}
 
       {confirmDelete && (
         <ConfirmDialog

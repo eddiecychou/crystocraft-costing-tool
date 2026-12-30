@@ -48,3 +48,79 @@ test('fail closed for missing sources, stale IDs, currency, malformed breaks and
     assert.throws(()=>reviewSets(d,parts,rates))
   }
 })
+
+import { withSetTerms, setPublicationPreview } from '../src/domain/setPublication.js'
+import { portalPrice, portalPublication, standardQuoteTiers } from '../src/domain/corporatePublication.js'
+import { setChoices, setQuoteLine } from '../src/domain/setQuote.js'
+import { optionKey } from '../src/domain/corporateOptions.js'
+import { setAmount } from '../src/domain/setSelection.js'
+import { quoteItemKey, quoteItemToOrderLine } from '../src/rangeQuote.js'
+import { tierCost } from '../src/quoteGiftPair.js'
+import { projectCorporateProduct } from '../netlify/functions/lib/customerCatalogue.js'
+import { portalPriceList } from '../src/customer/portalPriceList.js'
+
+const item={...product,id:'sample',name:'Test set',set_costing_revision:'r1'}
+const groups=[{id:'trade',markup:1.5}]
+const terms=()=>withSetTerms({...draft(),revision:'r1'},[{quantity:500,production_lead_time_days:30}])
+const preview=(d=terms(),p=parts,fx=rates)=>setPublicationPreview(item,d,p,fx,groups)
+const published=async d=>({...item,...(await preview(d)).fields,prices_published_at:true})
+test('sets reprice every tier for a group and an override and leave fixed tiers unchanged',async()=>{
+  const d=terms()
+  d.variants[1].mode='fixed'
+  await assert.rejects(preview(d),/positive HKD/)
+  d.variants[1].terms.forEach((t,i)=>{ t.fixed_hkd=120-i; t.lead_time_days=32+i })
+  const product=await published(d)
+  const snapshot=portalPublication(product)
+  assert.deepEqual(standardQuoteTiers(product),[])
+  for(const [buyer,expected] of [[{},65],[{pricing_group:'trade'},49],[{pricing_group:'trade',corp_markup_override:3},98]]){
+    const price=portalPrice(snapshot,buyer,groups)
+    const view=projectCorporateProduct(product,[],price,{})
+    assert.equal(view.options[0].tiers[0].price_hkd,expected)
+    assert.equal(view.options[0].tiers[0].lead_time_days,30)
+    assert.deepEqual(view.options[1].tiers.map(t=>[t.price_hkd,t.lead_time_days]),[[120,32],[119,33],[118,34]])
+    assert.doesNotMatch(JSON.stringify(view),/estimated|cost|markup|quote|supplier|source|fixed|signature|delta|revision|notes/i)
+    const list=portalPriceList({products:[view],cards:[view],profile:{base_currency:'HKD'},rates})
+    assert.equal(list.rows.length,6)
+    assert.equal(list.rows[4].pattern,'Set of 4')
+    assert.equal(list.rows[4].price,119)
+    assert.deepEqual(setAmount(view.options[1].tiers,1000,{base_currency:'USD'}, {USD:7.8}),{unit_price:15.26,line_total:15260})
+  }
+  assert.equal(portalPublication({...product,id:'copy'}),null)
+  assert.equal(portalPublication({...product,pricing_summary:product.pricing_summary.slice(1)}),null)
+  assert.equal(projectCorporateProduct({...product,active:false},[],{},{}),null)
+})
+test('review binds saved revision, quantity, pinned supplier breaks, rates, leads and prior publication',async()=>{
+  const first=await preview()
+  assert.equal(first.estimated,true)
+  for (const mutate of [
+    (d,p)=>p[0].qty_per_product++, (d,p)=>p[2].quotes[0].volume_tiers[2].unit_cost+=0.0001,
+    (d,p,r)=>r.RMB+=0.001, d=>d.variants[0].terms[0].lead_time_days++,d=>d.variants[1].lines[0].qty++,
+  ]){
+    const args=[terms(),structuredClone(parts),{...rates}]
+    mutate(...args)
+    const next=await preview(...args)
+    assert.notEqual(next.request.expected,first.request.expected)
+    assert.notEqual(next.fields.prices_signature,first.fields.prices_signature)
+  }
+  await assert.rejects(preview({...terms(),revision:'old'}),/Reload/)
+  await assert.rejects(preview(terms(),parts,{}),/rates/)
+  const product=await published(terms())
+  assert.notEqual((await setPublicationPreview(product,terms(),parts,rates,groups)).request.expected,first.request.expected)
+})
+test('distinct set keys and frozen quote costs, names, units, totals and PI tier',async()=>{
+  const product=await published(terms())
+  const choices=setChoices(product,{key:'products:sample'})
+  const lines=choices.map(choice=>setQuoteLine(choice,{product_id:'sample',product_name:'Test set',
+    tiers:choice.referenceTiers.map(t=>({quantity:t.quantity,price:t.price_hkd}))}))
+  assert.deepEqual(lines.map(quoteItemKey),choices.map(c=>c.key))
+  assert.equal(new Set(lines.map(quoteItemKey)).size,2)
+  const options=portalPrice(portalPublication(product),null,[]).options
+  assert.deepEqual(options.map(optionKey),lines.map(l=>l.set_key))
+  assert.equal(tierCost(lines[1],1000,1,105).cost.toFixed(4),(44.82*rates.RMB).toFixed(4))
+  const order=quoteItemToOrderLine({...lines[1],tiers:lines[1].tiers.slice(1)},0)
+  assert.equal(order.description,'Test set — Set of 4')
+  assert.equal(order.unit,'set')
+  assert.equal(order.qty_ordered*order.unit_price,105000)
+  assert.equal(order.matched_product_ref.id,'sample')
+  assert.deepEqual(setChoices({}, {id:'old'}),[{id:'old'}])
+})

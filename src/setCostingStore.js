@@ -1,5 +1,6 @@
 import { doc, getDocFromServer, runTransaction } from 'firebase/firestore'
 import { reviewSets } from './domain/setCosting.js'
+import { pricedSets } from './domain/setPublication.js'
 
 const draftRef = (db, id) => doc(db, 'products', id, 'set_costing', 'draft')
 const partRef = (db, id, part) => doc(db, 'products', id, 'components', part)
@@ -41,6 +42,7 @@ export async function saveSetDraft(db, product, draft, parts, rates) {
     if (draft) {
       const live = await setSources(db, product.id,draft,r=>tx.get(r))
       const fx = (await tx.get(doc(db,'settings','exchange_rates'))).data()
+      pricedSets(draft,parts,rates)
       const fresh = reviewSets(draft,live,{...fx, HKD:1})
       if (JSON.stringify(fresh) !== JSON.stringify(reviewSets(draft,parts,rates)))
         throw Error('Costs changed. Reload and review the new prices.')

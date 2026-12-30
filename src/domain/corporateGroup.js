@@ -21,7 +21,7 @@ function versionSummary(p, label) {
   const tiers = p.options?.length ? p.options.flatMap(o => o.tiers) : p.tiers
   const lowest = tiers.filter(t => t.price_hkd > 0)
     .sort((a,b) => a.price_hkd - b.price_hkd || a.quantity - b.quantity)[0]
-  return { id: p.id, name: p.name, label, price_hkd: lowest?.price_hkd ?? null, quantity: lowest?.quantity ?? null }
+  return { id: p.id, name: p.name, label, ...(p.options?.[0]?.packaging==='set' && {unit:'set'}), price_hkd: lowest?.price_hkd ?? null, quantity: lowest?.quantity ?? null }
 }
 
 // Only collapse complete, reciprocal groups in the current set of visible products.

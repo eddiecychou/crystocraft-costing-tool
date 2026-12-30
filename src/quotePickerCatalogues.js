@@ -1,3 +1,4 @@
+import { setChoices } from './domain/setQuote.js'
 import { standardQuoteTiers } from './domain/corporatePublication.js'
 import { collection, doc, getDocFromServer, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from './firebase'
@@ -10,8 +11,8 @@ function giftChoice(snapshot) {
   const referenceTiers = standardQuoteTiers({ ...product, id: snapshot.id })
   // Firestore map keys have no defined order. Compare only the version fields.
   const portal_group = group && { title: group.title, ids: group.ids, labels: group.labels }
-  return { id: snapshot.id, name, category, description, heroImage, unit, status,
-    active, portal_group, referenceTiers, source: 'products', key: 'products:' + snapshot.id }
+  return setChoices({...product,id:snapshot.id},{ id: snapshot.id, name, category, description, heroImage, unit, status,
+    active, portal_group, referenceTiers, source: 'products', key: 'products:' + snapshot.id })
 }
 
 async function colorNames(docs) {
@@ -51,7 +52,7 @@ export function createQuoteCatalogues() {
     },
     products: catalogue(async () => {
       const snap = await getDocs(query(collection(db, 'products'), orderBy('name')))
-      return snap.docs.map(giftChoice)
+      return snap.docs.flatMap(giftChoice)
     }),
     range_products: catalogue(async () => {
       const snap = await getDocs(collection(db, 'range_products'))
@@ -80,7 +81,7 @@ export async function verifyQuoteChoices(selection) {
     const colors = await colorNames(docs.filter((snap, i) => refs[i].parent.id === 'range_products' && snap.exists()))
     docs.forEach((snap, i) => {
       if (!snap.exists()) return
-      const rows = refs[i].parent.id === 'products' ? [giftChoice(snap)] : rangeChoices(snap, colors)
+      const rows = refs[i].parent.id === 'products' ? giftChoice(snap) : rangeChoices(snap, colors)
       for (const row of rows) current.set(row.key, row)
     })
   } catch {

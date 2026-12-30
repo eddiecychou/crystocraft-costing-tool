@@ -3,6 +3,8 @@ import { isPositiveExchangeRate } from '../../../src/costCurrency.js'
 import { DEFAULT_MARKUP, totalUnitCostAtQty } from '../../../src/pricingCore.js'
 import { validGroup, validGroupId } from '../../../src/domain/corporateGroup.js'
 import { fixedPriceFromPublication, fixedPublicationFields, fixedAmountFields, publishedBasis } from '../../../src/domain/corporatePublication.js'
+import { setPublicationPreview, withSetTerms } from '../../../src/domain/setPublication.js'
+import { portalPublication } from '../../../src/domain/corporatePublication.js'
 import { validateOptions } from '../../../src/domain/corporateOptions.js'
 import { costSignature, publishRequest } from '../../../src/domain/corporatePublishPreview.js'
 
@@ -50,11 +52,48 @@ function costPublication(product, tiers, { components, groups, rates }) {
   return fields
 }
 
+async function publishSets(db, tx, ref, product, input) {
+  if (!product.set_costing_revision) conflict()
+  const [draftDoc, parts, fx, settings] = await Promise.all([
+    tx.get(ref.collection('set_costing').doc('draft')), tx.get(ref.collection('components')),
+    tx.get(db.doc('settings/exchange_rates')), tx.get(db.doc('settings/pricing_groups')),
+  ])
+  const draft = draftDoc.data()
+  if (!draft || draft.revision !== product.set_costing_revision ||
+      !Array.isArray(draft.variants) || draft.variants.length > 12) conflict()
+  const pinned = new Map(parts.docs.map(d => [d.id,new Set()]))
+  for (const variant of draft.variants) {
+    if (!Array.isArray(variant?.lines)) conflict()
+    for (const line of variant.lines) {
+      if (!pinned.has(line?.part) || typeof line.quote !== 'string' || !line.quote || line.quote.includes('/')) conflict()
+      pinned.get(line.part).add(line.quote)
+    }
+  }
+  const components = await Promise.all(parts.docs.map(async d => ({
+    ...row(d), quotes:await Promise.all([...pinned.get(d.id)].map(async id => {
+      const q = await tx.get(d.ref.collection('supplier_quotes').doc(id))
+      if (!q.exists) conflict('A selected quote was removed. Review your sets.')
+      return row(q)
+    })),
+  })))
+  let review
+  try {
+    const legacy = draft.variants.some(v => v.terms == null)
+    const leads = legacy ? (await tx.get(ref.collection('pricing_tiers'))).docs.map(row) : []
+    const rates = Object.fromEntries(Object.entries(fx.data() || {}).filter(([,v])=>isPositiveExchangeRate(v)))
+    review = await setPublicationPreview(product,withSetTerms(draft,leads),components,{...rates,HKD:1},settings.data()?.groups ?? [])
+  } catch { conflict('Check the set components, selling prices, groups and exchange rates before publishing.') }
+  if (review.request.expected !== input.expected) conflict()
+  if (review.estimated && input.reviewedEstimates !== review.request.expected)
+    conflict('Review the estimated supplier breaks for this matrix before publishing.')
+  tx.update(ref,{...review.fields,prices_published_at:FieldValue.serverTimestamp()})
+}
+
 // Only the publication and standard tiers change. Account markups, historical
 // buyer lists, saved quotes, PIs and invoices are outside the transaction.
 export async function publishCorporatePrice(db, uid, input) {
   const { id, mode, expected, amount } = input ?? {}
-  if (!validGroupId(id) || !['fixed', 'set-fixed', 'cost', 'switch'].includes(mode) || typeof expected !== 'string')
+  if (!validGroupId(id) || !['fixed', 'set-fixed', 'cost', 'switch', 'sets'].includes(mode) || typeof expected !== 'string')
     throw new PublicationError(400, 'Invalid price preview.')
   const ref = db.doc('products/' + id)
   return db.runTransaction(async tx => {
@@ -68,10 +107,13 @@ export async function publishCorporatePrice(db, uid, input) {
     const parent = await tx.get(ref)
     const product = row(parent)
     if (!parent.exists || (product.portal_group != null && !validGroup(product.portal_group, id))) conflict()
+    if (mode === 'sets') return publishSets(db, tx, ref, product, input)
     if (product.set_costing_revision) conflict('Review the set draft before publishing base prices.')
     const fixed = fixedPriceFromPublication(product)
     if (mode !== 'set-fixed' && !!fixed !== (mode === 'switch')) conflict()
-    if (!fixed && product.prices_signature != null) {
+    const previousSets = portalPublication(product)?.variants
+    if (previousSets && actor.role !== 'admin') conflict()
+    if (!fixed && !previousSets && product.prices_signature != null) {
       let snapshot
       try { snapshot = JSON.parse(product.prices_signature) } catch { conflict() }
       if (!snapshot || snapshot.kind != null) conflict()

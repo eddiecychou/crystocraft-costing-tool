@@ -22,7 +22,12 @@ export function projectCorporateProduct(p, images, price, viewer) {
   const tiers = (Array.isArray(price?.tiers) ? price.tiers : []).filter(t => numeric(t?.price_hkd) > 0)
     .map(t => ({ quantity: numeric(t.quantity), price_hkd: numeric(t.price_hkd), lead_time_days: numeric(t.lead_time_days) }))
     .sort((a, b) => a.quantity - b.quantity)
-  const options = p.corporate_options?.length ? optionPrices(p, tiers, publishedBasis(p), price?.markup) : []
+  const options = price?.options?.map(o => ({
+    pattern: str(o.pattern), packaging: 'set', tiers: o.tiers.map(t => ({
+      quantity:numeric(t.quantity), price_hkd:numeric(t.price_hkd), lead_time_days:numeric(t.lead_time_days),
+    })),
+  })) ?? (p.corporate_options?.length && !portalPublication(p)?.variants
+    ? optionPrices(p, tiers, publishedBasis(p), price?.markup) : [])
   return {
     id: str(p.id), name: str(p.name), product_code: str(p.product_code), category: str(p.category),
     description: str(p.description), marketing_description: str(p.marketing_description),

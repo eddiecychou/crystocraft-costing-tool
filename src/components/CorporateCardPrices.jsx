@@ -23,7 +23,7 @@ export default function CorporateCardPrices({ tiers, options, buyer, rates }) {
     {amounts.map(([qty,price]) => (
       <div key={qty}>
         {choices && 'From '}<span className="font-medium text-ink">{fmtMoney(price, currency)}</span>
-        {qty > 0 && ' at ' + qty.toLocaleString() + ' pcs'}
+        {qty > 0 && ' at ' + qty.toLocaleString() + (options?.[0]?.packaging==='set'?' sets':' pcs')}
       </div>
     ))}
   </div>

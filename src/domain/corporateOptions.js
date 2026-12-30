@@ -1,9 +1,10 @@
 // Each row describes available combinations relative to one existing BOM.
 // Null means unavailable. A zero keeps the buyer's exact published terms.
 export const packagingChoices = ['without', 'with']
-export const packLabel = pack => pack === 'with' ? 'With packaging' : 'Without packaging'
+export const packLabel = pack => pack === 'set' ? 'Set' : pack === 'with' ? 'With packaging' : 'Without packaging'
 export const optionKey = option => JSON.stringify([option.pattern, option.packaging])
-export const optionName = (name, option) => [name, option.pattern, packLabel(option.packaging)].join(' · ')
+export const optionName = (name, option) => (option.packaging === 'set'
+  ? [name, option.pattern] : [name, option.pattern, packLabel(option.packaging)]).join(' · ')
 
 export function validateOptions(rows, basis) {
   if (!Array.isArray(rows) || rows.length > 30) throw Error('Use up to 30 patterns.')

@@ -7,7 +7,7 @@ import { optionAdjustment } from './giftVariations.js'
 // Opt in only for two complete, reciprocal catalogue versions. No matching by
 // title, no changes to ordinary selections and no automated product linking.
 export function* linkedQuotePairs(choices) {
-  const gifts = choices.filter(p => p.source === 'products' && visibleCorporate(p) && p.portal_group?.ids?.length === 2)
+  const gifts = choices.filter(p => p.source === 'products' && !p.setKey && visibleCorporate(p) && p.portal_group?.ids?.length === 2)
   const groups = new Map(gifts.map(p => [p.id, p.portal_group]))
   yield* completeGroups(gifts, groups)
 }

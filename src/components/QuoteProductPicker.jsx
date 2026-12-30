@@ -57,7 +57,7 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
     setAdding(true)
     setAddError('')
     try {
-      await onAdd(products, compare ? products : products.filter(p => lists[p.source].reused), compare)
+      await onAdd(products, compare ? products : products.filter(p => p.setKey || lists[p.source].reused), compare)
     } catch (error) {
       setAddError(error?.code || !error?.message
         ? 'Could not confirm the save. Retry to check which products were saved.'
@@ -79,6 +79,7 @@ export default function QuoteProductPicker({ catalogues, rangeId, existingKeys, 
             : <Package size={18} strokeWidth={1.5} className="text-platinum" />}
         </div>
         <div className="flex-1 min-w-0">
+          {p.setKey && <p className="text-sm font-medium text-brand-700">{p.detail} · {p.referenceTiers[0].quantity.toLocaleString()} sets at HKD {p.referenceTiers[0].price_hkd}</p>}
           {label && <p className="text-sm font-medium text-brand-700 break-words">{label}</p>}
           <p className={label ? 'text-xs text-ink-70 break-words' : 'text-sm font-medium text-ink'}>{p.name}</p>
           {!label && <p className="text-xs text-ink-60 break-words">{p.source === 'range_products' ? [p.sku, p.detail, p.category].filter(Boolean).join(' · ') : p.category}</p>}

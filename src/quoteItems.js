@@ -2,6 +2,7 @@ import { collection, doc, getDocFromServer, getDocsFromServer, orderBy, query, r
 import { db } from './firebase'
 import { costToHKD, isPositiveExchangeRate, normalizeCostCurrency } from './costCurrency'
 import { HKD_ONLY, loadConfiguredExchangeRates } from './configuredExchangeRates'
+import { setQuoteLine } from './domain/setQuote.js'
 import { standardQuoteTiers } from './domain/corporatePublication.js'
 import { captureCostBreaks, linkedQuotePair } from './quoteGiftPair.js'
 import { isGiftItem, variationKey } from './giftVariations.js'
@@ -74,7 +75,7 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
     const ref = doc(db, 'products', choice.id)
     const [reference, componentSnapshot] = await Promise.all([
       corporateReference(ref, choice.referenceTiers),
-      getDocsFromServer(collection(ref, 'components')),
+      choice.setKey ? {docs:[]} : getDocsFromServer(collection(ref, 'components')),
     ])
     tiers = reference
     parts = await Promise.all(componentSnapshot.docs.map(async component => {
@@ -115,6 +116,7 @@ async function prepareCorporateChoice(choice, currency, rates, pair) {
     }) : [{ quantity: '', price: '', currency }],
     status: choice.status || 'active',
   }
+  if (choice.setKey) return {row:setQuoteLine(choice,row),costs:[],parts:[]}
   const costs = parts.flatMap(({ preferred, qty }) => {
     if (!preferred) return []
     const amounts = []
@@ -151,7 +153,7 @@ async function prepareCatalogueLines(itemsRef, choices, currency, rates, pair) {
     }
   }
   return prepared.map(({ ref, row, costs, parts }, index) => {
-    if (row.product_collection === 'range_products') return { ref, data: row }
+    if (row.set_key || row.product_collection === 'range_products') return { ref, data: row }
     let unit = 0
     let tooling = 0
     for (const cost of costs) {

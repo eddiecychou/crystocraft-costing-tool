@@ -1,5 +1,11 @@
 # Lessons Learned — the Error Log (CRITICAL)
 
+## Corporate Gifts · publishing independently costed sets
+
+The original set draft deliberately blocked base publication. Simply unlocking that button would price all sizes from the same BOM. Rebuild the complete matrix inside one transaction with the pinned supplier quotes. A changed mould break may leave the rounded price unchanged. Include the cost inputs, previous publication and draft revision in the review check and tie the estimate acknowledgement to that exact preview. A failed review must leave the previous buyer prices intact.
+
+Test the whole path with two sizes on the same product ID. Keep the set key through cart, quote save and retry, and verify a non-first quantity when converting the selected alternative to a PI. Changing one lead time must leave the other size untouched. Inspect the actual JSON for private fields. The presence of a valid selling price on screen cannot prove the API is safe. See [set costing](../plans/V8.20-CORPORATE-SET-COSTING.md).
+
 ## Corporate Gifts · cover and visibility
 
 A hidden first member used to split the staff card. Check the full group before filtering. Keep hidden records available to staff, then build buyer labels and prices only for visible members. Store every member ID when ranking a group so changing its cover never moves it down the catalogue. Test a hidden preferred cover, a single visible member, zero visible members, sensitive photos and stale saves. See [Display order](../plans/V8.20-CORPORATE-PRODUCT-GROUPS.md).

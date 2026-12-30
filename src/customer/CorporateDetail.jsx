@@ -1,10 +1,11 @@
 import ProductMedia from '../components/ProductMedia'
 import CorporateVersions from './CorporateVersions'
+import SetPicker from './SetPicker'
 import CorporateOptionPicker from './CorporateOptionPicker'
 import { optionKey, optionName } from '../domain/corporateOptions'
 import { useState } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { Package, ArrowLeft, Check, Plus, Sparkles, Download, ExternalLink } from 'lucide-react'
 import { useRates, convertFromHKD, fmtMoney } from '../currency'
 import FavHeart from './FavHeart'
@@ -31,7 +32,9 @@ function VersionDetail({ profile, id }) {
   const { data, loading, error, retry } = useCustomerCatalogue(profile, id)
   const p = loading ? undefined : data?.products[0] || null
   const images = p?.images || []
-  const [choice, setChoice] = useState(null)
+  const [params] = useSearchParams()
+  const [quantity, chooseQty] = useState(null)
+  const [choice, setChoice] = useState(()=>({id,key:params.get('option')}))
   const selected = p?.options?.find(o => choice?.id === id && optionKey(o) === choice.key) || p?.options?.[0]
   const tiers = selected?.tiers || p?.tiers || []
   const [lightboxIndex, setLightboxIndex] = useState(null)
@@ -65,7 +68,9 @@ function VersionDetail({ profile, id }) {
 
   const label = p.versions?.find(v => v.id === p.id)?.label
   const name = label && !p.name.toLowerCase().includes(label.toLowerCase()) ? p.name + ' · ' + label : p.name
-  const line = { type: 'corporate', id: p.id, name: selected ? optionName(name, selected) : name,
+  const isSet = selected?.packaging==='set'
+  const setQty = tiers.find(t=>t.quantity===quantity)?.quantity ?? tiers[0]?.quantity
+  const line = { ...(isSet && {unit:'set',set_tiers:tiers}), type: 'corporate', id: p.id, name: selected ? optionName(name, selected) : name,
     ...(selected && { option_key: optionKey(selected) }) }
   const inCart = cart?.has(line)
   const tierQtys = tiers.map(t => Number(t.quantity) || 0).filter(q => q > 0)
@@ -90,7 +95,7 @@ function VersionDetail({ profile, id }) {
         <div className="space-y-5 min-w-0">
           <div>
             {p.category && <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">{p.category}</p>}
-            <h1 className="text-xl md:text-2xl text-ink">{p.name}</h1>
+            <h1 className="text-xl md:text-2xl text-ink text-balance">{p.name}</h1>
             {p.versions && <div className="mt-3">
               <CorporateVersions versions={p.versions} current={p.id} profile={profile} rates={rates} />
             </div>}
@@ -101,14 +106,15 @@ function VersionDetail({ profile, id }) {
           <div className="bg-gold/10 border border-gold/40 text-ink-80 text-xs px-3 py-2">
             Made to order. Prices below are indicative reference points only — final pricing varies by
             specification, quantity and customisation.
-            {minQty > 0 && <span className="block mt-1 font-medium">Minimum order: {minQty.toLocaleString()} pcs per design.</span>}
+            {minQty > 0 && <span className="block mt-1 font-medium">Minimum order: {minQty.toLocaleString()} {isSet?'sets':'pcs'} per design.</span>}
           </div>
 
-          {selected && <CorporateOptionPicker options={p.options} selected={selected} profile={profile} rates={rates} cur={cur}
+          {isSet ? <SetPicker {...{selected,profile,rates,cur}} options={p.options} quantity={setQty}
+            onQuantity={chooseQty} onSelect={o=>setChoice({id,key:optionKey(o)})}/> : selected && <CorporateOptionPicker options={p.options} selected={selected} profile={profile} rates={rates} cur={cur}
             onSelect={o => setChoice({ id, key: optionKey(o) })} />}
 
           <div>
-            <button onClick={() => cart?.add({ ...line, code: '', image: displayHero || '', qty: minQty || 1, moq: minQty })}
+            <button onClick={() => cart?.add({ ...line, code: '', image: displayHero || '', qty: (isSet ? setQty : minQty) || 1, moq: minQty })}
               disabled={inCart}
               className={`btn-primary ${inCart ? 'opacity-60 pointer-events-none' : ''}`}>
               {inCart ? <><Check size={16} /> In enquiry</> : <><Plus size={16} /> Add to enquiry</>}

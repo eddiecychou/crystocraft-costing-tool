@@ -1,3 +1,4 @@
+import { optionKey } from '../domain/corporateOptions'
 import { corporateCardRange } from './corporateCardRange'
 import { versionCards } from '../domain/corporateGroup'
 import useCatalogueFilter from '../hooks/useCatalogueFilter'
@@ -142,12 +143,16 @@ export default function CorporateShop({ profile }) {
 
 function CorpCard({ p, byId, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
-  const { count, price, caption } = corporateCardRange(p, byId, profile, rates)
+  const sets = p.options?.filter(o=>o.packaging==='set')
+  const [choice, choose] = useState('')
+  const selected = sets?.find(o=>optionKey(o)===choice)
+  const { count, price, caption } = corporateCardRange(selected ? {...p,versions:null,options:[selected]} : p, byId, profile, rates)
   const displayImage = images[0]?.url || null
   return (
-    <Link id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`}
+    <div className="mosaic-tile flex flex-col">
+    <Link id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`+(selected?'?option='+encodeURIComponent(optionKey(selected)):'')}
       onClick={() => sessionStorage.setItem('cs-last-id', p.id)}
-      className="mosaic-tile flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+      className="flex-1 flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
       <div className="aspect-square shrink-0 bg-white flex items-center justify-center overflow-hidden border-b border-ivory-dark relative">
         <CardImageCarousel images={images} alt={p.name}
           imgClassName="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -163,7 +168,7 @@ function CorpCard({ p, byId, rates, profile, images: initialImages }) {
         <p className="text-xs text-ink-60">{p.category}</p>
         <div className="mt-auto pt-2">
           <p className="text-sm font-medium text-ink tabular-nums [overflow-wrap:anywhere]">
-            {price ? <>{price}<span className="text-xs text-ink-60"> / pc</span></> : 'Enquire for pricing'}
+            {price ? <>{price}<span className="text-xs text-ink-60">{sets?.length?' / set':' / pc'}</span></> : 'Enquire for pricing'}
           </p>
           <p className="text-xs text-ink-60 mt-0.5 min-h-4">{caption}</p>
           <p className="mt-2 border-t border-ivory-dark pt-2 text-xs text-brand-600 flex justify-between">
@@ -173,5 +178,12 @@ function CorpCard({ p, byId, rates, profile, images: initialImages }) {
         </div>
       </div>
     </Link>
+    {!!sets?.length && <label className="px-2 pb-2 sm:px-3 sm:pb-3">
+      <select className="input text-xs min-h-11 w-full" aria-label={'Set variation for '+p.name} value={selected?choice:''} onChange={e=>choose(e.target.value)}>
+        <option value="">All set sizes</option>
+        {sets.map(o=><option key={optionKey(o)} value={optionKey(o)}>{o.pattern}</option>)}
+      </select>
+    </label>}
+    </div>
   )
 }

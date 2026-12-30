@@ -7,7 +7,8 @@ import {resolveRangeSelection} from '../../../src/domain/customerRangeSelection.
 import {quantityIssue, positiveWhole} from '../../../src/domain/enquiryQuantity.js'
 import {availableOf, availabilityComponent, buildableFromComponents, refApplies, resolveRef} from '../../../src/availability.js'
 import {optionKey, optionName, publishedOptions} from '../../../src/domain/corporateOptions.js'
-import {visibleCorporate} from '../../../src/domain/corporatePublication.js'
+import {setAmount} from '../../../src/domain/setSelection.js'
+import {visibleCorporate, portalPrice, portalPublication, visibleCorporateImage} from '../../../src/domain/corporatePublication.js'
 import {customerCurrency, convertFromUSD, DEFAULT_RATES} from '../../../src/domain/customerCurrency.js'
 
 class EnquiryError extends Error {
@@ -93,10 +94,40 @@ export async function saveCustomerEnquiry(db, uid, {enquiryId, enquiry} = {}) {
       availability.set(id, {verified:(product.critical_components || []).every(r => resolveRef(r, parts)),
         buildable:limits.qty, byPlating:limits.byPlating, byVariant:limits.byVariant})
     }
-    const optionIds = [...new Set(items.filter(i => i.type === 'corporate' && i.option_key).map(i => i.id))]
+    const optionIds = [...new Set(items.filter(i => i.type === 'corporate').map(i => i.id))]
     const gifts = optionIds.length ? await tx.getAll(...optionIds.map(id => db.doc('products/' + id))) : []
-    const configured = new Map(gifts.map(d => [d.id, d.data()]))
+    const configured = new Map(gifts.map(d => [d.id, d.exists ? {...d.data(),id:d.id} : null]))
+    const sets = new Map()
+    for (const gift of configured.values()) {
+      const publication = portalPublication(gift)
+      if (publication?.variants) sets.set(gift.id,publication)
+    }
+    if (sets.size) {
+      const [pricing,settings,fx,company] = await Promise.all([
+        tx.get(db.doc('account_pricing/'+uid)), tx.get(db.doc('settings/pricing_groups')),
+        range.length ? null : tx.get(db.doc('settings/exchange_rates')),
+        validCatalogueId(profile.customer_id) ? tx.get(db.doc('customers/'+profile.customer_id)) : null,
+      ])
+      const viewer = {customerId:company?.exists ? company.id : '', sensitive:(company?.data() || profile).sensitive===true}
+      if (!range.length) Object.assign(rates,DEFAULT_RATES,fx.data(),{HKD:1})
+      for (const [id,publication] of sets) {
+        if (!visibleCorporate(configured.get(id))) conflict('A set is no longer available.')
+        if (viewer.sensitive) {
+          const gallery = await tx.get(db.doc('products/'+id).collection('images'))
+          if (!gallery.docs.some(d=>visibleCorporateImage(d.data(),viewer))) conflict('A set is no longer available.')
+        }
+        sets.set(id,portalPrice(publication,pricing.data(),settings.data()?.groups ?? [])?.options || [])
+      }
+    }
     const saved = items.map(item => {
+      if (item.type === 'corporate' && sets.has(item.id)) {
+        const option = sets.get(item.id).find(o=>optionKey(o)===item.option_key)
+        if (!option || !positiveWhole(item.qty)) conflict('Choose a current set and a whole quantity.')
+        const amounts = setAmount(option.tiers,item.qty,profile,rates)
+        if (item.unit_price !== amounts.unit_price || item.line_total !== amounts.line_total)
+          conflict('Set pricing changed. Remove the line and select the set again.')
+        return {...item,name:optionName(configured.get(item.id).name,option),unit:'set',customer_price_usd:null,...amounts}
+      }
       if (item.type === 'corporate' && item.option_key) {
         const gift = configured.get(item.id)
         const option = publishedOptions(gift).find(o => optionKey(o) === item.option_key)

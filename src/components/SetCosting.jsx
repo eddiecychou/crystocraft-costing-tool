@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { PublishSets, SetPricingMatrix } from './SetPricingMatrix'
+import { withSetTerms, setTerms, pricedSets } from '../domain/setPublication'
 import { DEFAULT_MARKUP } from '../pricingCore.js'
 import { reviewSets, setRecipe, suggestSets } from '../domain/setCosting.js'
 
@@ -17,9 +19,9 @@ export function SetPrices({ rows, compact = false }) {
     <p className="text-ink-60">Draft · {formatQty(order)} sets · per set</p>
     {priced.map(({label, price:p}) => <div key={label} className="flex justify-between gap-2 border-t border-ivory-dark pt-1">
       <span className="text-brand-600 font-medium break-words min-w-0">{label}</span>
-      <span className="text-right">{cost(p)}{p.estimated && ' est.'} · HKD {p.standardHKD}</span>
+      <span className="text-right">{cost(p)}{p.estimated && ' est.'} · HKD {p.fixed ?? p.standardHKD}{p.fixed && ' fixed'}</span>
     </div>)}
-    <p className="text-ink-60">Cost · standard preview at {DEFAULT_MARKUP}×</p>
+    <p className="text-ink-60">Cost · standard {DEFAULT_MARKUP}× or fixed price</p>
   </div>
   return <div className="text-sm space-y-3">
     <div className="flex flex-wrap gap-2 items-center">
@@ -38,22 +40,31 @@ export function SetPrices({ rows, compact = false }) {
         </li>)}</ul>
       </div>)}
     </div>
-    <p className="text-xs text-ink-60">Internal cost and standard price preview only. Estimates use the preceding supplier break. Confirm intermediate prices before quoting.</p>
+    <p className="text-xs text-ink-60">Cost detail before selling overrides. Estimates use the preceding supplier break. Confirm intermediate prices before quoting.</p>
   </div>
 }
 
-export function SetEditor({ initial, product, parts, tiers, rates, onSave, onClear, disabled }) {
-  const [draft, setDraft] = useState(() => initial || suggestSets(product, parts, tiers))
+export function SetEditor({ initial, product, parts, tiers, rates, onSave, onClear, disabled, groups, publishDisabled, onPublish, publishMessage }) {
+  const [draft, setDraft] = useState(() => initial || withSetTerms(suggestSets(product, parts, tiers),tiers))
   const [breaks, setBreaks] = useState(draft.quantities.join(', '))
   const [editing, edit] = useState(!initial && draft.variants.length > 0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const rows = draft.variants
+  const rows = (!editing && initial ? initial : draft).variants
   const quantities = breaks.split(',').map(v => /^\d+$/.test(v.trim()) ? Number(v) : NaN)
-  let preview, error
+  let preview, error, sellingError
+  function forSave() {
+    return {quantities, variants:rows.map((r,i)=>({
+      label:preview[i].label, lines:r.lines.filter(l=>l.qty!==0), mode:r.mode || 'automatic',
+      terms:quantities.map(q=>({...setTerms(r,q),...(r.mode==='fixed'?{}:{fixed_hkd:null})})),
+    }))}
+  }
   if (rows.length) {
     try { preview = reviewSets({variants:rows, quantities},parts,rates) }
     catch (e) { error = e.message }
+  }
+  if (preview) {
+    try { pricedSets(forSave(),parts,rates) } catch (e) { sellingError=e.message }
   }
   function replace(variants) { setDraft({ ...draft, variants }); setMessage('') }
   function patch(i, changes) { replace(rows.map((r,j)=> i===j ? {...r,...changes} : r)) }
@@ -68,9 +79,7 @@ export function SetEditor({ initial, product, parts, tiers, rates, onSave, onCle
     setBusy(true)
     try {
       if (clear) await onClear()
-      else await onSave({ quantities, variants:rows.map((r,i) => ({
-        label:preview[i].label, lines:r.lines.filter(l => l.qty !== 0)
-      })) })
+      else await onSave(forSave())
       edit(false)
       setMessage(clear ? 'Draft removed.' : 'Draft saved. Portal prices unchanged.')
     } catch (e) { setMessage(e.message || 'Could not save. Reload to check the latest draft.') }
@@ -83,7 +92,7 @@ export function SetEditor({ initial, product, parts, tiers, rates, onSave, onCle
   return <section className="card p-4 sm:p-5 mb-4 space-y-3 text-sm" id="set-variations">
     <div className="flex justify-between gap-3 items-center">
       <h2 className="text-ink">Set variations</h2>
-      {!editing && <button type="button" className="btn-secondary text-xs" onClick={rows.length ? ()=>edit(true) : add}>
+      {!editing && <button type="button" className="btn-secondary text-xs" onClick={rows.length ? ()=>{if(initial) setDraft(initial);edit(true)} : add}>
         {rows.length ? 'Edit sets' : '+ Add variation'}</button>}
     </div>
     {!rows.length && <p className="text-xs text-ink-60">Choose the components, quantities and supplier quotes for each set on this product.</p>}
@@ -122,10 +131,19 @@ export function SetEditor({ initial, product, parts, tiers, rates, onSave, onCle
         <span className="text-ink-60 text-xs">Use 0 to omit a component.</span>
       </div>
     </fieldset>}
-    {error && <p role="alert" className="text-amber-800 text-xs">{error}</p>}
-    {preview && <SetPrices rows={preview} />}
+    {error && <p role="alert" className="text-amber-800 text-xs">
+      {initial && !editing && product.prices_published_at && 'Out of date · Previous portal prices retained. '}{error}
+    </p>}
+    {preview && <fieldset className="min-w-0" disabled={busy || disabled}>
+      <SetPricingMatrix rows={preview} recipes={rows} editing={editing} patch={patch} groups={groups}/>
+    </fieldset>}
+    {sellingError && <p role="alert" className="text-xs text-amber-800">{sellingError}</p>}
+    {initial && !editing && preview && onPublish && <PublishSets {...{product,parts,rates,groups,onPublish}}
+      disabled={disabled || publishDisabled || !!sellingError} draft={initial} message={publishMessage}/>}
+    {preview && <details><summary className="text-xs cursor-pointer">Supplier quantities and break details</summary>
+      <div className="mt-3"><SetPrices rows={preview} /></div></details>}
     {editing && <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="btn-primary text-sm" disabled={!preview || busy || disabled} onClick={()=>save(false)}>Save set draft</button>
+      <button type="button" className="btn-primary text-sm" disabled={!preview || !!sellingError || busy || disabled} onClick={()=>save(false)}>Save set draft</button>
       {initial && <><button type="button" disabled={busy} onClick={()=>{setDraft(initial);setBreaks(initial.quantities.join(', '));edit(false);setMessage('')}}>Cancel</button>
         <button type="button" disabled={busy || disabled} className="text-xs text-brand-600 ml-auto"
           onClick={()=>{if(window.confirm('Remove the internal set draft? The base BOM and supplier quotes will stay.')) save(true)}}>Remove draft</button></>}

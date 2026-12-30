@@ -1,3 +1,4 @@
+import { readSetPublication, buyerSets } from './setPublication.js'
 import { DEFAULT_MARKUP, effectiveMarkup, totalUnitCostAtQty } from '../pricingCore.js'
 
 export const visibleCorporate = p => !!p && p.active !== false && !['retired', 'discontinued'].includes(p.status)
@@ -114,6 +115,8 @@ export function priceFromPublication(basis, account, groups) {
 // The catalogue follows the last verified publication. A missing or damaged
 // publication means enquiry only, never a draft, old buyer list or quote.
 export function portalPublication(product) {
+  const snapshot = publicationSnapshot(product)
+  if (snapshot?.kind === 'corporate-sets-v1') return readSetPublication(product, snapshot)
   const fixed = fixedPriceFromPublication(product)
   if (fixed) return { mode: 'fixed', fixed }
   const basis = publishedBasis(product)
@@ -122,6 +125,7 @@ export function portalPublication(product) {
 
 export function portalPrice(publication, account, groups) {
   if (!publication) return null
+  if (publication.variants) return buyerSets(publication.variants, account, groups)
   if (publication.mode === 'fixed') return publication.fixed
   return priceFromPublication(publication.basis, account, groups)
 }
@@ -131,6 +135,7 @@ export function portalPrice(publication, account, groups) {
 // publication metadata may use their standalone selling tiers (null).
 export function standardQuoteTiers(product) {
   const publication = portalPublication(product)
+  if (publication?.variants) return [] // choose a specific set, never a generic base tier
   if (publication) {
     const price = portalPrice(publication, null, [])
     return price ? price.tiers.sort((a,b) => a.quantity - b.quantity) : []

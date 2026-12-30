@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { getDocFromServer } from 'firebase/firestore'
+import { withSetTerms, setTerms } from '../domain/setPublication'
 import { readDraft, setSources, saveSetDraft } from '../setCostingStore'
 import { db } from '../firebase'
 import { loadConfiguredExchangeRates } from '../configuredExchangeRates'
@@ -15,6 +16,10 @@ export function SetSummary({ product, compact }) {
       const draft = await readDraft(db, product)
       const [parts, {rates}] = await Promise.all([setSources(db, product.id,draft,getDocFromServer), loadConfiguredExchangeRates()])
       const rows = reviewSets(draft,parts,rates)
+      rows.forEach((row,i)=>{
+        const v = draft.variants[i]
+        if (v.mode==='fixed') for (const p of row.prices) p.fixed=setTerms(v,p.sets).fixed_hkd
+      })
       if (live) update({key, rows})
     }
     load().catch(()=>{ if (live) update({key, error:true}) })
@@ -25,7 +30,7 @@ export function SetSummary({ product, compact }) {
   return <SetPrices compact={compact} rows={state.rows}/>
 }
 
-export function ProductSetEditor({ product, parts, rates, tiers, disabled, onSaved }) {
+export function ProductSetEditor({ product, parts, rates, tiers, disabled, onSaved, ...publication }) {
   const [initial, setInitial] = useState(null)
   const [failed, setFailed] = useState(false)
   useEffect(()=>{
@@ -35,10 +40,11 @@ export function ProductSetEditor({ product, parts, rates, tiers, disabled, onSav
     return ()=>{ live=false }
   },[product.id,product.set_costing_revision])
 
+  const prepared = useMemo(()=>initial && withSetTerms(initial,tiers),[initial,tiers])
   async function save(draft) {
     onSaved(await saveSetDraft(db, product, draft, parts, rates))
   }
   if (failed) return <p role="alert">Could not load set variations. Reload to retry.</p>
   if (product.set_costing_revision && !initial) return <p>Loading set variations…</p>
-  return <SetEditor {...{initial,product,parts,rates,tiers,disabled}} onSave={save} onClear={()=>save(null)}/>
+  return <SetEditor initial={prepared} {...publication} {...{product,parts,rates,tiers,disabled}} onSave={save} onClear={()=>save(null)}/>
 }
