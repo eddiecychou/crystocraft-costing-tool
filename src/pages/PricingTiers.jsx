@@ -1,3 +1,4 @@
+import { ProductSetEditor } from '../components/ProductSets'
 import CorporateGroupEditor from '../components/CorporateGroupEditor'
 import CorporateOptionsEditor from '../components/CorporateOptionsEditor'
 import { validateOptions } from '../domain/corporateOptions'
@@ -59,6 +60,7 @@ function PricingCoverage({ id }) {
 
 function PricingTiersEditor({ id }) {
   const role = useRole()
+  const [setNotice, showSetNotice] = useState('')
   const [product, setProduct]       = useState(null)
   const [components, setComponents] = useState([])
   const [tiers, setTiers]           = useState([])
@@ -96,7 +98,7 @@ function PricingTiersEditor({ id }) {
           const qSnap = await getDocs(collection(db, 'products', id, 'components', cDoc.id, 'supplier_quotes'))
           const quotes = qSnap.docs.map(q => ({ ...q.data(), id: q.id }))
           const preferred = quotes.find(q => q.is_preferred) || null
-          return { ...cDoc.data(), id: cDoc.id, preferred_quote: preferred, has_quotes: quotes.length > 0 }
+          return { ...cDoc.data(), id: cDoc.id, quotes, preferred_quote: preferred, has_quotes: quotes.length > 0 }
         })
       )
       setComponents(comps)
@@ -137,7 +139,8 @@ function PricingTiersEditor({ id }) {
   const badTiers = tiers.some(t => !Number.isSafeInteger(t.quantity) || t.quantity < 1 ||
     (t.production_lead_time_days != null && (!Number.isSafeInteger(t.production_lead_time_days) || t.production_lead_time_days < 0))) ||
     new Set(tiers.map(t => t.quantity)).size !== tiers.length
-  const publishBlock = !product || !tiersReady || groupsLoading ? 'Loading price details…'
+  const publishBlock = product?.set_costing_revision ? 'Internal set draft saved. Base pricing excludes set variations.'
+    : !product || !tiersReady || groupsLoading ? 'Loading price details…'
     : groupError ? 'Could not load pricing groups. Reload to retry.'
     : badTiers ? 'Check quantities and lead times. Use one tier per quantity.'
     : optionBlock || rateBlock || (invalidCost ? 'Check the preferred supplier costs and currencies before publishing.' : '')
@@ -248,6 +251,15 @@ function PricingTiersEditor({ id }) {
       <Link to={`/products/${id}`} className="text-sm text-brand-600 hover:underline">← {product?.name}</Link>
       <h1 className="text-2xl text-ink mt-1 mb-6">Pricing</h1>
 
+      {setNotice && <p role="status" className="mb-2 text-sm">{setNotice}</p>}
+      {role === 'admin' && product && tiersReady && rateStatus !== 'loading' && (components.length > 0 || product.set_costing_revision) &&
+        <ProductSetEditor key={id + (product.set_costing_revision || JSON.stringify(product.corporate_options))} product={product} parts={components}
+          rates={rates} tiers={tiers} disabled={publishing || savingOptions || optionsDirty}
+          onSaved={revision=>{
+            setProduct(p=>({...p,set_costing_revision:revision}))
+            showSetNotice(revision ? 'Draft saved. Portal prices unchanged.' : 'Draft removed.')
+          }} />}
+      {product?.set_costing_revision && <h2 className="mb-3 text-ink">Base product · separate from set drafts</h2>}
       {product && <div className="card p-5 mb-4">
         <h2 className="text-sm text-ink-80">Portal pricing · {fixed ? 'Fixed' : publishedBasis(product) ? 'Automatic' : 'Enquire for pricing'}</h2>
         <p className="text-xs text-ink-60 mt-2">{fixed
@@ -408,12 +420,12 @@ function PricingTiersEditor({ id }) {
 
       {role === 'admin' && product && <CorporateGroupEditor product={product}
         onSaved={group => setProduct(p => ({ ...p, portal_group: group }))} />}
-      {product && !fixed && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
+      {product && !product.set_costing_revision && !fixed && <CorporateOptionsEditor product={product} busy={publishing || savingOptions}
         onBusy={setSavingOptions} onDirty={setOptionsDirty}
         onSaved={options => setProduct(p => ({ ...p, corporate_options: options }))} />}
 
       {/* Fixed is a product price, independent of account markups. */}
-      {(canSetFixed || fixed || fixedEdit) && (
+      {!product?.set_costing_revision && (canSetFixed || fixed || fixedEdit) && (
         <section className="card p-5 mb-6">
           <h2 className="text-sm text-ink-80">{fixed ? 'Fixed price active' : 'Fixed price'}</h2>
           {fixed && <p className="mt-2">{title} · HKD {fixed.price_hkd} at {fixed.quantity}</p>}
@@ -436,7 +448,7 @@ function PricingTiersEditor({ id }) {
         </section>
       )}
 
-      {tiers.length > 0 && !invalidCost && (
+      {!product?.set_costing_revision && tiers.length > 0 && !invalidCost && (
         <div className="card p-5 mb-6">
           <h2 className="text-sm text-ink-80 mb-1">{fixed ? 'Preview if switched to Automatic (HKD)' : 'Automatic price preview (HKD)'}</h2>
           <p className="text-xs text-ink-60 mb-4">

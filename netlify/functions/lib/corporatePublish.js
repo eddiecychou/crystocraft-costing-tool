@@ -68,6 +68,7 @@ export async function publishCorporatePrice(db, uid, input) {
     const parent = await tx.get(ref)
     const product = row(parent)
     if (!parent.exists || (product.portal_group != null && !validGroup(product.portal_group, id))) conflict()
+    if (product.set_costing_revision) conflict('Review the set draft before publishing base prices.')
     const fixed = fixedPriceFromPublication(product)
     if (mode !== 'set-fixed' && !!fixed !== (mode === 'switch')) conflict()
     if (!fixed && product.prices_signature != null) {

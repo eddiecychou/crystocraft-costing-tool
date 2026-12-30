@@ -1,4 +1,5 @@
 import { coverageLabel, HIDDEN, PUBLISHED } from '../domain/corporateCoverage'
+import { SetSummary } from '../components/ProductSets'
 import CorporateCardPrices from '../components/CorporateCardPrices'
 import { optionPrices } from '../domain/corporateOptions'
 import { DEFAULT_MARKUP } from '../pricingCore'
@@ -210,6 +211,7 @@ export default function Products() {
 }
 
 function ProductCard({ product: p, coverage, title, label, secondary }) {
+  const draft = useRole() === 'admin' && p.set_costing_revision
   const [cardRef, inView] = useInViewOnce()
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
   const [legacyTiers, setTiers] = useState(null)
@@ -232,8 +234,8 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
   }
 
   useEffect(() => {
-    if (inView) loadLegacyTiers()
-  }, [inView])
+    if (inView && !draft) loadLegacyTiers()
+  }, [inView, draft])
 
   // A cached hero buys time until the photo actually enters the viewport.
   // Missing heroes retain the early lookup. Visible cards still verify the
@@ -290,7 +292,9 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
         {!label && p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
 
         {coverage && <p className="text-xs text-ink-60">Portal · {coverage}</p>}
-        <CorporateCardPrices tiers={tiers} options={options} />
+        {draft
+          ? inView && <SetSummary product={p} compact />
+          : <CorporateCardPrices tiers={tiers} options={options} />}
       </div>
     </Link>
   )

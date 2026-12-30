@@ -72,3 +72,4 @@ export function catalogueData() {
     ],
   }
 }
+export const getDocFromServer = getDoc

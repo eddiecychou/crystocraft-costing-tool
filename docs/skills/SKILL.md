@@ -147,6 +147,7 @@ the fast path from a request to the exact code.
 **Product videos, GIF replacement, grouped finishes and WooCommerce playback** — [media workflow](PRODUCT-VIDEO.md) · [December release evidence](../../SEO/PRODUCT-VIDEO-20261224.md). Check OC and public media separately.
 
 ### Catalogue — Corp Gift products
+- [Corporate set costing](../plans/V8.20-CORPORATE-SET-COSTING.md) — one product with several internal BOM variations and independent quote choices.
 - [Corporate product groups](../plans/V8.20-CORPORATE-PRODUCT-GROUPS.md) — Portal versions in PricingTiers and the admin Display order editor in Products. Keep cover, version order, pinning and visibility separate. Check release status before using the new editor. See `domain/corporateDisplay.js`, `corporateDisplaySave.js` and `catalogue_display/corporate`. See `corporateGroupSave.js`, `domain/corporateGroup.js` and `customerCatalogue.js`.
 - [Corporate product options](../plans/V8.20-CORPORATE-PRODUCT-OPTIONS.md) — pattern and packaging adjustments, portal comparison, independent enquiry choices.
 - [Corporate portal price modes and rollout](../plans/V8.20-CORPORATE-PORTAL-PRICE-MODES.md) — live Automatic and Fixed pricing, comparison checks and saved document protection. Historical buyer lists no longer determine the portal price.

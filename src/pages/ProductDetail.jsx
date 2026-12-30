@@ -9,13 +9,15 @@ import { IMAGE_TYPES, productStatusOf } from '../constants'
 import { Star, X } from 'lucide-react'
 import { createCorpComponentLoader, useCorpComponents } from '../hooks/useCorpComponents'
 import useScrollMemory from '../hooks/useScrollMemory'
-import { useCan } from '../access'
+import { SetSummary } from '../components/ProductSets'
+import { useRole, useCan } from '../access'
 import { RETAIL_TAG } from '../domain/customer'
 import { productHeroPatch } from '../catalogueImagePolicy'
 
 export default function ProductDetail() {
   const { id } = useParams()
   const can = useCan()
+  const adminSets = useRole() === 'admin'
   // "Branded for" image tagging reads the customers collection — needs the
   // `customers` module (rules deny otherwise). Name kept as `isAdmin` for the
   // downstream customers-fetch guard; it means "may read customers".
@@ -107,7 +109,7 @@ export default function ProductDetail() {
       // Create new product with "(Copy)" suffix, reset timestamps
       // A copy has no publication or buyer-specific prices of its own.
       const { id: _id, prices_signature: _signature, prices_published_at: _published,
-        pricing_summary: _summary, corporate_options: _options, portal_group: _group, ...productData } = product
+        pricing_summary: _summary, corporate_options: _options, portal_group: _group, set_costing_revision: _draft, ...productData } = product
       const newRef = await addDoc(collection(db, 'products'), {
         ...productData,
         name: `${product.name} (Copy)`,
@@ -238,13 +240,21 @@ export default function ProductDetail() {
             </div>
           )}
 
+          {adminSets && product.set_costing_revision && <section className="card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm text-ink-80">Set variations · draft</h2>
+              <Link className="btn-secondary text-xs" to={`/products/${id}/pricing`}>Edit sets</Link>
+            </div>
+            <SetSummary product={product} key={id}/>
+          </section>}
+
           {/* Components / BOM — supply-side (admin + production). Hidden from
               sales, whose catalogue access is the customer-facing fields +
               pricing, not the bill of materials. */}
           {isSupplySide && (
           <div className="card p-4">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm text-ink-80">Bill of Materials</h2>
+              <h2 className="text-sm text-ink-80">{adminSets && product.set_costing_revision ? 'Base components' : 'Bill of Materials'}</h2>
               <div className="flex gap-2">
                 <button onClick={() => setShowPicker(true)} className="btn-secondary text-xs py-1 px-3">+ Copy Existing</button>
                 <Link to={`/products/${id}/components/new`} onClick={remember} className="btn-primary text-xs py-1 px-3">+ New</Link>
@@ -286,7 +296,9 @@ export default function ProductDetail() {
                 <h2 className="text-sm text-ink-80">Pricing &amp; options</h2>
                 <Link to={`/products/${id}/pricing`} onClick={remember} className="btn-secondary text-xs py-1 px-3">Manage Pricing</Link>
               </div>
-              <p className="text-sm text-ink-60 text-center py-2">{Array.isArray(product.corporate_options) && product.corporate_options.length
+              <p className="text-sm text-ink-60 text-center py-2">{product.set_costing_revision
+                ? 'Set costs are separate from base pricing. Portal prices unchanged.'
+                : Array.isArray(product.corporate_options) && product.corporate_options.length
                 ? product.corporate_options.map(row => row?.pattern).join(' · ')
                 : 'Manage quantity tiers, patterns and packaging choices.'}</p>
             </div>

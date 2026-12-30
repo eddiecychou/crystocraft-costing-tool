@@ -486,7 +486,12 @@ service cloud.firestore {
       function validCorporatePublication(changed) {
         let data = request.resource.data;
         let options = data.get('corporate_options', []);
-        return (!changed.hasAny(['portal_group']) || validPortalGroup(data))
+        return (!changed.hasAny(['set_costing_revision']) || (isAdmin() &&
+          (data.get('set_costing_revision', null) == null
+            ? !existsAfter(/databases/$(database)/documents/products/$(productId)/set_costing/draft)
+            : data.set_costing_revision is string && data.set_costing_revision.size() == 36 &&
+              getAfter(/databases/$(database)/documents/products/$(productId)/set_costing/draft).data.revision == data.set_costing_revision)))
+          && (!changed.hasAny(['portal_group']) || validPortalGroup(data))
           && (!changed.hasAny(['corporate_options']) ||
             (can('pricing') && options is list && options.size() <= 30 &&
               (options.size() == 0 || !data.get('prices_signature', '').matches('.*"fixed-hkd-v1".*'))))
@@ -501,6 +506,22 @@ service cloud.firestore {
       match /images/{imageId} {
         allow read: if can('products') || can('quotes');
         allow write: if can('products');
+      }
+      // Internal set recipes. Keep the marker and the private recipe in one transaction.
+      match /set_costing/draft {
+        function marker() {
+          return getAfter(/databases/$(database)/documents/products/$(productId)).data.get('set_costing_revision', null);
+        }
+        allow read: if isAdmin();
+        allow create, update: if isAdmin()
+          && request.resource.data.keys().hasOnly(['revision','quantities','variants'])
+          && request.resource.data.revision is string && request.resource.data.revision == marker()
+          && request.resource.data.revision != get(/databases/$(database)/documents/products/$(productId)).data.get('set_costing_revision', null)
+          && request.resource.data.quantities is list && request.resource.data.quantities.size() > 0
+          && request.resource.data.quantities.size() <= 30
+          && request.resource.data.variants is list && request.resource.data.variants.size() > 0
+          && request.resource.data.variants.size() <= 12;
+        allow delete: if isAdmin() && marker() == null;
       }
       // Tier prices — margin data. Read by quote-builders; the cost-derived
       // editor writes behind `pricing`.
