@@ -88,3 +88,48 @@
     padding: .5rem .25rem;
   }
 }
+
+@media screen {
+  .buyer-shop .buyer-unread {
+    background: var(--oc-paper);
+    color: var(--oc-deep);
+    border-radius: 1rem;
+    min-width: 1.125rem;
+    padding: 0 .28rem;
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.125rem;
+  }
+  .buyer-announcements { min-height: 44px; margin-right: -12px; }
+  .buyer-announcements button { min-height: 44px; }
+  .buyer-shop .buyer-announcements button:focus-visible { outline-offset: -2px; }
+  .buyer-announcements button:not(.buyer-announcement-title) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    color: var(--oc-action);
+  }
+  .buyer-announcements button:hover { color: var(--oc-garnet); }
+  .buyer-position {
+    font-size: .8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--oc-garnet);
+    letter-spacing: .04em;
+  }
+  .buyer-announcement-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 639px) {
+    .buyer-announcements { min-height: 64px; }
+    .buyer-announcements button:not(.buyer-announcement-title) { flex-basis: 40px; }
+    .buyer-announcements:has(.buyer-position) { touch-action: pan-y pinch-zoom; }
+    .buyer-updates-button { gap: .25rem; padding-inline: .25rem; min-width: 44px; justify-content: center; }
+    .buyer-announcement-title { white-space: normal; overflow-wrap: anywhere; }
+    .buyer-announcement-title span[aria-live] {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      line-height: 1.125rem;
+      letter-spacing: -.01em;
+      overflow: hidden;
+    }
+  }
+}

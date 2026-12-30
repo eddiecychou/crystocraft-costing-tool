@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, X } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { collection, doc, onSnapshot, query, runTransaction, where } from 'firebase/firestore'
 import useOcToday from '../hooks/useOcToday'
 import { formatOcDate } from '../ocTime'
 import { db } from '../firebase'
-import { announcementState, categories, destinations, visibleUpdates } from './portalUpdateState.js'
+import { announcementState, categories, destinations, isNewer, visibleUpdates } from './portalUpdateState.js'
 
 const Updates = createContext(null)
 const dateLabel = date => formatOcDate(date, {day:'numeric', month:'short', year:'numeric'})
@@ -44,30 +44,35 @@ export function PortalUpdates({ uid, profile, lanes, children }) {
     }, () => { setRows([]); setError(true) }), [])
   const today = useOcToday()
   const items = visibleUpdates(rows || [], lanes, today)
-  const {unread,key,banner} = announcementState(items,profile.last_seen_update_at,dismissed)
+  const {unreadCount,key,pins} = announcementState(items,profile.last_seen_update_at,dismissed)
   function dismiss() {
     setDismissed(key)
     try { localStorage.setItem(storage,key) } catch { /* session only */ }
   }
-  function open() {
-    dialog.current.showModal()
+  function open(id) {
+    const panel = dialog.current
+    panel.showModal()
+    // The bell opens at the top. A banner links to the article being previewed.
+    const index = items.findIndex(item => item.id === id)
+    const article = panel.querySelectorAll('article')[index]
+    panel.scrollTop = article ? article.offsetTop - panel.firstElementChild.offsetHeight : 0
     setSeenError(false)
     setOpened(true)
   }
   const latest = items[0]?.published_at
   useEffect(() => {
-    if (!opened || !unread || !latest) return
+    if (!opened || !unreadCount || !latest) return
     let active = true
     runTransaction(db,async tx => {
         const ref = doc(db,'users',uid)
         const current = (await tx.get(ref)).data()
-        if (announcementState([{published_at:latest}],current.last_seen_update_at).unread)
+        if (isNewer(latest, current.last_seen_update_at))
           tx.update(ref,{ last_seen_update_at: latest })
       }).catch(() => { if (active) setSeenError(true) })
     return () => { active = false }
-  }, [opened, unread, latest, uid])
+  }, [opened, unreadCount, latest, uid])
   const close = () => dialog.current.close()
-  return <Updates.Provider value={{open,unread,banner,dismiss}}>
+  return <Updates.Provider value={{open,unreadCount,pins,key,dismiss}}>
     {children}
     <dialog ref={dialog} onClose={()=>setOpened(false)} aria-labelledby="updates-title" className="m-0 ml-auto h-dvh max-h-full w-full max-w-md bg-white text-ink px-6 backdrop:bg-ink/30 overscroll-contain">
       <div className="sticky top-0 bg-white flex items-center justify-between py-4 border-b border-ivory-dark">
@@ -85,20 +90,56 @@ export function PortalUpdates({ uid, profile, lanes, children }) {
 export function UpdatesButton() {
   const state = useContext(Updates)
   if (!state) return null
-  return <button className="relative flex gap-2 items-center min-h-[44px] px-2" aria-haspopup="dialog"
-    aria-label={state.unread ? 'Updates, unread' : 'Updates'} onClick={state.open}>
+  const count = state.unreadCount
+  return <button className="buyer-updates-button flex gap-2 items-center min-h-[44px] px-2" aria-haspopup="dialog"
+    aria-label={count ? `Updates, ${count} unread` : 'Updates'} onClick={() => state.open()}>
     <Bell size={17}/><span className="hidden sm:inline">Updates</span>
-    {state.unread && <span className="absolute top-2 right-0 rounded-full w-2 h-2 bg-ivory"/>}
+    {count > 0 && <span aria-hidden="true" className="buyer-unread">{count > 99 ? '99+' : count}</span>}
   </button>
 }
 
 export function PinnedUpdate() {
   const state = useContext(Updates)
-  if (!state?.banner) return null
-  return <aside className="-mt-6 mb-6 flex items-center gap-2 text-sm text-ink">
-    <button className="flex-1 min-w-0 text-left py-3 break-words" onClick={state.open}>
-      <span className="text-bronze mr-3">Updates →</span>{state.banner.title}
+  if (!state?.pins.length) return null
+  return <AnnouncementStrip key={state.key} pins={state.pins} open={state.open} dismiss={state.dismiss} />
+}
+
+function AnnouncementStrip({ pins, open, dismiss }) {
+  const [selected, setSelected] = useState(null)
+  const touch = useRef(null)
+  const index = Math.max(0, pins.findIndex(pin => pin.id === selected))
+  const current = pins[index]
+  const multiple = pins.length > 1
+
+  function move(step) {
+    setSelected(pins[(index + step + pins.length) % pins.length].id)
+  }
+
+  function endSwipe(event) {
+    const start = touch.current
+    touch.current = null
+    if (!start || event.touches.length || !multiple) return
+    const { clientX, clientY } = event.changedTouches[0]
+    const dx = clientX - start.clientX
+    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(clientY - start.clientY) * 1.5) return
+    event.preventDefault() // Don't also activate the title or control under the finger.
+    move(dx < 0 ? 1 : -1)
+  }
+
+  return <aside aria-label="Pinned announcements" className="buyer-announcements -mt-6 mb-6 flex items-center text-sm text-ink"
+    onTouchStart={event => { touch.current = event.touches.length === 1 ? event.touches[0] : null }}
+    onTouchCancel={() => { touch.current = null }}
+    onTouchEnd={endSwipe}>
+    <button className="buyer-announcement-title flex-1 min-w-0 text-left" aria-haspopup="dialog"
+      onClick={() => open(current.id)} title={current.title}>
+      <span className="hidden sm:inline mr-3 text-bronze">Updates →</span>
+      <span aria-live="polite" aria-atomic="true">{current.title}</span>
     </button>
-    <button aria-label="Dismiss announcement" className="p-3" onClick={state.dismiss}><X size={16}/></button>
+    {multiple && <>
+      <button aria-label="Previous announcement" onClick={() => move(-1)}><ChevronLeft size={17}/></button>
+      <span className="buyer-position">{index + 1}/{pins.length}</span>
+      <button aria-label="Next announcement" onClick={() => move(1)}><ChevronRight size={17}/></button>
+    </>}
+    <button aria-label="Dismiss announcement" onClick={dismiss}><X size={16}/></button>
   </aside>
 }

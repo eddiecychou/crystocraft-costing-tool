@@ -17,11 +17,16 @@ export function visibleUpdates(rows, lanes, today = ocDateOnly(new Date())) {
       b.published_at.nanoseconds - a.published_at.nanoseconds || a.id.localeCompare(b.id))
 }
 
+export function isNewer(publication, seen) {
+  return !seen || publication.seconds > seen.seconds ||
+    (publication.seconds === seen.seconds && publication.nanoseconds > seen.nanoseconds)
+}
+
 export function announcementState(rows, seen, dismissed) {
-  const latest = rows[0]?.published_at
-  const unread = !!latest && (!seen || latest.seconds > seen.seconds ||
-    (latest.seconds === seen.seconds && latest.nanoseconds > seen.nanoseconds))
-  const pin = rows.find(row => row.pinned)
+  const unreadCount = rows.filter(row => isNewer(row.published_at, seen)).length
+  const pins = rows.filter(row => row.pinned)
+  const pin = pins[0]
+  // Keep the previous per-buyer dismissal key. Browsing older pins doesn't change it.
   const key = pin && [pin.id, pin.published_at.seconds, pin.published_at.nanoseconds].join(':')
-  return { unread, key, banner: key !== dismissed ? pin : null }
+  return { unreadCount, key, pins: key === dismissed ? [] : pins }
 }

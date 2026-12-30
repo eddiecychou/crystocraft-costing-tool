@@ -382,6 +382,7 @@ emulator job. App and private read-only credentials deployed with fresh two-role
 - **Dead setup/reset link** (`SetPassword.jsx`): the "This link isn't available" screen carries an inline **"Send me a new link"** (fires `request_password_reset`) — Firebase caps these oobCodes at ~1h and admin `resend_invitation` is blocked once claimed, so a dead link must self-recover.
 
 ### Storefront / wholesale shop UI (`src/customer/*`) → see `UI-POLISH.md`
+- [Portal Updates](../plans/OC-PORTAL-UPDATES.md) uses `PortalUpdates.jsx` and `portalUpdateState.js` for manual pinned headline navigation, the full updates drawer, unread count and Hong Kong expiry. Marketing editors manage `portal_updates` through `PortalUpdatesAdmin.jsx`. The position counts active pins while the bell includes unpinned notices.
 - Shell: `Storefront.jsx` (routes), `CustomerLayout.jsx` (nav/footer), `store.jsx` (`CartProvider`/`FavouritesProvider` — enquiry cart in localStorage, favourites in `favourites/{uid}`).
 - Pages: `HomePage.jsx` (+ `homepageContent.js`), `FigurineShop.jsx`/`FigurineDetail.jsx`, `CorporateShop.jsx`/`CorporateDetail.jsx`, `FavouritesPage.jsx`, `EnquiryPage.jsx`, `OrderHistoryPage.jsx`, `BrandPortalPage.jsx`, `SwatchLibraryPage.jsx`, `CustomizerPage.jsx`, `CustomerInvoicePrint.jsx`, `ProposalPrint.jsx`.
 - Logic: `src/frontPageFeatured.js` (homepage Featured, `settings/front_page`), `src/newArrivals.js` (`isNew` — the one new-arrival flag), `src/customerProposal.js`, `src/customerAssets.js`, `src/sensitiveImages.js`.
