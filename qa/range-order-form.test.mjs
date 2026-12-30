@@ -307,6 +307,27 @@ test('portal Excel click exports only filtered approved buyer data, including al
     assert.deepEqual(ws.getRow(5).values.slice(2,9),['Travel','0007','Blue','Check','With packaging',10,100])
     assert.equal(ws.getCell('G6').value,5)
     assert.equal(ws.getCell('G7').value,'Enquire for pricing')
+    const sets={id:'sets',name:'Fictional glasses',category:'Drinkware',options:[
+      {pattern:'Set of 2',packaging:'set',tiers:[{quantity:500,price_hkd:77.8,lead_time_days:12},{quantity:1000,price_hkd:38.9,lead_time_days:null}]},
+      {pattern:'Set of 4',packaging:'set',tiers:[{quantity:500,price_hkd:155.6,lead_time_days:21},{quantity:1000,price_hkd:77.8,lead_time_days:0}]},
+    ]}
+    const list=async cards=>(await read({...props,products:[...products,sets],cards})).worksheets[0]
+    const only=await list([sets])
+    assert.deepEqual(only.getRow(4).values.slice(4),['Set size','Price per set (USD)','Quantity (sets)','Lead time (days)','Category'])
+    assert.deepEqual([5,6,7,8].map(i=>only.getRow(i).values.slice(4,8)),[
+      ['Set of 2',10,500,12],['Set of 2',5,1000,'On request'],['Set of 4',20,500,21],['Set of 4',10,1000,0],
+    ])
+    assert.equal(only.getCell('E5').numFmt,'#,##0.00')
+    assert.equal(only.pageSetup.printArea,'A1:H10')
+    const mixed=await list([base,sets])
+    assert.equal(mixed.pageSetup.printArea,'A1:K13')
+    assert.equal(mixed.getCell('F5').value,'Check')
+    assert.equal(mixed.getCell('G5').value,'With packaging')
+    assert.equal(mixed.getCell('J5').value,'On request')
+    assert.equal(mixed.getCell('E8').value,'Set of 2')
+    assert.equal(mixed.getCell('F8').value,null)
+    assert.equal(mixed.getCell('G8').value,null)
+    assert.deepEqual(mixed.getRow(8).values.slice(8),[10,500,12,'Drinkware'])
     const wb=await read({...props,range:true,cards:[{id:'a',name:'Swan',code:'D0026-001',status:'stock'}],
       products:[{id:'a',variants:[variant({customer_price_usd:4.25,cost:'PRIVATE'})],packing:{pcs_per_carton:24}}]})
     assert.equal(wb.worksheets[0].getCell('G5').value,4.25)

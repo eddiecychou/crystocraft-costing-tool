@@ -81,7 +81,9 @@ test('sets reprice every tier for a group and an override and leave fixed tiers 
     assert.doesNotMatch(JSON.stringify(view),/estimated|cost|markup|quote|supplier|source|fixed|signature|delta|revision|notes/i)
     const list=portalPriceList({products:[view],cards:[view],profile:{base_currency:'HKD'},rates})
     assert.equal(list.rows.length,6)
-    assert.equal(list.rows[4].pattern,'Set of 4')
+    assert.equal(list.rows[4].setSize,'Set of 4')
+    assert.deepEqual(list.rows.map(r=>r.leadDays),[30,null,null,32,33,34])
+    assert.ok(list.rows.every(r=>!r.pattern && !r.packaging))
     assert.equal(list.rows[4].price,119)
     assert.deepEqual(setAmount(view.options[1].tiers,1000,{base_currency:'USD'}, {USD:7.8}),{unit_price:15.26,line_total:15260})
   }

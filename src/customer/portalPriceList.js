@@ -33,10 +33,14 @@ export function portalPriceList({ range, cards, products, profile, rates, librar
       if (!member) continue
       const rows = []
       for (const option of member.options?.length ? member.options : [member]) {
+        const labels = option.packaging === 'set'
+          ? { setSize: option.pattern }
+          : { pattern: option.pattern, packaging: option.packaging && packLabel(option.packaging) }
         for (const tier of option.tiers?.length ? option.tiers : [{}]) {
           rows.push({
             name:base.group_title || member.name, code:member.product_code, image:member.heroImage,
-            version:version.label, pattern:option.pattern, packaging:option.packaging && packLabel(option.packaging),
+            version:version.label, ...labels,
+            leadDays:Number.isSafeInteger(tier.lead_time_days) && tier.lead_time_days >= 0 ? tier.lead_time_days : null,
             quantity:tier.quantity, category:member.category,
             price:price(convertFromHKD(tier.price_hkd,profile,rates)),
           })

@@ -32,6 +32,22 @@ function textParts(text, width=32, maxLines=14) {
 }
 const height = (text,width=32) => String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(isWide(c)?2:1),0)/width)),0)*12+12
 
+// A filtered set list has one size column. A mixed list also needs the
+// original pattern and packaging fields for individual products.
+function giftColumns(rows, currency) {
+  const setsOnly = rows.every(row => row.setSize)
+  const columns = [['Photo',12,'photo'],['Product',31,'name'],['Code',20,'code']]
+  if (!setsOnly || rows.some(row => row.version)) columns.push(['Version',23,'version'])
+  if (rows.some(row => row.setSize)) columns.push(['Set size',20,'setSize'])
+  if (!setsOnly) columns.push(['Pattern',23,'pattern'],['Packaging',25,'packaging'])
+  columns.push(
+    [(setsOnly ? 'Price per set' : 'Unit price')+' ('+currency+')',21,'price'],
+    [setsOnly ? 'Quantity (sets)' : 'Quantity',16,'quantity'],
+    ['Lead time (days)',18,'leadDays'],['Category',24,'category'],
+  )
+  return columns
+}
+
 // Existing module/export names remain stable for the catalogue caller. The
 // buyer-facing workbook is a static price list, with no order-entry logic.
 export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
@@ -41,7 +57,11 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
   const title=corporate?'Corporate Gifts':'Crystocraft Range'
   wb.creator='Crystocraft';wb.title=title+' — Price List';wb.created=new Date(model.generatedAt)
   const ws=wb.addWorksheet('Price list'),guide=corporate?null:wb.addWorksheet('Code guide')
-  const widths=corporate?[12,31,20,23,23,25,19,15,24]:[12,30,20,18,18,48,19,15,21],colorNames=new Map(model.colors.map(c=>[c.code,c.name]))
+  const columns=corporate ? giftColumns(model.rows,model.currency) : null
+  const widths=corporate?columns.map(([,width])=>width):[12,30,20,18,18,48,19,15,21]
+  const priceColumn=corporate?columns.findIndex(([,,key])=>key==='price'):6
+  const lastColumn=ws.getColumn(widths.length).letter
+  const colorNames=new Map(model.colors.map(c=>[c.code,c.name]))
   widths.forEach((width,i)=>{ws.getColumn(i+1).width=width})
   ws.getColumn(3).numFmt='@'
   if(guide)guide.getColumn(1).numFmt='@'
@@ -57,15 +77,15 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
     const cell=set(sheet,row,1,text,{bold:true});cell.font={...FONT,bold:true,size:15,color:{argb:C.white}};cell.fill=fill(C.brand)
     sheet.getRow(row).height=32
   }
-  banner(ws,1,9,title.toUpperCase()+' · PRICE LIST')
+  banner(ws,1,widths.length,title.toUpperCase()+' · PRICE LIST')
   ws.mergeCells('A2:E2');set(ws,2,1,model.buyer||'Trade buyer',{muted:true})
   set(ws,2,6,'Issued',{muted:true});set(ws,2,7,new Date(ocDateOnly(new Date(model.generatedAt))+'T00:00:00Z')).numFmt='dd mmm yyyy'
   ws.getRow(2).height=26
-  ws.mergeCells('A3:I3');set(ws,3,1,
-    corporate?'Indicative ex-factory prices by version, option and quantity. Please send the product code and preferred options for a confirmed quotation.':
+  ws.mergeCells(`A3:${lastColumn}3`);set(ws,3,1,
+    corporate?'Indicative ex-factory prices and lead times. For sets, prices and order quantities refer to complete sets. Contact us for a quotation.':
     'Crystal colours and codes are listed per price option. See Code guide for the full item-code format.\nRetired stock can be ordered subject to availability. We’ll confirm available quantities after receiving your enquiry.',
     {muted:true});ws.getRow(3).height=38
-  const headers=corporate?['Photo','Product','Code','Version','Pattern','Packaging',`Unit price (${model.currency})`,'Quantity','Category']:['Photo','Product','Code','Size','Plating','Crystal options available',`Unit price (${model.currency})`,'Pieces per carton','Stock status']
+  const headers=corporate?columns.map(([label])=>label):['Photo','Product','Code','Size','Plating','Crystal options available',`Unit price (${model.currency})`,'Pieces per carton','Stock status']
   headers.forEach((label,i)=>{const c=set(ws,HEADER,i+1,label,{bold:true});c.font.color={argb:C.white};c.fill=fill(C.brand)})
   ws.getRow(HEADER).height=32
   const imageIds=new Map();let next=HEADER+1
@@ -76,14 +96,23 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
     const plating=[item.platingCode,item.plating].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' — ')
     const status=item.status==='Made to Order'?'Active':item.status
     const values=corporate?
-      [null,item.name,item.code,item.version,item.pattern,item.packaging,item.price??'Enquire for pricing',item.quantity,item.category]:
+      columns.map(([,,key])=>{
+        if(key==='photo')return null
+        if(key==='price')return item.price??'Enquire for pricing'
+        if(key==='leadDays')return item.leadDays??'On request'
+        return item[key]
+      }):
       [null,item.name,displayCode,item.size,plating,crystal,item.price==null?'Quotation required':item.price,item.piecesPerCarton,status]
-    const parts=values.map((v,i)=>i===0||i===6||i===7?[v]:textParts(v||'',widths[i]-2))
+    const parts=values.map((v,i)=>i===0||i===priceColumn||typeof v==='number'||(!corporate && i===7)?[v]:textParts(v||'',widths[i]-2))
     const start=next
     for(let part=0;part<Math.max(...parts.map(a=>a.length));part++,next++) {
       let rowHeight=part===0?66:28
       for(let i=0;i<widths.length;i++) {
-        const value=parts[i][part]??null,cell=set(ws,next,i+1,value,{bold:i===6,moneyFormat:i===6&&typeof value==='number'})
+        const value=parts[i][part]??null,cell=set(ws,next,i+1,value,{bold:i===priceColumn,moneyFormat:i===priceColumn&&typeof value==='number'})
+        if(corporate && typeof value==='number' && i!==priceColumn){
+          cell.alignment={...cell.alignment,horizontal:'right'}
+          cell.numFmt='#,##0'
+        }
         cell.fill=fill(index%2?C.alt:C.white);cell.border={bottom:{style:'hair',color:{argb:C.border}}}
         if(value!=null)rowHeight=Math.max(rowHeight,height(value,widths[i]-2))
       }
@@ -97,11 +126,11 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
       ws.addImage(id,{tl:{col:(80-w)/2/80,row:start-1+(rowHeight-h)/2/rowHeight},ext:{width:w,height:h},editAs:'oneCell'})
     }
   }
-  ws.mergeCells(`A${next+1}:I${next+1}`)
+  ws.mergeCells(`A${next+1}:${lastColumn}${next+1}`)
   set(ws,next+1,1,model.portal?'Prices are indicative and subject to confirmation. Please contact Crystocraft for availability and current terms.':'Prices valid 30 days. Final prices and availability confirmed on quotation.',{muted:true})
   ws.getRow(next+1).height=30
   ws.views=[{state:'frozen',xSplit:3,ySplit:HEADER,topLeftCell:`D${HEADER+1}`,activeCell:`D${HEADER+1}`,showGridLines:false,zoomScale:90}]
-  ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:`${HEADER}:${HEADER}`,printArea:`A1:I${next+1}`,margins:{left:0.25,right:0.25,top:0.4,bottom:0.4,header:0.15,footer:0.2}}
+  ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:`${HEADER}:${HEADER}`,printArea:`A1:${lastColumn}${next+1}`,margins:{left:0.25,right:0.25,top:0.4,bottom:0.4,header:0.15,footer:0.2}}
   ws.headerFooter={oddFooter:'Crystocraft · Page &P of &N'}
 
   if(corporate)return wb

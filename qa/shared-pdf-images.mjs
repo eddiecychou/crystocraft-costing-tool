@@ -47,6 +47,8 @@ const bundle=await build({
     gifts[0].options=[{pattern:'Waves',packaging:'with',tiers:[...gifts[0].tiers,{quantity:500,price_hkd:38.9}]}]
     gifts[1].tiers=[]
     gifts[2].options=Array.from({length:16},(_,i)=>({pattern:'Pattern '+(i+1),packaging:'without',tiers:gifts[2].tiers}))
+    gifts[3].options=[2,4].map((n,i)=>({pattern:'Set of '+n,packaging:'set',
+      tiers:[500,1000,3000].map((quantity,j)=>({quantity,price_hkd:7.78*(10*n-j),lead_time_days:10+i*10+j}))}))
     const portal={profile:{id:'buyer',role:'customer',status:'approved',base_currency:'USD'},rates:{USD:7.78,HKD:1}}
     const hidden={...shop[0],id:'not-in-filter',name:'EXCLUDED',product_code:'EXCLUDED'}
     const views={
@@ -119,10 +121,20 @@ try {
         : ['Travel set','With holder','Tracker only','Waves','With packaging','300','10.00','500','5.00','Enquire for pricing','Pattern 16','0003']){
         assert.ok(text.includes(part),view+' missing '+part)
       }
+      if(view==='buyerGifts'){
+        assert.match(text,/Set size\s+Qty \(sets\)\s+Price per set\s+Lead time/)
+        assert.doesNotMatch(text,/Set of [24]\s*·\s*Set/)
+        assert.ok(text.includes('On request'))
+        const setRows=Array.from(text.matchAll(/Set of ([24])\s+([\d,]+)\s+(\d+\.\d+)\s+(\d+) days/g),m=>m.slice(1))
+        assert.deepEqual(setRows,[
+          ['2','500','20.00','10'],['2','1,000','19.00','11'],['2','3,000','18.00','12'],
+          ['4','500','40.00','20'],['4','1,000','39.00','21'],['4','3,000','38.00','22'],
+        ])
+      }
       const pages=text.split('\f').filter(Boolean)
       pages.forEach((page,i)=>{
         assert.ok(page.trim().replace(/\s/g,'').endsWith((i+1)+'/'+pages.length))
-        assert.match(page,/Unit price/)
+        assert.match(page,/Unit price|Price per set/)
       })
     }
     execFileSync('pdftoppm',['-scale-to','850',path,join(dir,view)])

@@ -20,6 +20,7 @@ const styles = StyleSheet.create({
   labels: { color:brand, backgroundColor:'#f7f1eb', marginTop:7, fontWeight:600, fontSize:8 },
   option: { flex:1, paddingRight:6 },
   quantity: { width:62, textAlign:'right' },
+  lead: { width:74, textAlign:'right' },
   price: { width:95, textAlign:'right', fontWeight:600 },
   footer: { position:'absolute', bottom:23, left:32, right:32, flexDirection:'row', alignItems:'flex-end',
     justifyContent:'space-between', color:muted, fontSize:8, lineHeight:1.4 },
@@ -32,7 +33,7 @@ function Copy({ value, style }) {
 }
 
 function option(row, corporate, colors) {
-  if (corporate) return join([row.pattern,row.packaging]) || 'As shown'
+  if (corporate) return row.setSize || join([row.pattern,row.packaging]) || 'As shown'
   const finish = join([row.code, row.crystalOption, row.plating || row.platingCode])
   const choices = row.colors.map(code=>{
     const name = colors.get(code)
@@ -49,18 +50,19 @@ function tables(group, corporate, colors) {
   let lines = 0
   for (const row of group.rows) {
     const label = option(row,corporate,colors)
-    const height = label.split('\n').reduce((n,s)=>n+Math.max(1,Math.ceil(s.length/40)),1)
+    const height = label.split('\n').reduce((n,s)=>n+Math.max(1,Math.ceil(s.length/(corporate ? 36 : 40))),1)
     if (!parts.length || lines+height>16) {
       parts.push([])
       lines = 0
     }
-    parts.at(-1).push({label, quantity:row.quantity, price:row.price})
+    parts.at(-1).push({label, quantity:row.quantity, price:row.price, leadDays:row.leadDays})
     lines += height
   }
   return parts
 }
 
 function Product({ first, rows, image, corporate, money, continued }) {
+  const sets = corporate && !!first.setSize
   const name = join([first.name, first.version, continued && 'Continued'])
   const info = corporate ? join([first.code, first.category]) :
     join([first.size, first.status, first.piecesPerCarton && first.piecesPerCarton+' pcs per carton'])
@@ -72,17 +74,19 @@ function Product({ first, rows, image, corporate, money, continued }) {
       <Copy value={name} style={styles.name}/>
       {info && <Copy value={info} style={styles.meta}/>}
       <View style={[styles.line,styles.labels]} minPresenceAhead={20}>
-        <Text style={styles.option}>{corporate?'Option':'Code, finish and crystal colours'}</Text>
-        {corporate && <Text style={styles.quantity}>Quantity</Text>}
-        <Text style={styles.price}>Unit price</Text>
+        <Text style={styles.option}>{sets?'Set size':corporate?'Option':'Code, finish and crystal colours'}</Text>
+        {corporate && <Text style={styles.quantity}>{sets?'Qty (sets)':'Quantity'}</Text>}
+        <Text style={styles.price}>{sets?'Price per set':'Unit price'}</Text>
+        {corporate && <Text style={styles.lead}>Lead time</Text>}
       </View>
-      {rows.map(({label,quantity,price},i)=>
+      {rows.map(({label,quantity,price,leadDays},i)=>
         <View key={i} style={[styles.line,i%2 ? {backgroundColor:'#faf9f7'} : {}]} wrap={long}>
           <View style={styles.option}>
             {label.split('\n').map((line,j)=><Copy key={j} style={j ? {color:muted,marginTop:3,lineHeight:1.25} : {lineHeight:1.25}} value={line}/>)}
           </View>
           {corporate && <Text style={styles.quantity}>{quantity>0 ? quantity.toLocaleString('en-US') : '-'}</Text>}
           <Text style={styles.price}>{price==null?'Enquire for pricing':money.format(price)}</Text>
+          {corporate && <Text style={styles.lead}>{leadDays == null ? 'On request' : leadDays + (leadDays === 1 ? ' day' : ' days')}</Text>}
         </View>)}
     </View>
   </View>
