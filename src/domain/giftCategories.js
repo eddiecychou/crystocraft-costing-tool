@@ -78,14 +78,14 @@ export function classifyGift(card) {
 }
 
 // Fall back to unbranded stills, preferring heroes. Never load a GIF for a tile.
-function coverPhotos(members, preferred) {
+function coverPhotos(members, layout) {
   const photos = members.flatMap(({card}) => (card.images || [])
     .filter(im => im.file_url && !isGifImageUrl(im.file_url))
     .map(im => ({
       url: im.file_url,
       rank: Number(!!im.branded_for_customer_id)*2 + Number(im.file_url !== card.heroImage),
     })))
-  return [...new Set([preferred, ...photos.sort((a,b)=>a.rank-b.rank).map(photo=>photo.url)].filter(Boolean))]
+  return [...new Set([layout?.photo, layout?.fallback, ...photos.sort((a,b)=>a.rank-b.rank).map(photo=>photo.url)].filter(Boolean))]
 }
 
 export function giftDirectory(cards, layouts = {}) {
@@ -102,7 +102,7 @@ export function giftDirectory(cards, layouts = {}) {
   for (const [id,label] of groups) {
     const members = entries.filter(entry=>entry.group===id)
     if (!members.length) continue
-    const photos = coverPhotos(members,layouts[id]?.photo).filter(url=>!used.has(url))
+    const photos = coverPhotos(members,layouts[id]).filter(url=>!used.has(url))
     if (photos.length) used.add(photos[0])
     const sections = [...new Set(members.map(m=>m.section))].sort()
     categories.push({id,label,count:members.length,sections,photos,order:layouts[id]?.order})

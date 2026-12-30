@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catalogueCards, coverFor, displayPlan } from '../src/domain/corporateDisplay.js'
+import { giftDirectory } from '../src/domain/giftCategories.js'
 import { versionCards } from '../src/domain/corporateGroup.js'
 import { createCustomerCatalogueHandler, loadCorporateCatalogue } from '../netlify/functions/lib/customerCatalogue.js'
 
@@ -16,7 +17,7 @@ async function visit(products, display=plan, detail='', sensitive=false) {
     id:p.id, exists:true, data:()=>p,
     ref:{collection:()=>({select:()=>({get:async()=>{
       gallery.push(p.id)
-      return {docs:[{id:'image',data:()=>({file_url:p.id+'.jpg',visibility:p.private ? 'internal':'public'})}]}
+      return {docs:[{id:'image',data:()=>({file_url:p.id+'.jpg',visibility:p.private ? 'internal':'public',branded_for_customer_id:p.brand || ''})}]}
     }})})},
   }))
   const db = { collection:()=>({get:async()=>({docs})}),
@@ -93,4 +94,29 @@ test('department order and cover are independent and use only the current buyer 
   const moved = await visit(rows,{...plan,categories:{awards:categories.desk}})
   assert.equal(moved.giftLayout.awards.photo,undefined)
   assert.equal((await visit(rows,{...plan,categories},'DeskB')).giftLayout,undefined)
+})
+
+test('branded primary, optional unbranded fallback and automatic cover resolve per buyer',async()=>{
+  const rows = [single('DeskFirst'),{...single('DeskLogo'),brand:'other'},single('DeskBackup')]
+  const photo = {productId:'DeskLogo',imageId:'image'}
+  const fallback = 'DeskBackup/image'
+  const display = {categories:{desk:{order:[],pinned:[],photo,fallback}}}
+  const photos = res=>giftDirectory(res.cards,res.giftLayout).categories[0].photos
+  const regular = await visit(rows,display)
+  assert.deepEqual(photos(regular).slice(0,2),['DeskLogo.jpg','DeskBackup.jpg'])
+  const sensitive = await visit(rows,display,'',true)
+  assert.equal(photos(sensitive)[0],'DeskBackup.jpg')
+  assert.doesNotMatch(JSON.stringify(sensitive.products)+JSON.stringify(sensitive.giftLayout),/DeskLogo.jpg|other/)
+  const own = await visit([rows[0],{...rows[1],brand:'ours'},rows[2]],display,'',true)
+  assert.equal(photos(own)[0],'DeskLogo.jpg')
+  const auto = await visit(rows,{categories:{desk:{photo}}},'',true)
+  assert.equal(photos(auto)[0],'DeskFirst.jpg')
+  assert.deepEqual(auto.gallery,sensitive.gallery)
+  for(const changed of [{brand:'ours'},{private:true},{active:false},{name:'Trophy' }]){
+    const result=await visit([rows[0],rows[1],{...rows[2],...changed}],display,'',true)
+    assert.equal(result.giftLayout?.desk,undefined)
+    assert.equal(photos(result)[0],'DeskFirst.jpg')
+  }
+  assert.equal(photos(await visit([rows[0],rows[2]],display))[0],'DeskBackup.jpg')
+  assert.equal(photos(await visit([rows[0]],display))[0],'DeskFirst.jpg')
 })

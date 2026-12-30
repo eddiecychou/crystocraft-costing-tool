@@ -157,7 +157,8 @@ export default function CorporateDisplayEditor({ cards, plan, revision, categori
       {!busy && (stale || error) && <p role="alert" className="mt-2">{stale ? 'Catalogue changed. Cancel and reopen to review the latest products.' : error}</p>}
     </div>
     <fieldset disabled={busy || stale} className="min-w-0">
-      {group && <GiftCoverPicker requested={requested} key={scope} photo={config.photo} onChange={photo=>editCategory({photo})}
+      {group && <GiftCoverPicker requested={requested} key={scope} photo={config.photo}
+        fallback={config.fallback} onChange={editCategory}
         products={items.flatMap(c=>c.rows.filter(r=>visibleCorporate({...r.product,active:r.active}))
           .map(({product,label})=>({id:product.id,name:product.name,label})))}/>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({active,over})=>{

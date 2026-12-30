@@ -4,7 +4,7 @@ service cloud.firestore {
 
     // catalogue_display/corporate: order, pinned and covers (product ID lists),
     // revision (integer), optional categories keyed by buyer department.
-    // Each overrides just its own order and pins and/or a product/image ID pair.
+    // Each overrides just its own order and pins plus primary and fallback product/image ID pairs.
     // Only admins write this record. Buyers get filtered results via the API.
     // Corporate Gifts store optional publication fields on products:
     // prices_signature (JSON string), prices_published_at (server timestamp),
@@ -727,14 +727,16 @@ service cloud.firestore {
     // Card order is private. Buyers get only their projected, sorted records.
     match /catalogue_display/corporate {
       allow get: if can('products');
+      // A compact productId/imageId fallback keeps ten categories within the expression budget.
       function validCategory(c) {
         let photo = c.get('photo',null);
-        return c.keys().hasOnly(['order','pinned','photo'])
+        return c.keys().hasOnly(['order','pinned','photo','fallback'])
           && c.order.toSet().size() == c.order.size()
           && c.order.hasAll(c.pinned)
-          && (photo == null || (photo.keys().size() == 2
+          && (photo == null ? !('fallback' in c) : (photo.keys().size() == 2
             && photo.productId.matches('^[a-zA-Z0-9_-]{1,200}$')
-            && photo.imageId.matches('^[a-zA-Z0-9_-]{1,200}$')));
+            && photo.imageId.matches('^[a-zA-Z0-9_-]{1,200}$')
+            && c.get('fallback','').matches('^([a-zA-Z0-9_-]{1,200}/[a-zA-Z0-9_-]{1,200})?$')));
       }
       function validDisplay() {
         let d = request.resource.data;

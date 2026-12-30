@@ -1,6 +1,7 @@
 import { doc, runTransaction } from 'firebase/firestore'
 import { visibleCorporate, visibleCorporateImage } from './domain/corporatePublication.js'
 import { isGifImageUrl } from './imageDownloadUrl.js'
+import { fallbackPhoto } from './domain/giftLayout.js'
 import { sameGroup } from './domain/corporateGroup.js'
 
 export function saveDisplay(db, cards, revision, drafts = {}, updateDefault = true) {
@@ -24,10 +25,8 @@ export function saveDisplay(db, cards, revision, drafts = {}, updateDefault = tr
       order:previous?.order || [], pinned:previous?.pinned || [], covers:previous?.covers || [],
     }
     const categories = {...previous?.categories,...drafts}
-    for (const [key, draft] of Object.entries(drafts)) {
-      const pick = draft.photo
-      const before = previous?.categories?.[key]?.photo
-      if (!pick || (before?.productId===pick.productId && before?.imageId===pick.imageId)) continue
+    async function checkCover(pick, before, unbranded = false) {
+      if (!pick || (before?.productId===pick.productId && before?.imageId===pick.imageId)) return
       const row = cards.flatMap(c=>c.rows).find(r=>r.product.id===pick.productId)
       const product = doc(db,'products',pick.productId)
       const live = (await tx.get(product)).data()
@@ -37,6 +36,17 @@ export function saveDisplay(db, cards, revision, drafts = {}, updateDefault = tr
         ((live.portal_group || row.product.portal_group) && !sameGroup(live.portal_group,row.product.portal_group)) ||
         !image || !visibleCorporateImage(image,{sensitive:false}) || isGifImageUrl(image.file_url))
         throw Error('This cover is no longer available. Choose another photo.')
+      if (unbranded && image.branded_for_customer_id)
+        throw Error('The fallback is now branded. Choose an unbranded photo or use Automatic.')
+    }
+    for (const [key, draft] of Object.entries(drafts)) {
+      const before = previous?.categories?.[key]
+      if (draft.fallback === null) {
+        categories[key] = {...draft}
+        delete categories[key].fallback
+      }
+      await checkCover(draft.photo, before?.photo)
+      await checkCover(fallbackPhoto(draft.fallback), fallbackPhoto(before?.fallback), true)
     }
     const refs = changes.map(({ product }) => doc(db, 'products', product.id))
     const snapshots = await Promise.all(refs.map(r => tx.get(r)))

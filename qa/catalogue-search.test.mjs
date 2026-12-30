@@ -494,3 +494,35 @@ test('admin can choose an eligible photo independently of order, switch categori
   await click('Display order')
   assert.deepEqual(rows(),['Desk A','Desk B'])
 })
+
+test('admin fallback only lists unbranded stills, survives category changes and resets independently',async()=>{
+  fixtures.reset({
+    products:[{id:'desk',name:'Desk A'},{id:'t',name:'Trophy'}],
+    'products/desk/images':[
+      {id:'logo',file_url:'logo.jpg',branded_for_customer_id:'customer'},
+      {id:'plain',file_url:'plain.jpg',visibility:'private'},
+      {id:'internal',file_url:'private.jpg',visibility:'internal'},
+      {id:'animated',file_url:'animation.gif'},
+    ],
+  })
+  await mount(surfaces.find(s=>s.page==='adminCorp'))
+  await click('Display order')
+  await click('Choose photo')
+  await click('Branded')
+  await click('Choose fallback')
+  const picks=host.querySelectorAll('[aria-label^="Use fallback photo"]')
+  assert.equal(picks.length,1)
+  assert.equal(picks[0].querySelector('img').getAttribute('src'),'plain.jpg')
+  await act(async()=>picks[0].click())
+  for(const key of ['awards','desk'])await act(async()=>{
+    const menu=host.querySelector('[aria-label="Display category"]')
+    menu.value=key
+    menu.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  const cover=key=>host.querySelector('[alt="Selected '+key+' cover"]')?.getAttribute('src')
+  assert.equal(cover('fallback'),'plain.jpg')
+  await click('Automatic fallback')
+  assert.equal(cover('fallback'),undefined)
+  assert.equal(cover('category'),'logo.jpg')
+  await click('Cancel')
+})
