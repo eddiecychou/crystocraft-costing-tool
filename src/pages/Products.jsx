@@ -121,7 +121,7 @@ export default function Products() {
     sessionStorage.setItem('pf-visible', String(PAGE_SIZE))
   }, [search, filterCat, filterStatus, needsPricing])
 
-  if (editing && admin && !displayError) return <CorporateDisplayEditor cards={cards} plan={plan}
+  if (editing && admin && !displayError) return <CorporateDisplayEditor cards={cards} plan={plan} categories={display?.categories}
     revision={display?.revision ?? 0} close={didSave=>{ setSaved(didSave); setEditing(false) }}/>
 
   return (

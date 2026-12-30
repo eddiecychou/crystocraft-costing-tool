@@ -141,6 +141,33 @@ await ok('preserves original grouping and hides only Fabric', (async()=>{
 await ok('reject stale display editor',assert.rejects(saveDisplay(admin,layout,2),/order changed/))
 await ok('reject stale visibility and preserve order',assert.rejects(saveDisplay(admin,layout,3),/version changed/))
 await ok('customer cannot update order',assertFails(updateDoc(doc(cust,cardPath),{revision:4})))
+const sample={id:'demo',name:'Wine glass',category:'Dining & Kitchen',active:true}
+const demoCards=[{rows:[{product:sample,active:true}]}]
+const categoryLayout={order:['demo'],pinned:['demo'],photo:{productId:'demo',imageId:'front'}}
+await setDoc(doc(admin,'products/demo'),sample)
+const demoPhoto=doc(admin,'products/demo/images/front')
+await setDoc(demoPhoto,{visibility:'public',file_url:'front.jpg'})
+await ok('save category and cover without changing global order',assertSucceeds(saveDisplay(admin,demoCards,3,{glass:categoryLayout},false)))
+const afterCover=(await getDoc(doc(admin,cardPath))).data()
+assert.deepEqual(afterCover.order,['fabric','rock'])
+assert.deepEqual(afterCover.categories.glass,categoryLayout)
+await ok('stale category save blocked',assert.rejects(saveDisplay(admin,demoCards,3,{glass:categoryLayout},false),/order changed/))
+await ok('legacy writes cannot drop categories',assertFails(setDoc(doc(admin,cardPath),{...cardPlan,revision:5})))
+const editCategories=(db,glass)=>updateDoc(doc(db,cardPath),{categories:{glass},revision:5})
+await ok('customer cannot choose covers',assertFails(editCategories(cust,categoryLayout)))
+await ok('staff cannot choose covers',assertFails(editCategories(supply,categoryLayout)))
+await ok('reject external URL',assertFails(editCategories(admin,{...categoryLayout,photo:'https://example.test'})))
+await ok('reject unexpected keys',assertFails(editCategories(admin,{...categoryLayout,internal:true})))
+await ok('reject invalid category pins',assertFails(editCategories(admin,{...categoryLayout,pinned:['outside']})))
+await ok('reject repeated IDs',assertFails(editCategories(admin,{...categoryLayout,order:['demo','demo']})))
+await ok('save default preserving category overrides',assertSucceeds(saveDisplay(admin,demoCards,4)))
+assert.deepEqual((await getDoc(doc(admin,cardPath))).data().categories.glass,categoryLayout)
+await updateDoc(demoPhoto,{visibility:'internal'})
+await ok('recheck selected photo in transaction',assert.rejects(saveDisplay(admin,demoCards,5,{dining:categoryLayout},false),/no longer available/))
+const allScopes=Object.fromEntries(['glass','tech','dining','travel','desk','awards','accessories','sport','games','other'].map(key=>[key,categoryLayout]))
+await ok('all categories fit in one rules evaluation',assertSucceeds(updateDoc(doc(admin,cardPath),{categories:allScopes,revision:6})))
+await deleteDoc(demoPhoto)
+await deleteDoc(doc(admin,'products/demo'))
 for (const {id} of wallets) await deleteDoc(doc(admin,'products',id))
 
 // ---- staff(supply) ALLOWED — supply + catalogue keys --------------------

@@ -1,4 +1,5 @@
 import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { buyerGiftLayout } from '../../../src/domain/giftLayout.js'
 import { displayPlan, orderForBuyer, catalogueLayout } from '../../../src/domain/corporateDisplay.js'
 import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
 import { optionPrices } from '../../../src/domain/corporateOptions.js'
@@ -99,7 +100,8 @@ export function createCustomerCatalogueHandler(deps) {
       if (url.searchParams.get('range') === '1')
         return privateJson({ products: await deps.loadRange(id, ctx.profile) })
       if (view === 'proposal' && !id) return privateJson({ error: 'Choose a product.' }, 400)
-      const plan = displayPlan(!id && view === 'products' ? await deps.loadDisplay?.() : null)
+      const display = !id && view === 'products' ? await deps.loadDisplay?.() : null
+      const plan = displayPlan(display)
       const records = await deps.load(id, ctx.uid, view !== 'proposal', {
         groupDetail: view === 'products', sensitive: viewer.sensitive, ...(plan.order.length ? { plan } : {}),
       })
@@ -117,7 +119,9 @@ export function createCustomerCatalogueHandler(deps) {
         if (id) return privateJson({ products })
         const positions = new Map(records.filter(r=>r.position != null).map(r=>[r.product.id,r.position]))
         const sorted = orderForBuyer(products, plan, positions)
-        return privateJson({ products: sorted, ...(plan.order.length && { ordered: true }) })
+        const giftLayout = buyerGiftLayout(sorted, display?.categories, viewer.sensitive)
+        return privateJson({ products: sorted, ...(plan.order.length && { ordered: true }),
+          ...(Object.keys(giftLayout).length ? {giftLayout} : {}) })
       }
       return privateJson({ products, featured: await loadFeaturedSelection(deps, ctx, viewer, products) })
     } catch (e) { return privateJson({ error: e.status ? e.message : 'Catalogue could not load. Please try again.' }, e.status || 503) }

@@ -79,3 +79,18 @@ test('No sorting metadata before first save, broken groups split and private cov
     assert.equal((await visit(broken)).cards.length,broken.length)
   }
 })
+
+test('department order and cover are independent and use only the current buyer projection',async()=>{
+  const rows = [single('Desk A'),single('Desk B'),single('Trophy'),single('Desk C')]
+  rows.forEach(p=>{p.id=p.id.replace(' ','')})
+  const categories = {desk:{order:['DeskA','DeskB'],pinned:['DeskB'],photo:{productId:'DeskA',imageId:'image'}}}
+  const result = await visit(rows,{...plan,categories})
+  assert.deepEqual(result.giftLayout,{desk:{order:['DeskB','DeskC','DeskA'],photo:'DeskA.jpg'}})
+  assert.deepEqual(ids(result.cards),ids((await visit(rows,plan)).cards))
+  const hidden = await visit([{...rows[0],private:true},...rows.slice(1)],{...plan,categories},'',true)
+  assert.equal(hidden.giftLayout.desk.photo,undefined)
+  assert.deepEqual(hidden.giftLayout.desk.order,['DeskB','DeskC'])
+  const moved = await visit(rows,{...plan,categories:{awards:categories.desk}})
+  assert.equal(moved.giftLayout.awards.photo,undefined)
+  assert.equal((await visit(rows,{...plan,categories},'DeskB')).giftLayout,undefined)
+})

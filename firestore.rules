@@ -2,6 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // catalogue_display/corporate: order, pinned and covers (product ID lists),
+    // revision (integer), optional categories keyed by buyer department.
+    // Each overrides just its own order and pins and/or a product/image ID pair.
+    // Only admins write this record. Buyers get filtered results via the API.
     // Corporate Gifts store optional publication fields on products:
     // prices_signature (JSON string), prices_published_at (server timestamp),
     // pricing_summary (list). Published by the authorized server transaction only.
@@ -723,15 +727,40 @@ service cloud.firestore {
     // Card order is private. Buyers get only their projected, sorted records.
     match /catalogue_display/corporate {
       allow get: if can('products');
-      allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['order','pinned','covers','revision'])
-        && request.resource.data.order is list && request.resource.data.order.size() <= 10000
-        && request.resource.data.pinned is list && request.resource.data.covers is list
-        && request.resource.data.order.toSet().size() == request.resource.data.order.size()
-        && request.resource.data.order.hasAll(request.resource.data.pinned)
-        && request.resource.data.order.hasAll(request.resource.data.covers)
-        && request.resource.data.revision is int
-        && request.resource.data.revision == (resource == null ? 1 : resource.data.revision + 1);
+      function validCategory(c) {
+        let photo = c.get('photo',null);
+        return c.keys().hasOnly(['order','pinned','photo'])
+          && c.order.toSet().size() == c.order.size()
+          && c.order.hasAll(c.pinned)
+          && (photo == null || (photo.keys().size() == 2
+            && photo.productId.matches('^[a-zA-Z0-9_-]{1,200}$')
+            && photo.imageId.matches('^[a-zA-Z0-9_-]{1,200}$')));
+      }
+      function validDisplay() {
+        let d = request.resource.data;
+        let m = d.get('categories',{});
+        return d.keys().hasOnly(['order','pinned','covers','revision','categories'])
+        && m is map && m.keys().hasOnly(['glass','tech','dining','travel','desk','awards','accessories','sport','games','other'])
+        && (resource == null || m.keys().hasAll(resource.data.get('categories',{}).keys()))
+        && (!('glass' in m) || validCategory(m.glass))
+        && (!('tech' in m) || validCategory(m.tech))
+        && (!('dining' in m) || validCategory(m.dining))
+        && (!('travel' in m) || validCategory(m.travel))
+        && (!('desk' in m) || validCategory(m.desk))
+        && (!('awards' in m) || validCategory(m.awards))
+        && (!('accessories' in m) || validCategory(m.accessories))
+        && (!('sport' in m) || validCategory(m.sport))
+        && (!('games' in m) || validCategory(m.games))
+        && (!('other' in m) || validCategory(m.other))
+        && d.order is list && d.order.size() <= 10000
+        && d.pinned is list && d.covers is list
+        && d.order.toSet().size() == d.order.size()
+        && d.order.hasAll(d.pinned)
+        && d.order.hasAll(d.covers)
+        && d.revision is int
+        && d.revision == (resource == null ? 1 : resource.data.revision + 1);
+      }
+      allow create, update: if isAdmin() && validDisplay();
     }
 
     match /settings/{docId} {

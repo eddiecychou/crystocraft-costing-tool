@@ -6,14 +6,17 @@ import useCatalogueFilter from '../hooks/useCatalogueFilter'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import CatalogueDownload from './CatalogueDownload'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
-import { Link } from 'react-router-dom'
-import { Package } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ChevronDown, Download, Package } from 'lucide-react'
 import { isNew, newFirst } from '../newArrivals'
 import CollectionBand from './CollectionBand'
 import { collectionProducts } from '../catalogueCollections'
 import FavHeart from './FavHeart'
 import { CatalogueCategories, CatalogueEmpty, CatalogueStatus } from './CatalogueControls'
 import CardImageCarousel from '../components/CardImageCarousel'
+
+import { giftDirectory } from '../domain/giftCategories'
+import { GiftDirectory, GiftSearch } from './GiftDirectory'
 
 const PAGE_SIZE = 24
 
@@ -40,32 +43,40 @@ export default function CorporateShop({ profile }) {
   const bandItems = useMemo(() => products.map(p => ({
     id: p.id, category: p.category || '', is_new: !!p.is_new, image: imageFor(p), name: p.name || '',
   })), [products, sensitive])
+  const [params, setParams] = useSearchParams()
+  const heading = useRef(null)
+  // Only projected cards can supply a tile, search result, count or export.
+  const directory = useMemo(()=>giftDirectory(versionCards(products,products)
+    .filter(p=>!sensitive || imageFor(p)), data?.giftLayout), [products,sensitive,data?.giftLayout])
+  const { categories: groups, topics, entries } = directory
+  const group = !coll && groups.find(g=>g.id===params.get('gift'))
+  const section = group && group.sections.includes(params.get('section')) ? params.get('section') : ''
+  const topic = !coll && !group && topics.find(t=>t===params.get('topic'))
+  const all = params.get('gift')==='all'
+  const hasDirectory = groups.length>1
+  const landing = hasDirectory && !group && !topic && !all && !search.trim() && !cat && !coll
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const base = coll ? collectionProducts(coll, products, 'corp_gift') : products
-    return versionCards(base, products).filter(p => {
-      const ms = !q || p.group_title?.toLowerCase().includes(q) || p.name?.toLowerCase().includes(q) ||
-        p.versions?.some(v => (v.name + ' ' + v.label).toLowerCase().includes(q))
-      if (!ms || (!coll && cat && p.category !== cat)) return false
-      // Owner, 2026-08-07: "for the items that doesn't have enough fallback
-      // images after the branded ones are taken out, it should be hidden
-      // instead of showing the products without photos." A product with NO
-      // safe image left for this sensitive viewer (every photo either IS
-      // the branded one or was screened out with it) is dropped from the
-      // shelf entirely, rather than shown as an empty box — same call
-      // already made for a genuinely-imageless product elsewhere in this
-      // app, just now also covering "imageless because of screening."
-      if (sensitive && !imageFor(p)) return false
-      return true
-    })
-  }, [products, coll, search, cat, sensitive])
+    const words = search.toLowerCase().trim().split(/\s+/)
+    const matches = entries.filter(entry =>
+      (!group || entry.group===group.id) && (!section || entry.section===section) &&
+      (!topic || entry.topics.includes(topic)) &&
+      (coll || group || topic || !cat || entry.card.category===cat) &&
+      words.every(word=>entry.search.includes(word))).map(entry=>entry.card)
+    if (group?.order) {
+      const byCard = new Map(matches.map(card=>[card.id,card]))
+      return group.order.map(id=>byCard.get(id)).filter(Boolean)
+    }
+    if (!coll) return matches
+    const allowed = new Set(matches)
+    return versionCards(collectionProducts(coll, products, 'corp_gift'), products).filter(p=>allowed.has(p))
+  }, [products, entries, coll, search, cat, group, section, topic])
   const visible = filtered.slice(0, visibleCount)
 
   useEffect(() => {
     if (!filtersMounted.current) { filtersMounted.current = true; return }
     setVisibleCount(PAGE_SIZE)
     sessionStorage.setItem('cs-visible', String(PAGE_SIZE))
-  }, [search, cat, coll])
+  }, [search, cat, coll, params])
 
   // After returning from a product detail, scroll the last-opened card back into
   // view so you can carry on browsing where you left off.
@@ -85,44 +96,62 @@ export default function CorporateShop({ profile }) {
     sessionStorage.setItem('cs-cat', value)
   }
 
-  function clearFilters() {
+  function onSearch(text) {
+    setSearch(text)
+    if (text) sessionStorage.setItem('cs-search', text)
+    else sessionStorage.removeItem('cs-search')
+  }
+  function browse(next) {
     selectCategory('')
-    setSearch('')
-    sessionStorage.removeItem('cs-search')
+    onSearch('')
+    setParams(next)
+    heading.current?.focus({preventScroll:true})
+    window.scrollTo({top:0})
   }
 
+  const download = fx.ready && filtered.length>0 && profile?.role==='customer' && profile.status==='approved' &&
+    <CatalogueDownload key={JSON.stringify([profile.id,profile.customer_id,profile.sensitive,profile.status,profile.base_currency])}
+      cards={filtered} products={products} profile={profile} rates={rates}/>
+  const collections = <CollectionBand catalogue="corp_gift" products={bandItems} active={coll}
+    onApply={c => { selectCategory(''); setColl(c); setParams({}); window.scrollTo({top:0}) }} />
   return (
-    <div>
-      <div className="mb-5">
-        <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">Catalogue</p>
-        <h1 className="text-2xl md:text-3xl text-ink">Corporate Gifts</h1>
-        <p className="text-sm text-ink-60 mt-0.5">{filtered.length} product{filtered.length === 1 ? '' : 's'}</p>
-        <RateNotice fx={fx}/>
-        {fx.ready && <CatalogueDownload key={JSON.stringify([profile?.id,profile?.customer_id,profile?.sensitive,profile?.status,profile?.base_currency])} cards={filtered} products={products} profile={profile} rates={rates}/>}
+    <div className="gift-shop">
+      {!landing && hasDirectory && <button className="gift-back" type="button" onClick={()=>browse({})}>
+        <ArrowLeft size={16}/>All categories
+      </button>}
+      <div className="gift-heading">
+        <h1 tabIndex={-1} ref={heading}>{group?.label || topic || (all ? 'All gifts' : 'Corporate Gifts')}</h1>
+        {landing && download && <details className="gift-download">
+          <summary><Download size={16}/><span><span className="hidden md:inline">Download </span>catalogue</span><ChevronDown size={14}/></summary>
+          {download}
+        </details>}
       </div>
-      <div className="bg-gold/10 border border-gold/40 text-ink-80 text-xs px-3 py-2 mb-5">
-        Corporate gifts are made to order. Prices shown are indicative reference points only — final pricing varies
-        by specification, quantity and customisation. Contact us for a quotation.
-      </div>
-      <CollectionBand catalogue="corp_gift" products={bandItems} active={coll}
-        onApply={c => { setColl(c); setCat(''); window.scrollTo({ top: 0 }) }} />
-      {coll && (
-        <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 bg-ink/5 border border-ivory-dark">
-          <span className="text-sm text-ink-80">Showing <span className="font-medium">{coll.title}</span></span>
-          <button onClick={() => setColl(null)} className="text-sm text-ink-60 hover:text-ink shrink-0">Clear</button>
-        </div>
-      )}
-      <div className="mb-5 space-y-4">
-        <input type="search" aria-label="Search catalogue" placeholder="Search products…" className="input w-full sm:max-w-xs"
-          value={search} onChange={e => { setSearch(e.target.value); sessionStorage.setItem('cs-search', e.target.value) }} />
+      <RateNotice fx={fx}/>
+      <GiftSearch search={search} onSearch={onSearch} category={group} section={section}
+        topic={topic} topics={topics} browse={browse} directory={hasDirectory && !coll}/>
+      {landing ? <>
+        <GiftDirectory categories={groups} total={entries.length} browse={browse}/>
+        {collections}
+      </> : <>
+      {(!hasDirectory || all || coll || (cat && !group && !topic)) && <div className="mb-4">
+        {collections}
         <CatalogueCategories categories={categories} category={cat} collection={coll} onSelect={selectCategory} />
+      </div>}
+      {coll && <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 bg-ink/5">
+        <span className="text-sm">Showing {coll.title}</span>
+        <button onClick={()=>setColl(null)} className="text-sm">Clear</button>
+      </div>}
+      <div className="mb-5">
+        <p role="status" className="text-sm text-ink-60">{filtered.length} product{filtered.length===1 ? '' : 's'}</p>
+        {download}
+        <p className="text-xs text-ink-60 mt-3">Made to order. Final pricing depends on specification, quantity and customisation.</p>
       </div>
       {filtered.length === 0 ? (
-        <CatalogueEmpty filtered={!!(search.trim() || cat || coll)} onClear={clearFilters} />
+        <CatalogueEmpty filtered={!!(search.trim() || cat || coll || group || topic)} onClear={()=>browse(all ? {gift:'all'} : {})} />
       ) : (
         <div className="mosaic-grid auto-rows-fr grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(p => (
-            <CorpCard pricingReady={fx.ready} key={p.id} p={p} byId={byId} rates={rates} profile={profile}
+            <CorpCard groupLabel={group?.label} browseParams={params.toString()} pricingReady={fx.ready} key={p.id} p={p} byId={byId} rates={rates} profile={profile}
               images={imagesFor(p)} />
           ))}
         </div>
@@ -139,11 +168,12 @@ export default function CorporateShop({ profile }) {
           </button>
         </div>
       )}
+      </>}
     </div>
   )
 }
 
-function CorpCard({ pricingReady, p, byId, rates, profile, images: initialImages }) {
+function CorpCard({ groupLabel, browseParams, pricingReady, p, byId, rates, profile, images: initialImages }) {
   const images = [...initialImages].sort((a, b) => Number(b.url === p.heroImage) - Number(a.url === p.heroImage))
   const sets = p.options?.filter(o=>o.packaging==='set')
   const [choice, choose] = useState('')
@@ -152,7 +182,7 @@ function CorpCard({ pricingReady, p, byId, rates, profile, images: initialImages
   const displayImage = images[0]?.url || null
   return (
     <div className="mosaic-tile flex flex-col">
-    <Link id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`+(selected?'?option='+encodeURIComponent(optionKey(selected)):'')}
+    <Link state={{giftBrowse:browseParams}} id={`corp-card-${p.id}`} to={`/shop/corporate/${p.id}`+(selected?'?option='+encodeURIComponent(optionKey(selected)):'')}
       onClick={() => sessionStorage.setItem('cs-last-id', p.id)}
       className="flex-1 flex flex-col group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
       <div className="aspect-square shrink-0 bg-white flex items-center justify-center overflow-hidden border-b border-ivory-dark relative">
@@ -167,7 +197,7 @@ function CorpCard({ pricingReady, p, byId, rates, profile, images: initialImages
       </div>
       <div className="p-2 sm:p-3 flex flex-col gap-1 flex-1">
         <h3 className="text-xs sm:text-sm leading-tight sm:leading-tight min-h-[2.5em] text-ink line-clamp-3 break-words" title={p.group_title || p.name}>{p.group_title || p.name}</h3>
-        <p className="text-xs text-ink-60">{p.category}</p>
+        <p className="text-xs text-ink-60">{groupLabel || p.category}</p>
         <div className="mt-auto pt-2">
           <p className="text-sm font-medium text-ink tabular-nums [overflow-wrap:anywhere]">
             {!pricingReady ? "—" : price ? <>{price}<span className="text-xs text-ink-60">{sets?.length?' / set':' / pc'}</span></> : 'Enquire for pricing'}

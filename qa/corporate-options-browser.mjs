@@ -189,7 +189,7 @@ try {
   console.log('PASS group creation, add version, duplicate labels, stale admin and reload')
   for (const [uid,width,base,boxed] of [['buyer',1280,30,50],['trade',375,23,38]]) {
     const page=await signIn(uid,width)
-    await page.goto(origin+'/shop/corporate')
+    await page.goto(origin+'/shop/corporate?gift=all')
     const card=page.locator('#corp-card-pen')
     await card.getByText('View 4 options').waitFor()
     await card.getByText('HKD '+base+'–'+boxed+' / pc').waitFor()
@@ -224,7 +224,7 @@ try {
     await favourite('Classic pen').getByText('In enquiry',{exact:true}).waitFor()
     await favourite('Studio pen').getByRole('button',{name:'Add to enquiry'}).click()
     await page.getByLabel('Pattern',{exact:true}).waitFor()
-    await page.goto(origin+'/shop/corporate')
+    await page.goto(origin+'/shop/corporate?gift=all')
     const tile=page.locator('#corp-card-device')
     await tile.getByText('View 3 options').waitFor()
     assert.doesNotMatch(await tile.innerText(), /With PU holder|Tracker only|With pouch/)

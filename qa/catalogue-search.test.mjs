@@ -112,6 +112,7 @@ async function click(label) {
 for (const s of surfaces) {
   test(`${s.name}: repeated search, case, no match and clear reconcile exact rows`, async () => {
     await mount(s)
+    if (s.page==='customerCorp') await click('View all')
     const initial = ids(s); assert.equal(initial.length, 24)
     for (const query of [s.term, s.term.toUpperCase(), 'no-such-product-xyz', s.term, '']) {
       await search(query)
@@ -120,7 +121,9 @@ for (const s of surfaces) {
     }
   })
   test(`${s.name}: searches beyond first page and resets expanded pagination`, async () => {
-    await mount(s); await click('Load more'); assert.ok(ids(s).length > 24)
+    await mount(s)
+    if (s.page==='customerCorp') await click('View all')
+    await click('Load more'); assert.ok(ids(s).length > 24)
     await search(s.term); assert.ok(ids(s).includes(s.match.find(id => id.endsWith('late'))))
     await search(''); assert.equal(ids(s).length, 24)
   })
@@ -341,11 +344,13 @@ for (const s of surfaces.filter(s => s.page.startsWith('customer'))) {
     assert.match(host.textContent, /Loading catalogue/)
     assert.doesNotMatch(host.textContent, /No matches|0 products|0 designs|No items/)
     await act(async () => fixtures.publish())
+    if (s.page==='customerCorp') await click('View all')
     assert.equal(ids(s).length, 24)
   })
 
   test(`${s.name}: mobile category and trimmed search persist until reset`, async () => {
     await mount(s)
+    if (s.page==='customerCorp') await click('View all')
     const picker = host.querySelector('label select')
     await act(async () => {
       picker.value = [...picker.options].find(option => option.textContent === s.category).value
@@ -369,6 +374,11 @@ test('Display order previews pins, version visibility and covers, cancels withou
   fixtures.reset({products})
   await mount(s)
   await click('Display order')
+  await act(async()=>{
+    const scope=host.querySelector('[aria-label="Display category"]')
+    scope.value=''
+    scope.dispatchEvent(new Event('change',{bubbles:true}))
+  })
   const press=async label=>act(async()=>host.querySelector('button[aria-label="'+label+'"]').click())
   const first=()=>host.querySelector('li').textContent
   assert.match(first(),/Other/)
@@ -378,7 +388,7 @@ test('Display order previews pins, version visibility and covers, cancels withou
   await press('Pin Wallet')
   assert.match(first(),/Wallet/)
   await act(async()=>{
-    const cover=host.querySelector('select')
+    const cover=host.querySelector('li select')
     cover.value='rock'
     cover.dispatchEvent(new Event('change',{bubbles:true}))
   })
@@ -387,9 +397,100 @@ test('Display order previews pins, version visibility and covers, cancels withou
   assert.equal(host.querySelector('li img').getAttribute('src'),'fabric.jpg')
   await act(async()=>fixtures.publish({products,display:{revision:2,order:['other','fabric','rock'],covers:['rock']}}))
   assert.match(host.querySelector('[role="alert"]').textContent,/Catalogue changed/)
-  assert.ok([...host.querySelectorAll('button')].find(el=>el.textContent==='Save order').disabled)
+  assert.ok([...host.querySelectorAll('button')].find(el=>el.textContent==='Save changes').disabled)
   await click('Cancel')
   assert.deepEqual(cards(s).map(el=>el.id),['product-card-other','product-card-rock'])
   await mount(s,'/',{},{role:'staff',modules:['products']})
   assert.doesNotMatch(host.textContent,/Display order/)
+})
+
+const buyerGifts = surfaces.find(s=>s.page==='customerCorp')
+
+test('gift directory counts projected cards once and supports category, section, topic and global search', async()=>{
+  const products = [
+    ['wine','Wine Decanter'], ['glass','Spinning Whiskey Tumbler Sets'],
+    ['wallet','MagSafe Card Holder'], ['tote','ESG Tote Bag'], ['new','Unclassified Sample'],
+  ].map(([id,name])=>({id,name,status:'active'}))
+  fixtures.reset({products:[...products, {id:'off',name:'Trophy',active:false}]})
+  await mount(buyerGifts,'/shop/corporate',{role:'customer',status:'approved'})
+  assert.deepEqual(ids(buyerGifts),[])
+  assert.deepEqual([...host.querySelectorAll('.gift-copy .gift-count')].map(el=>el.textContent),
+    ['2 products','1 product','1 product','1 product'])
+  assert.doesNotMatch(host.textContent,/Awards & Recognition/)
+  assert.match(host.querySelector('details').textContent,/Download PDF/)
+  const reads = fixtures.reads.length
+  await click('Glassware & Barware')
+  assert.deepEqual(ids(buyerGifts),['glass','wine'])
+  await click('Whisky & Tumblers')
+  assert.deepEqual(ids(buyerGifts),['glass'])
+  await search('wine')
+  assert.deepEqual(ids(buyerGifts),[])
+  await click('All categories')
+  await click('ESG')
+  assert.deepEqual(ids(buyerGifts),['tote'])
+  await click('All categories')
+  await search('holder magsafe')
+  assert.deepEqual(ids(buyerGifts),['wallet'])
+  await search('')
+  await click('Other Gifts')
+  assert.deepEqual(ids(buyerGifts),['new'])
+  assert.equal(fixtures.reads.length, reads)
+})
+
+test('gift tiles use only eligible images and omit empty categories for a sensitive buyer',async()=>{
+  const products=[['desk','Desk Lamp'],['gold','Gold Trophy'],['silver','Silver Trophy'],['bag','Tote Bag']]
+    .map(([id,name])=>({id,name,status:'active'}))
+  const photo=(id,brand)=>({id,file_url:'https://example.test/'+id+'.jpg',visibility:'private',branded_for_customer_id:brand})
+  fixtures.reset({products,
+    'products/desk/images':[photo('desk')],
+    'products/gold/images':[photo('other-brand','another')],
+    'products/silver/images':[photo('own','buyer')],
+    'products/bag/images':[photo('hidden','another')],
+  })
+  await mount(buyerGifts,'/shop/corporate',{customer_id:'buyer',sensitive:true})
+  assert.deepEqual([...host.querySelectorAll('.gift-art img')].map(im=>im.src),
+    ['https://example.test/desk.jpg','https://example.test/own.jpg'])
+  assert.doesNotMatch(host.textContent,/Travel & Bags/)
+  await click('Awards & Recognition')
+  assert.deepEqual(ids(buyerGifts),['silver'])
+  await click('All categories')
+  await click('View all')
+  assert.deepEqual(ids(buyerGifts),['desk','silver'])
+})
+
+test('admin can choose an eligible photo independently of order, switch categories and cancel',async()=>{
+  const data = {
+    products:[{id:'a',name:'Desk A'},{id:'b',name:'Desk B'},{id:'c',name:'Trophy C'}],
+    'products/a/images':[
+      {id:'front',visibility:'private',file_url:'angle.jpg'},
+      {id:'hidden',visibility:'internal',file_url:'cost.jpg'},
+    ],
+  }
+  fixtures.reset(data)
+  await mount(surfaces.find(s=>s.page==='adminCorp'))
+  await click('Display order')
+  const select=async value=>act(async()=>{
+    const menu=host.querySelector('[aria-label="Display category"]')
+    menu.value=value
+    menu.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  const press=async label=>act(async()=>host.querySelector('button[aria-label="'+label+'"]').click())
+  const rows=()=>[...host.querySelectorAll('li .font-medium')].map(el=>el.textContent)
+  assert.deepEqual(rows(),['Desk A','Desk B'])
+  await click('Choose photo')
+  assert.equal(host.querySelectorAll('[aria-label^="Use photo"]').length,1)
+  await press('Use photo 1 of Desk A')
+  await press('Pin Desk B')
+  await select('awards')
+  assert.deepEqual(rows(),['Trophy C'])
+  await select('desk')
+  assert.deepEqual(rows(),['Desk B','Desk A'])
+  assert.equal(host.querySelector('[alt="Selected category cover"]').getAttribute('src'),'angle.jpg')
+  await click('Use automatic')
+  assert.equal(host.querySelector('[alt="Selected category cover"]'),null)
+  await select('')
+  assert.deepEqual(rows(),['Desk A','Desk B','Trophy C'])
+  await click('Cancel')
+  await click('Display order')
+  assert.deepEqual(rows(),['Desk A','Desk B'])
 })

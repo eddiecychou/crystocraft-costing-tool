@@ -169,7 +169,7 @@ try {
       })`,
   }))
   const pending = () => fxPage.getByText('Loading prices…',{exact:true}).waitFor()
-  await fxPage.goto(origin+'/shop/corporate')
+  await fxPage.goto(origin+'/shop/corporate?gift=all')
   await fxPage.locator('#corp-card-'+gift.id).waitFor()
   await pending()
   assert.equal(await fxPage.getByRole('button',{name:/Download (PDF|Excel)/}).count(),0)
@@ -200,7 +200,7 @@ try {
   console.log('PASS delayed USD, invalid rate, retry, catalogue downloads, detail and enquiry totals')
   for (const [width,uid] of [[1360,'buyer'],[820,'trade'],[390,'buyer']]) {
     const page=activePage=await signIn(uid,width)
-    await page.goto(origin+'/shop/corporate')
+    await page.goto(origin+'/shop/corporate?gift=all')
     const select=page.getByLabel('Set variation for '+product.name)
     await select.selectOption({label:'Set of 4'})
     await snap(page,'Card-'+width)

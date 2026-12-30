@@ -6,7 +6,7 @@ import CorporateOptionPicker from './CorporateOptionPicker'
 import { optionKey, optionName } from '../domain/corporateOptions'
 import { useState } from 'react'
 import { useCustomerCatalogue } from '../hooks/useCustomerCatalogue'
-import { useParams, Link, useSearchParams } from 'react-router-dom'
+import { useParams, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Package, ArrowLeft, Check, Plus, Sparkles, Download, ExternalLink } from 'lucide-react'
 import { convertFromHKD, fmtMoney } from '../currency'
 import FavHeart from './FavHeart'
@@ -34,6 +34,8 @@ function VersionDetail({ profile, id }) {
   const p = loading ? undefined : data?.products[0] || null
   const images = p?.images || []
   const [params] = useSearchParams()
+  const browse = useLocation().state?.giftBrowse
+  const catalogue = {pathname:'/shop/corporate',search:browse ? '?' + browse : ''}
   const [quantity, chooseQty] = useState(null)
   const [choice, setChoice] = useState(()=>({id,key:params.get('option')}))
   const selected = p?.options?.find(o => choice?.id === id && optionKey(o) === choice.key) || p?.options?.[0]
@@ -50,7 +52,7 @@ function VersionDetail({ profile, id }) {
     <div className="text-center py-16">
       <p className="eyebrow text-ink-60 mb-1.5">Unavailable</p>
       <p className="text-sm text-ink-60">This product is no longer available.</p>
-      <Link to="/shop/corporate" className="text-brand-600 text-sm mt-3 inline-block">Back to catalogue</Link>
+      <Link to={catalogue} className="text-brand-600 text-sm mt-3 inline-block">Back to catalogue</Link>
     </div>
   )
 
@@ -80,7 +82,7 @@ function VersionDetail({ profile, id }) {
 
   return (
     <div>
-      <Link to="/shop/corporate" className="inline-flex items-center gap-1 text-sm text-ink-60 hover:text-ink mb-4">
+      <Link to={catalogue} className="inline-flex items-center gap-1 text-sm text-ink-60 hover:text-ink mb-4">
         <ArrowLeft size={15} /> Back to Corporate Gifts
       </Link>
       <RateNotice fx={fx}/>

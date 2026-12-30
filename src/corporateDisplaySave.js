@@ -1,7 +1,9 @@
 import { doc, runTransaction } from 'firebase/firestore'
+import { visibleCorporate, visibleCorporateImage } from './domain/corporatePublication.js'
+import { isGifImageUrl } from './imageDownloadUrl.js'
 import { sameGroup } from './domain/corporateGroup.js'
 
-export function saveDisplay(db, cards, revision) {
+export function saveDisplay(db, cards, revision, drafts = {}, updateDefault = true) {
   const ref = doc(db, 'catalogue_display', 'corporate')
   const order = [], pinned = [], covers = [], changes = []
   for (const card of cards) {
@@ -16,6 +18,26 @@ export function saveDisplay(db, cards, revision) {
   return runTransaction(db, async tx => {
     const saved = await tx.get(ref)
     if ((saved.data()?.revision ?? 0) !== revision) throw Error('Display order changed. Reopen this page to review.')
+    const previous = saved.data()
+    // A category save must not initialise or reorder the All gifts list.
+    const base = updateDefault ? {order,pinned,covers} : {
+      order:previous?.order || [], pinned:previous?.pinned || [], covers:previous?.covers || [],
+    }
+    const categories = {...previous?.categories,...drafts}
+    for (const [key, draft] of Object.entries(drafts)) {
+      const pick = draft.photo
+      const before = previous?.categories?.[key]?.photo
+      if (!pick || (before?.productId===pick.productId && before?.imageId===pick.imageId)) continue
+      const row = cards.flatMap(c=>c.rows).find(r=>r.product.id===pick.productId)
+      const product = doc(db,'products',pick.productId)
+      const live = (await tx.get(product)).data()
+      const image = (await tx.get(doc(db,'products',pick.productId,'images',pick.imageId))).data()
+      if (!row?.active || !live || !visibleCorporate({...live,active:row.active}) ||
+        live.active!==row.product.active || live.name!==row.product.name || live.category!==row.product.category ||
+        ((live.portal_group || row.product.portal_group) && !sameGroup(live.portal_group,row.product.portal_group)) ||
+        !image || !visibleCorporateImage(image,{sensitive:false}) || isGifImageUrl(image.file_url))
+        throw Error('This cover is no longer available. Choose another photo.')
+    }
     const refs = changes.map(({ product }) => doc(db, 'products', product.id))
     const snapshots = await Promise.all(refs.map(r => tx.get(r)))
     snapshots.forEach((snap, i) => {
@@ -25,6 +47,6 @@ export function saveDisplay(db, cards, revision) {
         throw Error('A version changed. Reopen this page to review.')
       tx.update(refs[i], { active })
     })
-    tx.set(ref, { order, pinned, covers, revision:revision + 1 })
+    tx.set(ref, { ...base, ...(Object.keys(categories).length && {categories}), revision:revision + 1 })
   })
 }
