@@ -1,7 +1,13 @@
 import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import CustomerLayout from './CustomerLayout'
-const HomePage = lazy(() => import('./HomePage'))
+import { preloadHomeHero } from './homeHero'
+
+const HomePage = lazy(() => {
+  // Also cover client-side navigation, including a redirect from sign-in.
+  preloadHomeHero()
+  return import('./HomePage')
+})
 const FigurineShop = lazy(() => import('./FigurineShop'))
 const CorporateShop = lazy(() => import('./CorporateShop'))
 const FigurineDetail = lazy(() => import('./FigurineDetail'))

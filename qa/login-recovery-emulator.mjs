@@ -29,14 +29,19 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
   let interrupted = false, dropped = 0, featuredAttempts = 0
   const errors = []
+  const heroes = []
   try {
     await context.route('**/*', route => {
       const url = new URL(route.request().url())
+      if (url.origin === origin && url.pathname.includes('/hero-corporate') && route.request().resourceType() === 'image') {
+        heroes.push(url.pathname)
+      }
       if (url.host === emulators.storeHost && interrupted && url.pathname.includes('/Listen/')) {
         dropped++
         return route.abort('internetdisconnected')
       }
       if (url.origin === origin && url.pathname === '/api/customer-catalogue' && url.searchParams.get('view') === 'featured') {
+        if (interrupted) errors.push('Requested protected cards before profile recovery')
         if (++featuredAttempts === 1) return route.fulfill({ status: 503, body: 'Temporarily unavailable' })
         const card = { id: 'pick', product_id: 'gift', product_type: 'corp_gift', name: 'Fictional Gift', image_url: '/gift.jpg' }
         return route.fulfill({ json: { featured: { items: [card] } } })
@@ -77,10 +82,12 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
     await page.locator('input[type=password]').fill(password)
     // Interrupt the first profile read on mobile and a warm-cache reload
     // elsewhere. Auth and the shell stay reachable in both cases.
+    assert.equal(heroes.length, 0, 'Login must not preload the shop hero')
     interrupted = cold
     await page.locator('form button[type=submit]').click()
     if (!cold) {
       await checkHome()
+      heroes.length = 0
       interrupted = true
       await page.reload({ waitUntil: 'domcontentloaded' })
     }
@@ -89,9 +96,16 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
     assert.ok(dropped > 0, role + ' never lost the Firestore connection')
     assert.equal(await home.count(), 0, role + ' admitted on cache alone')
     assert.equal(await page.evaluate(() => window.sawPending), false)
+    // Only the public hero can start during a direct shop reload. A cold
+    // sign-in is still on the login path until the profile is confirmed.
+    assert.equal(heroes.length, role === 'customer' && !cold ? 1 : 0)
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     interrupted = false
     await checkHome()
+    if (role === 'customer') {
+      assert.equal(heroes.length, 1, 'Preload and picture must share a single request')
+      assert.equal(heroes[0].includes('-mobile'), width < 640)
+    } else assert.equal(heroes.length, 0)
     assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart, 'Recovery required a reload')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await checkHome()

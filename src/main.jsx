@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
 import { watchGallerySession } from './brandGallerySession'
+import { preloadHomeHero } from './customer/homeHero'
 
+if (/^\/shop\/?$/.test(window.location.pathname)) preloadHomeHero()
 watchGallerySession()
 
 // Self-heal stale tabs after a deploy. Every push rebuilds with new hashed

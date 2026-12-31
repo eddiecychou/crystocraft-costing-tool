@@ -24,7 +24,7 @@ function lookup(url) {
   return entry.promise
 }
 
-function Motion({src,poster,alt,onLoad,onError,className,style,onClick,title,draggable}) {
+function Motion({src,poster,retainPoster,alt,onLoad,onError,className,style,onClick,title,draggable}) {
   const node=useRef(null)
   const [visible,setVisible]=useState(false)
   const [reduced,setReduced]=useState(false)
@@ -70,12 +70,14 @@ function Motion({src,poster,alt,onLoad,onError,className,style,onClick,title,dra
     return ()=>{cancelled=true;video.pause()}
   },[active,media,fallback])
   const shared={ref:node,className,style,onClick,title,draggable}
-  const still=media?.poster || poster || (videoPoster(src) ? src : undefined)
+  // The homepage already has a source-matched preview. Avoid replacing
+  // it with a second signed poster when the video URL arrives.
+  const still=(retainPoster && poster) || media?.poster || poster || (videoPoster(src) ? src : undefined)
   if (fallback) return <img {...shared} alt={alt} src={still || src} onLoad={onLoad} onError={onError}/>
   return <video {...shared} aria-label={alt || undefined} muted loop playsInline disablePictureInPicture
     poster={still} preload="none" src={media?.src} onLoadedData={onLoad} onError={()=>setFailed(true)} />
 }
 
-export default function ProductMedia({poster,...props}) {
-  return hasMotionSource(props.src) ? <Motion key={props.src} poster={poster} {...props}/> : <img {...props}/>
+export default function ProductMedia({poster,retainPoster,...props}) {
+  return hasMotionSource(props.src) ? <Motion key={props.src} poster={poster} retainPoster={retainPoster} {...props}/> : <img {...props}/>
 }

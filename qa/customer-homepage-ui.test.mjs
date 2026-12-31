@@ -142,6 +142,62 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   ])
 })
 
+test('prioritises three featured previews and defers distant stills and video posters without changing order', async t => {
+  const {render,observers} = await homepageFixture(t)
+  const motion = 'https://firebasestorage.googleapis.com/v0/b/demo/o/flower.gif?alt=media&token=fictional'
+  const items = ['a.jpg','b.jpg','c.jpg','d.jpg',motion].map((image_url,i)=>({
+    id:String(i), product_type:'corp_gift', product_id:'p'+i, image_url,
+    ...(i===4 && {poster_url:'approved.webp'}),
+  }))
+  const motionCalls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/product-motion') {
+      motionCalls.push(JSON.parse(options.body).url)
+      return {status:200,json:async()=>({src:'flower.mp4',poster:'second.jpg',expires:Date.now()+900000})}
+    }
+    return {ok:true,json:async()=>({featured:{items}})}
+  })
+  const videoObservers = new Map()
+  class VideoObserver {
+    constructor(cb) { this.cb=cb }
+    observe(node) { videoObservers.set(node,this.cb) }
+    disconnect() {}
+  }
+  const original = globalThis.IntersectionObserver
+  globalThis.IntersectionObserver = VideoObserver
+  t.after(()=>{
+    if (original) globalThis.IntersectionObserver=original
+    else delete globalThis.IntersectionObserver
+  })
+  t.mock.method(window.HTMLMediaElement.prototype,'play',async()=>{})
+  t.mock.method(window.HTMLMediaElement.prototype,'pause',()=>{})
+  await render({id:'demo-buyer'})
+  const photos=[...document.querySelectorAll('.homepage-product-photo')]
+  assert.equal(photos.length,5)
+  for (const [index,photo] of photos.slice(0,3).entries()) {
+    const img=photo.querySelector('img')
+    assert.equal(img.getAttribute('src'),items[index].image_url)
+    assert.equal(img.getAttribute('loading'),'eager')
+    assert.equal(img.getAttribute('fetchpriority'),'high')
+  }
+  assert.equal(photos[3].querySelector('img'),null)
+  assert.equal(photos[4].querySelector('video'),null)
+  const near = async node => act(async()=>observers.get(node)([{isIntersecting:true}]))
+  await near(photos[4])
+  const video=photos[4].querySelector('video')
+  assert.equal(video.getAttribute('poster'),'approved.webp')
+  assert.equal(video.getAttribute('src'),null)
+  assert.deepEqual(motionCalls,[])
+  await act(async()=>videoObservers.get(video)([{isIntersecting:true}]))
+  assert.deepEqual(motionCalls,[motion])
+  assert.equal(video.getAttribute('src'),'flower.mp4')
+  assert.equal(video.getAttribute('poster'),'approved.webp')
+  await near(photos[3])
+  assert.equal(photos[3].querySelector('img').getAttribute('src'),'d.jpg')
+  assert.deepEqual([...document.querySelectorAll('.homepage-products > a')].map(a=>a.getAttribute('href')),
+    items.map(item=>'/shop/corporate/'+item.product_id))
+})
+
 async function recoveryFixture(t, respond) {
   const {render} = await homepageFixture(t)
   const calls = []

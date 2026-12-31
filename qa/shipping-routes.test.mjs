@@ -31,6 +31,7 @@ const stubs = {
   firebase: 'export const db={};export const authedUser=async()=>({uid:"fictional",getIdToken:async()=>"fictional-token"});export const authHeader=async()=>({Authorization:"Bearer fictional-token"});',
   firestore: `export const doc=(...args)=>args; export const onSnapshot=(_path,_options,next)=>{next({metadata:{fromCache:false,hasPendingWrites:false},id:'fictional',exists:()=>true,data:()=>globalThis.fixture.profile});return()=>{}}`,
   Layout: pass, CustomerLayout: pass, ErrorBoundary: pass,
+  homeHero: 'export function preloadHomeHero() {}',
   store: `export const CartProvider=${pass.split('default ')[1]}, FavouritesProvider=CartProvider`,
   shipping: `import{useState}from 'react';import{orderStatusOf,orderUc,orderSi,orderSoDisplay,NO_INVOICE_REASONS,noInvoiceReasonOf}from './src/shippingModel.js';export{orderStatusOf,orderUc,orderSi,orderSoDisplay,NO_INVOICE_REASONS,noInvoiceReasonOf};
   export function useOrders({enabled=true}={}){const[attempt,setAttempt]=useState(0);const f=globalThis.fixture;

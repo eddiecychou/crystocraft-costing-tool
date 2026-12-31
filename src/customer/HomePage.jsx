@@ -12,8 +12,7 @@ import { useCart, useFavourites } from './store'
 
 import { loadProposal } from '../customerProposal'
 import ProposalInviteCard from './ProposalInviteCard'
-import heroImage from '../assets/customer/hero-corporate.webp'
-import heroMobileImage from '../assets/customer/hero-corporate-mobile.webp'
+import { homeHero } from './homeHero'
 import pillarFigurine from '../assets/customer/pillar-figurine.webp'
 import pillarCorporate from '../assets/customer/pillar-corporate.webp'
 import pillarCrystal from '../assets/customer/pillar-crystal.webp'
@@ -59,35 +58,44 @@ function NewPill({ className = '' }) {
   )
 }
 
-function FeaturedPhoto({ item, highlighted, photoRef }) {
+function FeaturedPhoto({ item, highlighted, photoRef, priority }) {
   const [previewReady, setPreviewReady] = useState(false)
   const [gifReady, setGifReady] = useState(false)
-  const [gifInRange, setGifInRange] = useState(false)
+  const [nearby, setNearby] = useState(false)
   const gif = isGifImageUrl(item.image_url)
+  const motion = hasMotionSource(item.image_url)
+  // A video's preload="none" still fetches its poster. Keep distant media
+  // unmounted until nearby, then let ProductMedia control actual playback.
+  // Legacy GIF animations still wait even when the preview has priority.
+  const defer = !priority || (gif && !motion)
   useEffect(() => {
-    if (!gif || hasMotionSource(item.image_url)) return
+    if (!defer || nearby) return
     if (!window.IntersectionObserver) {
-      setGifInRange(true)
+      setNearby(true)
       return
     }
     const observer = new window.IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return
-      setGifInRange(true)
+      setNearby(true)
       observer.disconnect()
     }, { rootMargin: '200px 0px' })
     observer.observe(photoRef.current)
     return () => observer.disconnect()
-  }, [gif, photoRef])
+  }, [defer, nearby, photoRef])
+
+  if (!priority && !nearby) return null
+  const loading = priority ? 'eager' : 'lazy'
+  const fetchPriority = priority ? 'high' : undefined
 
   const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
   const photoClass = 'absolute inset-0 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300'
-  if (hasMotionSource(item.image_url)) return <ProductMedia src={item.image_url} poster={item.poster_url} alt="" className={photoClass} />
+  if (motion) return <ProductMedia retainPoster src={item.image_url} poster={item.poster_url} alt="" className={photoClass} />
   if (gif && item.poster_url) {
     return (
       <>
-        <img src={item.poster_url} alt="" loading="lazy" decoding="async" className={`${photoClass} ${gifReady ? 'invisible' : ''}`}
+        <img src={item.poster_url} alt="" loading={loading} fetchpriority={fetchPriority} decoding="async" className={`${photoClass} ${gifReady ? 'invisible' : ''}`}
           onLoad={() => setPreviewReady(true)} onError={() => setPreviewReady(true)} />
-        {previewReady && gifInRange && (
+        {previewReady && nearby && (
           <img src={item.image_url} alt="" decoding="async" fetchpriority="low"
             className={`${photoClass} ${gifReady ? 'opacity-100' : 'opacity-0'}`}
             onLoad={() => setGifReady(true)} />
@@ -95,9 +103,9 @@ function FeaturedPhoto({ item, highlighted, photoRef }) {
       </>
     )
   }
-  if (gif && !gifInRange) return null
+  if (gif && !nearby) return null
   return (
-    <img src={source} alt="" loading={gif ? undefined : 'lazy'} decoding="async" fetchpriority={gif ? 'low' : undefined}
+    <img src={source} alt="" loading={gif ? undefined : loading} decoding="async" fetchpriority={gif ? 'low' : fetchPriority}
       className={photoClass}
       onError={source !== item.image_url ? event => {
         if (event.currentTarget.getAttribute('src') !== item.image_url) event.currentTarget.src = item.image_url
@@ -105,7 +113,7 @@ function FeaturedPhoto({ item, highlighted, photoRef }) {
   )
 }
 
-function FeaturedProductCard({ item, highlighted, legacyLead }) {
+function FeaturedProductCard({ item, highlighted, legacyLead, priority }) {
   const photoRef = useRef(null)
   const name = item.name || item.product_id
   const to = `/shop/${item.product_type === 'corp_gift' ? 'corporate' : 'figurine'}/${item.product_id}`
@@ -115,7 +123,7 @@ function FeaturedProductCard({ item, highlighted, legacyLead }) {
       className={`mosaic-tile group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${variant}`}>
       <div className="homepage-product-content">
         <div ref={photoRef} className="homepage-product-photo relative aspect-square grow overflow-hidden">
-          <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} photoRef={photoRef} />
+          <FeaturedPhoto key={[item.image_url, item.poster_url].join(' ')} item={item} highlighted={highlighted} photoRef={photoRef} priority={priority} />
           {isNew(item) && <NewPill className={highlighted ? 'absolute top-3 left-3' : 'absolute top-2 left-2'} />}
         </div>
         {highlighted ? (
@@ -207,8 +215,8 @@ export default function HomePage({ profile }) {
       <PinnedUpdate />
       <section className="buyer-hero -mt-6">
         <picture>
-          <source media="(max-width: 639px)" srcSet={heroMobileImage} />
-          <img src={heroImage} alt="" width="1200" height="900" fetchpriority="high" />
+          <source media={homeHero.mobileQuery} srcSet={homeHero.mobile} />
+          <img src={homeHero.desktop} alt="" width="1200" height="900" fetchpriority="high" />
         </picture>
         <div className="buyer-intro">
           <p className="eyebrow break-words">
@@ -259,7 +267,7 @@ export default function HomePage({ profile }) {
             {items.map((item, index) => {
               const legacyLead = !featured.manual_highlights && index === 0
               const highlighted = featured.manual_highlights ? item.highlighted === true : legacyLead
-              return <FeaturedProductCard key={item.id} item={item} highlighted={highlighted} legacyLead={legacyLead} />
+              return <FeaturedProductCard key={item.id} item={item} highlighted={highlighted} legacyLead={legacyLead} priority={index < 3} />
             })}
           </div>
         </section>
