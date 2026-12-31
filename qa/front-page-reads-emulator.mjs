@@ -98,9 +98,14 @@ test('Front Page editor reads only displayed products and shares the picker acro
         contents: await readFile(join(baseline,a.path.slice(resolve('.').length)), 'utf8'), loader:'jsx',
       }))
       b.onResolve({filter:/^(react(?:\/.*)?|react-dom|@dnd-kit\/.*|lucide-react)$/}, a=>({path:require.resolve(a.path), external:true}))
-      b.onResolve({filter:/^firebase\/firestore$|^\.\.?\/(firebase|frontPageGifPoster|i18n)$/}, a=>({path:a.path,namespace:'fixture'}))
+      b.onResolve({filter:/^firebase\/firestore$|^\.\.?\/(firebase|frontPageGifPoster|homepageThumbnail|i18n)$/}, a=>({path:a.path,namespace:'fixture'}))
       b.onLoad({filter:/.*/,namespace:'fixture'}, ()=>({contents:`
         export const {db, collection, documentId, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, where} = globalThis.__featured
+        export const storage = {}
+        export const prepareThumbnail=async (_,item)=> {
+          globalThis.__featured.previews.push(item.image_url)
+          return {...item,data:'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'}
+        }
         export const prepareFrontPageGifPoster=async url=>{if(url!=='latest.gif')throw Error('unexpected upload');return 'latest.webp'}
         export const useT=()=>text=>text
       `}))
@@ -129,7 +134,7 @@ test('Front Page editor reads only displayed products and shares the picker acro
   await until(() => cards().length === 33)
   assert.equal(cards()[31], 'Gift 0')
   assert.equal(document.querySelector('.card img').getAttribute('src'), 'poster.jpg')
-  assert.match(document.body.textContent,/5 standard cards follow · 1 unpaired/)
+  assert.match(document.body.textContent,/5 cards follow · 1 unpaired/)
   record('open')
   assert.equal(reads.headers, baseline ? 479 : 33)
   await click(all('[title="Move later"]')[1])
@@ -285,4 +290,28 @@ test('Front Page editor reads only displayed products and shares the picker acro
   await click(button('Save image'))
   await until(() => !document.querySelector('dialog'))
   assert.deepEqual((await fs.getDoc(config)).data().items, pair.map((it,i)=>i<2 ? {...it,image_url:'still.jpg',gif_preview:null} : it))
+
+  // Existing galleries must never write on page load. Prepare just the
+  // distinct public lead photo, leaving the private photo and all cards alone.
+  await act(async () => root.unmount())
+  globalThis.__featured.previews=[]
+  const url='https://firebasestorage.googleapis.com/v0/b/demo/o/products%2F159%2Fimages%2F'
+  const lead=['first.jpg','first.jpg','private.jpg','last.jpg'].map((file,i)=>({
+    id:'lead-'+i, product_id:'159', product_type:'corp_gift', image_url:url+file,
+  }))
+  for (const i of [0,2,3]) {
+    await fs.setDoc(fs.doc(db,'products/159/images/lead-'+i),{
+      file_url:lead[i].image_url,visibility:i===2?'private':'public',sort_order:i+10,
+    })
+  }
+  await fs.setDoc(config,{items:lead})
+  await mount()
+  await until(()=>button('Prepare homepage previews (1)'))
+  assert.deepEqual(globalThis.__featured.previews,[])
+  await click(button('Prepare homepage previews (1)'))
+  await until(()=>document.body.textContent.includes('Homepage previews ready.') && !button('Prepare homepage previews (1)'))
+  const prepared=(await fs.getDoc(config)).data()
+  assert.deepEqual(prepared.items,lead)
+  assert.deepEqual(prepared.lead_previews.map(it=>it.image_url),[lead[0].image_url])
+  assert.deepEqual(globalThis.__featured.previews,[lead[0].image_url])
 })

@@ -7,6 +7,8 @@ import { Heart, ClipboardList, Receipt, Images, ArrowRight } from 'lucide-react'
 import { useCustomerFeatured } from '../hooks/useCustomerCatalogue'
 import { isNew } from '../newArrivals'
 import { isGifImageUrl } from '../imageDownloadUrl'
+import { LEAD_COUNT } from '../domain/homepagePreview'
+import { videoPoster } from '../productVideo'
 import { cardImageUrl } from '../cardImageUrl'
 import { useCart, useFavourites } from './store'
 
@@ -89,7 +91,16 @@ function FeaturedPhoto({ item, highlighted, photoRef, priority }) {
 
   const source = item.resizable_image && !gif ? cardImageUrl(item.image_url, highlighted ? 960 : 480) : item.image_url
   const photoClass = 'absolute inset-0 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300'
-  if (motion) return <ProductMedia retainPoster src={item.image_url} poster={item.poster_url} alt="" className={photoClass} />
+  const preview = priority && item.card_preview
+  if (motion) {
+    const poster = preview || item.poster_url || (videoPoster(item.image_url) ? item.image_url : undefined)
+    return (
+      <>
+        {priority && !preview && poster && <link rel="preload" as="image" href={poster} fetchpriority="high" />}
+        <ProductMedia retainPoster src={item.image_url} poster={poster} alt="" className={photoClass} />
+      </>
+    )
+  }
   if (gif && item.poster_url) {
     return (
       <>
@@ -105,9 +116,9 @@ function FeaturedPhoto({ item, highlighted, photoRef, priority }) {
   }
   if (gif && !nearby) return null
   return (
-    <img src={source} alt="" loading={gif ? undefined : loading} decoding="async" fetchpriority={gif ? 'low' : fetchPriority}
+    <img src={preview || source} alt="" loading={gif ? undefined : loading} decoding="async" fetchpriority={gif ? 'low' : fetchPriority}
       className={photoClass}
-      onError={source !== item.image_url ? event => {
+      onError={preview || source !== item.image_url ? event => {
         if (event.currentTarget.getAttribute('src') !== item.image_url) event.currentTarget.src = item.image_url
       } : undefined} />
   )
@@ -267,7 +278,7 @@ export default function HomePage({ profile }) {
             {items.map((item, index) => {
               const legacyLead = !featured.manual_highlights && index === 0
               const highlighted = featured.manual_highlights ? item.highlighted === true : legacyLead
-              return <FeaturedProductCard key={item.id} item={item} highlighted={highlighted} legacyLead={legacyLead} priority={index < 3} />
+              return <FeaturedProductCard key={item.id} item={item} highlighted={highlighted} legacyLead={legacyLead} priority={index < LEAD_COUNT} />
             })}
           </div>
         </section>

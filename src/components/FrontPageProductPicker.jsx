@@ -70,7 +70,7 @@ export default function FrontPageProductPicker({ loadProducts, matchingCards, in
   async function save(url) {
     if (saving) return
     setSaving(true); setError('')
-    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}, position, replaceCards) }
+    try { await onSelect({product_type: chosen.type, product_id: chosen.id, image_url: url}, position, replaceCards, images.find(im => im.url === url)) }
     catch (e) { setError(e.message || 'Could not save the display image. Please try again.') }
     finally { setSaving(false) }
   }

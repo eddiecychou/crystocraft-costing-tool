@@ -222,3 +222,39 @@ test('eight ordered versions share one card and reject unsafe or stale group met
   attachVersions(fresh,groups,true)
   assert.equal(versionCards(fresh,fresh).length,8)
 })
+
+test('lead previews follow the exact approved photo, never a product position or hidden asset', async () => {
+ const data = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+ const card = (id, image_url, product_type='corp_gift') => ({id,product_type,product_id:'p',image_url})
+ const cards = [card('main','photo.jpg'),card('vid','globe.video.jpg'),card('r','range.jpg','range'),card('four','more.jpg')]
+ const hidden = card('hidden','unavailable.jpg')
+ const photos = [...cards,hidden].map(it=>({file_url:it.image_url,visibility:'public'}))
+ photos.at(-1).visibility='internal'
+ const view = async (previews, items=cards, sensitive=true) => {
+  const handler=createCustomerCatalogueHandler({
+   ...context,getCustomer:async()=>({sensitive}),
+   loadFeatured:async()=>({items,lead_previews:previews}),
+   loadFeaturedProducts:async()=>({corporateProducts:[{...product,images:photos}],
+     rangeProducts:new Map([['p',{id:'p',gallery:[{url:'range.jpg'}],variants:[]}]])}),
+  })
+  const response=await handler(new Request('https://fictional.test/?view=featured',{headers:{Authorization:'Bearer fictional'}}))
+  assert.equal(response.status,200)
+  assert.match(response.headers.get('cache-control'),/no-store/)
+  const payload=await response.json()
+  assert.doesNotMatch(JSON.stringify(payload),/lead_previews|SECRET|unavailable/)
+  return payload.featured.items
+ }
+ const previews=cards.map(it=>({...it,data,internal:'SECRET'}))
+ assert.deepEqual((await view(previews)).map(it=>it.card_preview),[data,data,data,undefined])
+ const wrong=previews.slice(0,3).map((it,i)=>({...it,...[{product_id:'other'},{image_url:'old.jpg'},{product_type:'corp_gift'}][i]}))
+ assert.ok((await view(wrong)).every(it=>!it.card_preview))
+ for(const invalid of ['https://example.test/private.jpg','data:image/svg+xml;base64,UklGR',data.replace('XRUJQ','AAAAA'), data+'A'.repeat(32770)]){
+  assert.equal((await view([{...cards[0],data:invalid}]))[0].card_preview,undefined)
+ }
+ photos[0].branded_for_customer_id='other'
+ photos[1].visibility='private'
+ const restricted=[{...hidden,data},...previews.slice(0,2)]
+ const items=[hidden,...cards]
+ assert.deepEqual((await view(restricted,items)).map(it=>it.id),['vid','r','four'])
+ assert.ok((await view(restricted,items,false)).every(it=>!it.card_preview))
+})

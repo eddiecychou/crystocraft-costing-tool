@@ -37,6 +37,9 @@ export function createFrontPageProducts() {
   const byKey = new Map()
   const lists = new Map()
   const checks = new Map()
+  const publicPhotos = new Set()
+  const photoKey = item => JSON.stringify([item.product_id, item.image_url])
+  const canPreview = item => item.product_type === 'range' || publicPhotos.has(photoKey(item))
 
   async function warningFor(item, meta) {
     if (!meta) return 'Product not found. Choose another product.'
@@ -47,7 +50,7 @@ export function createFrontPageProducts() {
 
     // Corporate photos are separate documents. Only query the selected URL,
     // except for URLs longer than Firestore's indexed value limit.
-    const key = JSON.stringify([item.product_id, url])
+    const key = photoKey(item)
     if (!checks.has(key)) {
       const images = collection(db, 'products', item.product_id, 'images')
       const target = new TextEncoder().encode(url).length > 1500
@@ -55,6 +58,7 @@ export function createFrontPageProducts() {
       checks.set(key, getDocs(target).then(snapshot => {
         const matches = snapshot.docs.map(d => d.data()).filter(photo => photo.file_url === url)
         if (!matches.length) return outdated
+        if (matches.some(photo => photo.visibility === 'public' && eligibleFrontPagePhoto(photo))) publicPhotos.add(key)
         return matches.some(eligibleFrontPagePhoto) ? null : 'Image restricted. Choose an unbranded storefront photo.'
       }).catch(() => 'Couldn’t verify this image. Recheck images to try again.'))
     }
@@ -111,5 +115,5 @@ export function createFrontPageProducts() {
     return groups.flat()
   }
 
-  return { namesFor, picker, warningFor }
+  return { namesFor, picker, warningFor, canPreview }
 }

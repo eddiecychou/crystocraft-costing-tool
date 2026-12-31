@@ -145,9 +145,11 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
 test('prioritises three featured previews and defers distant stills and video posters without changing order', async t => {
   const {render,observers} = await homepageFixture(t)
   const motion = 'https://firebasestorage.googleapis.com/v0/b/demo/o/flower.gif?alt=media&token=fictional'
+  const preview = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
   const items = ['a.jpg','b.jpg','c.jpg','d.jpg',motion].map((image_url,i)=>({
     id:String(i), product_type:'corp_gift', product_id:'p'+i, image_url,
     ...(i===4 && {poster_url:'approved.webp'}),
+    ...(i===1 && {card_preview:preview}),
   }))
   const motionCalls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -176,7 +178,11 @@ test('prioritises three featured previews and defers distant stills and video po
   assert.equal(photos.length,5)
   for (const [index,photo] of photos.slice(0,3).entries()) {
     const img=photo.querySelector('img')
-    assert.equal(img.getAttribute('src'),items[index].image_url)
+    assert.equal(img.getAttribute('src'), index===1 ? preview : items[index].image_url)
+    if (index===1) {
+      await act(async()=>img.dispatchEvent(new window.Event('error')))
+      assert.equal(img.getAttribute('src'),items[index].image_url)
+    }
     assert.equal(img.getAttribute('loading'),'eager')
     assert.equal(img.getAttribute('fetchpriority'),'high')
   }
@@ -196,6 +202,43 @@ test('prioritises three featured previews and defers distant stills and video po
   assert.equal(photos[3].querySelector('img').getAttribute('src'),'d.jpg')
   assert.deepEqual([...document.querySelectorAll('.homepage-products > a')].map(a=>a.getAttribute('href')),
     items.map(item=>'/shop/corporate/'+item.product_id))
+})
+
+test('inline video poster stays visible while playback is authorised with the original source', async t => {
+  const {render} = await homepageFixture(t)
+  const source = 'https://firebasestorage.googleapis.com/v0/b/demo/o/flower.video.jpg?alt=media&token=fictional'
+  const poster = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/product-motion') {
+      calls.push(JSON.parse(options.body).url)
+      return {status:200,json:async()=>({src:'authorised.mp4',poster:source,expires:Date.now()+900000})}
+    }
+    const item = {id:'video',product_type:'corp_gift',product_id:'p',image_url:source,card_preview:poster}
+    return {ok:true,json:async()=>({featured:{items:[item]}})}
+  })
+  let show
+  const previous = globalThis.IntersectionObserver
+  globalThis.IntersectionObserver = class {
+    constructor(cb) { show=cb }
+    observe() {}
+    disconnect() {}
+  }
+  t.after(()=>{
+    if (previous) globalThis.IntersectionObserver=previous
+    else delete globalThis.IntersectionObserver
+  })
+  t.mock.method(window.HTMLMediaElement.prototype,'play',async()=>{})
+  t.mock.method(window.HTMLMediaElement.prototype,'pause',()=>{})
+  await render({id:'fictional-video-buyer'})
+  const video=document.querySelector('.homepage-product-photo video')
+  assert.equal(video.getAttribute('poster'),poster)
+  assert.equal(video.getAttribute('src'),null)
+  assert.deepEqual(calls,[])
+  await act(async()=>show([{isIntersecting:true}]))
+  assert.deepEqual(calls,[source])
+  assert.equal(video.getAttribute('poster'),poster)
+  assert.equal(video.getAttribute('src'),'authorised.mp4')
 })
 
 async function recoveryFixture(t, respond) {
@@ -363,7 +406,7 @@ test('front page reordering compares GIF preview values and still rejects stale 
 
   await build({
     stdin:{
-      contents:"export { getFrontPageFeaturedOnce, saveFrontPageFeatured } from './src/frontPageFeatured.js'",
+      contents:"export { getFrontPageFeaturedOnce, saveFrontPageFeatured, saveLeadPreviews } from './src/frontPageFeatured.js'",
       resolveDir:resolve('.'),
     },
     bundle:true, platform:'node', format:'esm', outfile:entry,
@@ -384,6 +427,7 @@ test('front page reordering compares GIF preview values and still rejects stale 
               gif_preview: Object.fromEntries(Object.entries(item.gif_preview).reverse()),
             } : item),
           }) }),
+          update: (path, fields) => { fixture.current = {...fixture.current,...fields} },
           set: (path, fields, options) => {
             fixture.writes.push({path,fields,options})
             fixture.current = {...fixture.current,...fields}
@@ -393,7 +437,7 @@ test('front page reordering compares GIF preview values and still rejects stale 
     }}],
   })
 
-  const {getFrontPageFeaturedOnce, saveFrontPageFeatured} = await import(pathToFileURL(entry))
+  const {getFrontPageFeaturedOnce, saveFrontPageFeatured, saveLeadPreviews} = await import(pathToFileURL(entry))
   for (const expected of [[still, animated], [animated, still]]) {
     const baseline = await getFrontPageFeaturedOnce()
     await saveFrontPageFeatured([...baseline.items].reverse(), baseline)
@@ -409,6 +453,17 @@ test('front page reordering compares GIF preview values and still rejects stale 
   await assert.rejects(saveFrontPageFeatured([...baseline.items].reverse(), baseline), /The front page changed/)
   assert.equal(fixture.writes.length,2)
   assert.equal(fixture.current.items[0].gif_preview.url,'newer-first-frame.webp')
+
+  const latest = await getFrontPageFeaturedOnce()
+  const preview = {...still, data:'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'}
+  await saveLeadPreviews(latest.items, [preview,preview])
+  await saveFrontPageFeatured([...latest.items].reverse(),latest)
+  assert.equal(fixture.current.lead_previews.length,1)
+  assert.equal(fixture.current.lead_previews[0].data,preview.data)
+  await assert.rejects(saveLeadPreviews(latest.items,[preview]),/first cards changed/)
+  const moved = await getFrontPageFeaturedOnce()
+  await saveFrontPageFeatured([{...still,image_url:'replacement.webp'},moved.items[1]],moved)
+  assert.deepEqual(fixture.current.lead_previews,[])
 })
 
 async function catalogueFixture(t) {

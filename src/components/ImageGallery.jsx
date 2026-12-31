@@ -1,4 +1,5 @@
 import { mp4File, productGallery, videoPoster } from '../productVideo'
+import { saveThumbnail, removeThumbnail } from '../homepageThumbnail'
 import { uploadProductVideo } from '../uploadProductVideo'
 import ProductMedia from '../components/ProductMedia'
 import { useState, useRef, useEffect } from 'react'
@@ -395,6 +396,10 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
         if(selected)mirrorHero(tx,replacement)
       })
       if(selected)await notifyHero(replacement)
+      if (allowVideo) {
+        void saveThumbnail(storage, path, outBlob)
+        if (old.storage_path?.startsWith(storagePath + '/')) void removeThumbnail(storage, old.storage_path)
+      }
       try { if (old.storage_path) await deleteObject(storageRef(storage, old.storage_path)) } catch {}
       closeEditor()
     } catch (err) {
@@ -413,6 +418,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
       const sRef = storageRef(storage, path)
       await uploadBytes(sRef, outBlob, catalogueUploadMetadata(path))
       const url = await getDownloadURL(sRef)
+      if (allowVideo) void saveThumbnail(storage, path, outBlob)
       // Read current labels atomically: another editor's privacy change wins.
       const old=enh.img,newRef=doc(collection(db,...firestorePath.split('/')))
       await runTransaction(db,async tx=>{
@@ -444,6 +450,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
     const path = `${storagePath}/${Date.now()}_${++fileIdRef.current}.${extension}`
     const sRef = storageRef(storage, path)
     await uploadBytes(sRef, blob, catalogueUploadMetadata(path, type))
+    if (allowVideo) void saveThumbnail(storage, path, blob)
     return { path, orientation, url: await getDownloadURL(sRef) }
   }
 
@@ -516,6 +523,7 @@ export default function ImageGallery({ images, firestorePath, storagePath, typeO
     await batch.commit()
     if (selected) await notifyHero(next)
     try {
+      if (allowVideo && image.storage_path?.startsWith(storagePath + '/')) void removeThumbnail(storage, image.storage_path)
       if (image.storage_path) await deleteObject(storageRef(storage, image.storage_path))
       if (allowVideo && image.storage_path?.startsWith(storagePath + '/') && videoPoster(image.storage_path)) {
         await deleteObject(storageRef(storage, image.storage_path.slice(0,-4) + '.mp4'))

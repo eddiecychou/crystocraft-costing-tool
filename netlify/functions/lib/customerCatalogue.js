@@ -1,3 +1,4 @@
+import { LEAD_COUNT, previewFor } from '../../../src/domain/homepagePreview.js'
 import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
 import { categoryChoice } from '../../../src/domain/giftCategories.js'
 import { buyerGiftLayout } from '../../../src/domain/giftLayout.js'
@@ -80,6 +81,15 @@ async function loadFeaturedSelection(deps, ctx, viewer, products) {
       ...(image.visibility === 'public' && !image.branded_for_customer_id && { resizable_image: true }),
     }]
   })
+  // Attach a bounded preview only AFTER validating the current product,
+  // exact gallery source and viewer. Never include it in priced catalogues.
+  if (!products) {
+    for (const item of items.slice(0, LEAD_COUNT)) {
+      if (!item.resizable_image || isGifImageUrl(item.image_url)) continue
+      const preview = previewFor(item, featured?.lead_previews)
+      if (preview) item.card_preview = preview
+    }
+  }
   return { items, ...(!products && featured?.manual_highlights === true && { manual_highlights: true }) }
 }
 

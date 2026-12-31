@@ -1,4 +1,5 @@
 import { mp4File } from '../productVideo'
+import { saveThumbnail } from '../homepageThumbnail'
 import { uploadProductVideo } from '../uploadProductVideo'
 import ProductMedia from '../components/ProductMedia'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -778,6 +779,7 @@ export default function RangeForm() {
     const ext = { 'image/jpeg': 'jpg', 'image/gif': 'gif' }[type] || file.name.split('.').pop() || 'bin'
     const path = `range_products/${docId}/${Date.now()}-${baseName}.${ext}`
     await uploadBytes(storageRef(storage, path), blob, catalogueUploadMetadata(path, type || 'application/octet-stream'))
+    if (isImage) void saveThumbnail(storage, path, blob)
     return getDownloadURL(storageRef(storage, path))
   }
 

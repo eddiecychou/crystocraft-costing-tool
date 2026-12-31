@@ -1,4 +1,5 @@
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
+import { saveThumbnail } from './homepageThumbnail.js'
 import { prepareVideo, productGallery } from './productVideo.js'
 import { catalogueUploadMetadata } from './catalogueImagePolicy.js'
 
@@ -19,5 +20,6 @@ export async function uploadProductVideo(storage, folder, file) {
     await deleteObject(video).catch(() => {})
     throw err
   }
+  void saveThumbnail(storage, path, blob)
   return { path, url: await getDownloadURL(poster), orientation }
 }

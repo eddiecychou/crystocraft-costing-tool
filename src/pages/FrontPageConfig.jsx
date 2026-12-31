@@ -1,8 +1,9 @@
-import ProductMedia from '../components/ProductMedia'
+import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { useState, useEffect } from 'react'
 import { frontPagePairing } from '../frontPagePairing'
 import { createFrontPageProducts } from '../frontPageProducts'
-import { useFrontPageFeatured, saveFrontPageFeatured, replaceFrontPageFeatured, matchingPhotoCards, replaceMatchingPhotos, loadFrontPageProductImages } from '../frontPageFeatured'
+import { LEAD_COUNT, matchesPhoto, previewFor } from '../domain/homepagePreview'
+import { useFrontPageFeatured, saveLeadPreviews, saveFrontPageFeatured, replaceFrontPageFeatured, matchingPhotoCards, replaceMatchingPhotos, loadFrontPageProductImages } from '../frontPageFeatured'
 import { isGifImageUrl } from '../imageDownloadUrl'
 import { prepareFrontPageGifPoster } from '../frontPageGifPoster'
 import FrontPageProductPicker from '../components/FrontPageProductPicker'
@@ -122,20 +123,61 @@ export default function FrontPageConfig({ embedded = false }) {
     })
   }
 
-  async function handlePicked({ product_type, product_id, image_url }, position = 'end', replaceCards) {
+  // Prepare only authorised gallery selections, never on an editor page view.
+  // Failures leave the original image path and the save workflow intact.
+  async function prepareCard(item, picked) {
+    if (isGifImageUrl(item.image_url) || !item.image_url.startsWith('https://firebasestorage.googleapis.com/')) return null
+    try {
+      const photos = picked ? [picked] : await loadFrontPageProductImages({ id: item.product_id, type: item.product_type })
+      if (!photos.some(p => p.url === item.image_url && (item.product_type === 'range' || p.publicImage))) return null
+      const { prepareThumbnail } = await import('../homepageThumbnail')
+      const { storage } = await import('../firebase')
+      return await prepareThumbnail(storage, item)
+    } catch { return null }
+  }
+
+  const lead = items.slice(0, LEAD_COUNT)
+  const missing = lead.filter((item, i) => !warnings[item.id] && catalogue.canPreview(item) &&
+    item.image_url.startsWith('https://firebasestorage.googleapis.com/') && !isGifImageUrl(item.image_url) &&
+    !previewFor(item, cfg?.lead_previews) && !lead.slice(0, i).some(other => matchesPhoto(item, other)))
+
+  async function prepareMissing() {
+    if (status === 'saving') return
+    setStatus('saving')
+    try {
+      const prepared = (await Promise.all(missing.map(item => prepareCard(item)))).filter(Boolean)
+      if (prepared.length) await saveLeadPreviews(lead, prepared)
+      const skipped = missing.length - prepared.length
+      setStatus(skipped ? 'Prepared ' + prepared.length + ' of ' + missing.length + '. ' + skipped +
+        ' unavailable or restricted. Existing images are unchanged.' : 'Homepage previews ready.')
+    } catch (error) { setStatus('Error: ' + error.message) }
+  }
+
+  async function handlePicked({ product_type, product_id, image_url }, position = 'end', replaceCards, picked) {
     const after = items.findIndex(item => position === `after:${item.id}`)
     if (pickerFor === 'new' && position?.startsWith('after:') && after < 0)
       throw Error('That product is no longer on the front page. Choose another position.')
     const gif_preview = isGifImageUrl(image_url) ? { source: image_url, url: await prepareFrontPageGifPoster(image_url) } : null
     const selection = { product_type, product_id, image_url, gif_preview }
+    const inLead = pickerFor === 'new' ? (position === 'end' ? items.length : after + 1) < LEAD_COUNT
+      : lead.some(item => item.id === pickerFor.id || (replaceCards && matchesPhoto(item, pickerFor)))
+    const prepared = []
+    if (inLead && !previewFor(selection, cfg.lead_previews)) {
+      // A poor connection must not hold a photo selection hostage.
+      const preview = await Promise.race([
+        prepareCard(selection, picked),
+        new Promise(resolve => setTimeout(() => resolve(null), 3000)),
+      ])
+      if (preview) prepared.push(preview)
+    }
     if (pickerFor === 'new') {
       const next = [...items]
       next.splice(position === 'end' ? items.length : after + 1, 0, selection)
-      await saveFrontPageFeatured(next, cfg)
+      await saveFrontPageFeatured(next, cfg, prepared)
     } else if (replaceCards) {
-      await replaceMatchingPhotos(pickerFor, selection, replaceCards)
+      await replaceMatchingPhotos(pickerFor, selection, replaceCards, prepared)
     } else {
-      await replaceFrontPageFeatured(pickerFor, selection)
+      await replaceFrontPageFeatured(pickerFor, selection, false, prepared)
     }
     setStatus('saved')
     setPickerFor(null)
@@ -169,6 +211,12 @@ export default function FrontPageConfig({ embedded = false }) {
         <p className="text-sm text-ink-60">
           Drag to arrange products. Pair standard cards (1/2 and 2/2) before the next featured product.
         </p>
+        {missing.length > 0 && (
+          <button type="button" className="btn-secondary text-xs" disabled={status === 'saving'}
+            title="Prepare small copies of the first three cards without changing the originals" onClick={prepareMissing}>
+            Prepare homepage previews ({missing.length})
+          </button>
+        )}
         <button type="button" className="btn-secondary text-xs" disabled={status === 'saving'}
           onClick={() => setCatalogue(createFrontPageProducts())}>Recheck images</button>
         <button type="button" disabled={status === 'saving'} onClick={() => setPickerFor('new')} className="btn-primary">
@@ -178,6 +226,8 @@ export default function FrontPageConfig({ embedded = false }) {
       {status === 'saving' && <p role="status" className="text-xs text-ink-60 mb-4">Saving…</p>}
       {status === 'saved' && <p role="status" className="text-xs text-emerald-600 mb-4">Saved.</p>}
       {status && typeof status === 'string' && status.startsWith('Error') && <p role="alert" className="text-xs text-red-600 mb-4">{status}</p>}
+      {status && status !== 'saving' && status !== 'saved' && !status.startsWith('Error') &&
+        <p role="status" className="text-xs text-ink-60 mb-4">{status}</p>}
       {!status && <div className="mb-4" />}
       {items.some(item => warnings[item.id]) && (
         <section aria-label="Review display images" className="mb-4 bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
@@ -212,7 +262,8 @@ export default function FrontPageConfig({ embedded = false }) {
                 <SortableFrontPageCard key={it.id} id={it.id} name={productName(it)} disabled={saving || items.length < 2}>
                   <button type="button" onClick={() => setPickerFor(it)} aria-label={`Change display image for ${meta?.name || 'featured product'}`}
                     disabled={saving} className="block w-full aspect-square bg-ivory-dark overflow-hidden focus-visible:outline-brand-600">
-                    <ProductMedia src={it.image_url} poster={it.gif_preview?.url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" draggable={false} />
+                    <ProductMedia src={it.gif_preview && !hasMotionSource(it.image_url) ? it.gif_preview.url : it.image_url}
+                      poster={it.gif_preview?.url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" draggable={false} />
                   </button>
                   <div className="p-3">
                     <p className="text-sm text-ink truncate" title={meta?.name}>{meta?.name || '(product not found)'}</p>
