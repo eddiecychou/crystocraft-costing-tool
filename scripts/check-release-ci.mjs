@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 
 export const REPOSITORY = 'eddiecychou/crystocraft-costing-tool'
 export const REQUIRED_JOBS = ['product-search', 'customer-merge-emulator']
+export const LOGIN_RECOVERY_STEP = 'Portal login recovery'
 const API = `https://api.github.com/repos/${REPOSITORY}`
 const WORKFLOW = '.github/workflows/product-search.yml'
 const SHA = /^[a-f0-9]{40}$/
@@ -59,8 +60,16 @@ export async function checkReleaseCi(sha, {fetchImpl=fetch, token=process.env.GI
         matches[0].head_sha !== sha || matches[0].run_id !== run.id) {
       throw Error(`Required GitHub job ${name} has not passed for this commit and attempt. Deployment blocked. ${url}`)
     }
+    // A skipped step or continue-on-error can leave the enclosing job green.
+    if (name === 'customer-merge-emulator') {
+      const steps = matches[0].steps
+      const recovery = Array.isArray(steps) ? steps.filter(step => step?.name === LOGIN_RECOVERY_STEP) : []
+      if (recovery.length !== 1 || recovery[0].status !== 'completed' || recovery[0].conclusion !== 'success') {
+        throw Error(`Required step "${LOGIN_RECOVERY_STEP}" has not passed. Deployment blocked. ${url}`)
+      }
+    }
   }
-  return {state:'passed', sha, url, runId:run.id, attempt:run.run_attempt, jobs:[...REQUIRED_JOBS]}
+  return {state:'passed', sha, url, runId:run.id, attempt:run.run_attempt, jobs:[...REQUIRED_JOBS], recovery:LOGIN_RECOVERY_STEP}
 }
 
 export async function waitForReleaseCi(sha, {
@@ -82,7 +91,7 @@ async function main() {
   const sha = releaseCommit()
   const result = await waitForReleaseCi(sha, {wait:process.argv.includes('--wait'), onPending:r=>console.log(`[release CI] ${sha.slice(0,12)}: ${r.reason}`)})
   if (releaseCommit() !== sha) throw Error('Checkout changed while waiting for GitHub. Deployment blocked.')
-  console.log(`[release CI] PASS ${sha}: ${result.jobs.join(' + ')}; attempt ${result.attempt}. ${result.url}`)
+  console.log(`[release CI] PASS ${sha}: ${result.jobs.join(' + ')} including ${result.recovery}; attempt ${result.attempt}. ${result.url}`)
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => { console.error(`[release CI] ${error.message}`); process.exitCode=1 })

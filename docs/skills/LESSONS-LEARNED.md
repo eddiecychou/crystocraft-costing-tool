@@ -454,7 +454,9 @@ not issued-record discrepancies. [Evidence](../plans/V8.20-WOO-INVOICE-DATA-FIX.
   Only a server-confirmed pending customer may see the approval message.
   Reconnect read-only, discard stale callbacks and test account switches.
   Staff without Supply must never mount the production stock listeners.
-  See `qa/portal-profile.test.mjs` and `qa/portal-access-ui.test.mjs`.
+  Keep `qa/portal-profile.test.mjs`, `qa/portal-access-ui.test.mjs` and the
+  required Chrome regression `qa/login-recovery-emulator.mjs`. Test both
+  first login and reconnecting with a cached profile before every release.
 - **Auditability (added 2026-09-02).** Both demotions were only *noticed*, never
   *explained* — there was no record of what wrote the doc or when. `AccountEdit.jsx`
   now appends to `audit_logs` on every `role`/`status`/`account_type` change

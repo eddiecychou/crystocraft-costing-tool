@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "release:ci": "node scripts/check-release-ci.mjs",
     "test:review-fixes": "node --test qa/portal-updates.test.mjs qa/product-motion.test.mjs qa/review-five-fixes.test.mjs qa/customer-homepage-ui.test.mjs qa/customer-range-catalogue.test.mjs qa/customer-invoice-history.test.mjs qa/portal-invoice-sources.test.mjs qa/enquiry-draft-privacy.test.mjs && node qa/product-form-concurrency.mjs",
+    "test:login-recovery": "node qa/login-recovery-emulator.mjs",
     "test:release-ci": "node --test qa/release-ci.test.mjs",
     "test:access-contracts": "node --test qa/access-contracts.test.mjs",
     "test:supplier-quote": "node --test qa/supplier-quote-save.test.mjs",
@@ -79,6 +80,7 @@
     "jose": "5.9.6",
     "jsdom": "^26.1.0",
     "pg": "8.23.1",
+    "playwright-core": "1.63.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "vite": "^6.3.5"

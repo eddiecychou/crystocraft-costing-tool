@@ -125,6 +125,7 @@ stop a normal application build/deploy, including Netlify Git deployments.
 GitHub Actions runs both product-search and customer-merge-emulator on every
 push and pull request, with a manual Run workflow option. Before any deployment,
 both jobs must pass on the exact release SHA: `npm run release:ci -- --wait`.
+The same attempt must include the successful **Portal login recovery** step.
 Use [skip netlify] when pushing the CI candidate. Netlify's build command checks
 CI before building; manual --no-build uploads require an immediate explicit
 preflight. `npm run test:release-ci` tests failed/missing/stale/pending/error paths
@@ -767,3 +768,22 @@ canonical setup and the actual UC client/gateway with fictional JWT/REST transpo
 It has no production connection, credentials or external network. It also runs
 inside `test:invoice-reconciliation` in prebuild and required product-search CI.
 Migration/release safeguards: [SH-05A plan](../docs/plans/V8.20-INVOICE-ALLOCATOR-PERMISSIONS.md).
+
+## Portal login recovery
+
+Run from the repo root after `npm ci`, with Chrome, Node 22 and Java 21 on the machine.
+
+```sh
+npx --yes firebase-tools@15.33.0 emulators:exec --config firebase.login-qa.json --only auth,firestore --project demo-oc-login-recovery "npm run test:login-recovery"
+```
+
+This required step uses fictional identities, the app sign-in form and the
+local Auth and Firestore emulators with the repo rules. It blocks nonlocal
+browser requests and stubs catalogue APIs. It fails if either emulator is absent.
+A mobile buyer loses the Firestore stream during first sign-in. A desktop
+buyer, tablet staff member and desktop admin lose it on a signed-in reload.
+Each must show a recoverable connection error, avoid false approval and cached
+access, recover automatically and retain the correct role after refresh.
+Keep the exact step name in sync with `scripts/check-release-ci.mjs`.
+The deployed two-role checks in [the release workflow](../docs/skills/RELEASE-WORKFLOW.md)
+still apply.

@@ -13,7 +13,8 @@ Use this checklist for every release; the sections below define each gate.
   committed release checkout. Record the full release SHA.
 - [ ] Push with `[skip netlify]`, then run `npm run release:ci -- --wait`.
   Record the latest GitHub run URL/attempt and **PASS for both `product-search`
-  and `customer-merge-emulator` on that exact SHA**. Any other result blocks deployment.
+  and `customer-merge-emulator` on that exact SHA**. Confirm `Portal login recovery`
+  passed inside the emulator job. Any other result blocks deployment.
 - [ ] Run the required build, lint and relevant tests with verified Firebase
   configuration. Recheck CI immediately before uploading the candidate.
 - [ ] Verify the candidate's served configuration and fresh admin **and** approved
@@ -36,6 +37,12 @@ Owner requirement, 25 October 2026: both jobs in **Product search regressions**
 
 - `product-search`
 - `customer-merge-emulator` (includes rules, workspace and timezone checks)
+
+The emulator job must include exactly one completed, successful **Portal login recovery**
+step. `release:ci` verifies this in the same workflow attempt, even when both jobs
+are green. A missing, skipped, duplicated or failed step blocks automatic and
+manual release preflights. Run the [browser regression](../../qa/README.md#portal-login-recovery)
+with local emulators to diagnose it. Never use owner credentials in CI.
 
 An earlier commit's success, local prebuild/build, one passing job, or workflow
 completion without both successful jobs does not satisfy this gate. Pending,
@@ -117,8 +124,17 @@ print tokens or substitute a minted service/Admin token for real-page sign-in.
 | Routing/profile | OC dashboard; admin/approved intact, not PendingScreen/storefront | Customer portal/storefront; customer/approved intact, not OC/PendingScreen |
 | Data loading | Dashboard and catalogue load | Catalogue and one product detail load |
 | Access separation | Settings/Portal/admin navigation available | No admin controls, supplier costs or internal notes; admin-only route refused/redirected |
+| Firestore interruption | Reconnects to admin dashboard without a click | Reconnects to buyer home without a click or false approval screen |
 | Refresh | Remains in correct admin shell | Remains in correct customer shell |
 | Runtime | No auth/profile permission failure or missing lazy chunk | No auth/profile permission failure or missing lazy chunk |
+
+On the candidate before publication and on production afterward, use isolated
+QA browser contexts. After fresh login, interrupt only the test tab's Firestore
+Listen requests during a reload. Confirm an actual dropped request, a recoverable
+access message and no pending or cached protected page. Restore the connection
+without clicking Retry or reloading. Verify the correct role and content return
+automatically, then reload and verify again. Record recovery for each role.
+Leave the owner's browser, network, credentials and account settings untouched.
 
 Use the account's real sign-in method, and separately test any method changed by
 the release (e.g. Google). Use view-only QA fixtures; no product saves, price
@@ -178,6 +194,8 @@ Use this evidence template (include the per-role details above):
 | GitHub run URL/ID and current attempt | |
 | `product-search` on release SHA | PASS / FAIL / BLOCKED |
 | `customer-merge-emulator` on release SHA | PASS / FAIL / BLOCKED |
+| Portal login recovery step in customer-merge-emulator | PASS / FAIL / BLOCKED |
+| Candidate and production interruptions | Admin and buyer recovery, no false pending, refresh |
 | Build, lint, relevant tests and Firebase configuration | |
 | Candidate deploy URL/ID and served bundle | |
 | Candidate fresh admin checks | PASS / FAIL / BLOCKED |

@@ -1,0 +1,113 @@
+// Required GitHub browser regression. No live credentials, project or outbound calls.
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { initializeApp, deleteApp } from 'firebase-admin/app'
+import { getAuth } from 'firebase-admin/auth'
+import { getFirestore } from 'firebase-admin/firestore'
+import { chromium } from 'playwright-core'
+import { createPortalEmulatorServer, localPortalEmulators } from './portal-browser-emulators.mjs'
+
+const projectId = 'demo-oc-login-recovery'
+const emulators = localPortalEmulators(projectId)
+const app = initializeApp({ projectId })
+const server = await createPortalEmulatorServer(emulators)
+const cases = [
+  { role: 'customer', width: 390, cold: true },
+  { role: 'customer', width: 1280 },
+  { role: 'staff', width: 820, modules: ['dashboard', 'products'] },
+  { role: 'admin', width: 1280 },
+]
+
+async function verify(browser, origin, { role, width, modules = [], cold = false }) {
+  const email = role + '-' + randomUUID() + '@example.test'
+  const password = randomUUID()
+  const { uid } = await getAuth(app).createUser({ email, password })
+  const ref = getFirestore(app).doc('users/' + uid)
+  const company = 'Fictional Gifts'
+  await ref.set({ email, role, status: 'approved', modules, company_name: company, base_currency: 'EUR' })
+
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
+  let interrupted = false, dropped = 0
+  const errors = []
+  try {
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url())
+      if (url.host === emulators.storeHost && interrupted && url.pathname.includes('/Listen/')) {
+        dropped++
+        return route.abort('internetdisconnected')
+      }
+      if (url.origin === origin && url.pathname.startsWith('/api/')) return route.fulfill({ json: { products: [] } })
+      if (url.origin === origin || url.host === emulators.storeHost || url.host === emulators.authHost) return route.continue()
+      return route.abort()
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(45000)
+    page.on('pageerror', error => errors.push(error.message))
+    // Catch even a transient false approval screen, including during startup.
+    await page.addInitScript(() => {
+      window.sawPending = false
+      new MutationObserver(() => {
+        if (document.body?.textContent.includes('Awaiting approval')) window.sawPending = true
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    const path = role === 'customer' ? '/shop' : '/dashboard'
+    const home = role === 'customer'
+      ? page.getByText('Welcome back, ' + company, { exact: true })
+      : page.getByRole('heading', { name: 'Dashboard', exact: true }).first()
+    const retry = page.getByText('Could not verify your access', { exact: true })
+    const checkHome = async () => {
+      await page.waitForURL(origin + path)
+      await home.waitFor()
+      if (role !== 'customer') await page.getByText(email, { exact: true }).first().waitFor()
+      assert.equal(await page.evaluate(() => window.sawPending), false, role + ' saw false pending')
+      assert.equal(await retry.count(), 0)
+      assert.equal(await page.locator('a[href="/inventory"]').count() > 0, role === 'admin')
+    }
+
+    await page.goto(origin + '/login')
+    await page.locator('input[type=email]').fill(email)
+    await page.locator('input[type=password]').fill(password)
+    // Interrupt the first profile read on mobile and a warm-cache reload
+    // elsewhere. Auth and the shell stay reachable in both cases.
+    interrupted = cold
+    await page.locator('form button[type=submit]').click()
+    if (!cold) {
+      await checkHome()
+      interrupted = true
+      await page.reload({ waitUntil: 'domcontentloaded' })
+    }
+    await retry.or(home).or(page.getByText('Awaiting approval', { exact: true })).first().waitFor()
+    assert.ok(await retry.isVisible(), role + ' must show the recoverable connection state')
+    assert.ok(dropped > 0, role + ' never lost the Firestore connection')
+    assert.equal(await home.count(), 0, role + ' admitted on cache alone')
+    assert.equal(await page.evaluate(() => window.sawPending), false)
+    const documentStart = await page.evaluate(() => performance.timeOrigin)
+    interrupted = false
+    await checkHome()
+    assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart, 'Recovery required a reload')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await checkHome()
+    const saved = (await ref.get()).data()
+    assert.equal(saved.status, 'approved')
+    assert.equal(saved.role, role)
+    assert.deepEqual(errors, [])
+    console.log('PASS', role, width, 'fresh login, interruption, automatic recovery and refresh')
+  } finally {
+    await context.close()
+  }
+}
+
+let browser
+try {
+  await server.listen()
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const results = await Promise.allSettled(cases.map(item => verify(browser, origin, item)))
+  const failures = results.flatMap((result, i) => result.status === 'rejected'
+    ? [new Error(cases[i].role + ' at ' + cases[i].width + 'px login recovery failed', { cause: result.reason })] : [])
+  if (failures.length) throw new AggregateError(failures, 'Login recovery failed')
+} finally {
+  await browser?.close()
+  await server.close()
+  await deleteApp(app)
+}
