@@ -258,3 +258,52 @@ test('lead previews follow the exact approved photo, never a product position or
  assert.deepEqual((await view(restricted,items)).map(it=>it.id),['vid','r','four'])
  assert.ok((await view(restricted,items,false)).every(it=>!it.card_preview))
 })
+
+test('legacy homepage originals use the same-origin download only after gallery checks', async t => {
+  const { initializeApp, deleteApp } = await import('firebase/app')
+  const { getStorage } = await import('firebase/storage')
+  const { prepareThumbnail } = await import('../src/homepageThumbnail.js')
+  const app = initializeApp({ projectId:'demo-preview', storageBucket:'demo-preview.appspot.com' }, 'demo-preview')
+  t.after(() => deleteApp(app))
+  const storage = getStorage(app)
+  const item = {
+    product_type:'range', product_id:'p1',
+    image_url:'https://firebasestorage.googleapis.com/v0/b/demo-preview.appspot.com/o/range_products%2Fp1%2Fglass.video.jpg?alt=media&token=fictional',
+  }
+  const calls = []
+  let response = new Response('missing', {status:404})
+  t.mock.method(globalThis,'fetch',async (path,options) => {
+    calls.push(path)
+    assert.equal(options.credentials,'omit')
+    assert.equal(options.redirect,'error')
+    return response
+  })
+  const missing = async ref => {
+    assert.equal(ref.fullPath,'range_products/p1/glass.video.jpg.home.webp')
+    throw Object.assign(Error('missing'),{code:'storage/object-not-found'})
+  }
+  for (const source of [{...item,product_id:'p2'}, {...item,product_type:'corp_gift'},
+    {...item,image_url:item.image_url.replace('demo-preview','other')},
+    {...item,image_url:item.image_url.replace('glass.video.jpg','quote.pdf')}]) {
+    assert.equal(await prepareThumbnail(storage,source,missing),null)
+  }
+  const denied = async () => { throw Object.assign(Error('denied'),{code:'storage/unauthorized'}) }
+  assert.equal(await prepareThumbnail(storage,item,denied),null)
+  assert.equal(calls.length,0)
+  assert.equal(await prepareThumbnail(storage,item,missing),null)
+  assert.equal(calls.length,1)
+  const url = new URL(calls[0],'https://fictional.test')
+  assert.equal(url.origin+url.pathname,'https://fictional.test/api/download-image')
+  assert.equal(url.searchParams.get('url'),item.image_url)
+  response = new Response('oversize',{headers:{'Content-Length':String(21*1024*1024)}})
+  assert.equal(await prepareThumbnail(storage,item,missing),null)
+  assert.equal(response.bodyUsed,false)
+  response = new Response('fictional JPEG')
+  const prev=globalThis.createImageBitmap
+  t.after(()=>{ if(prev)globalThis.createImageBitmap=prev;else delete globalThis.createImageBitmap })
+  globalThis.createImageBitmap=async blob=>{
+    assert.equal(await blob.text(),'fictional JPEG')
+    throw Error('Reached decoder')
+  }
+  await assert.rejects(prepareThumbnail(storage,item,missing),/Reached decoder/)
+})

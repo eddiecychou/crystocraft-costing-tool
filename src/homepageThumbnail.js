@@ -1,4 +1,5 @@
 import { ref, getBlob, uploadBytes, deleteObject } from 'firebase/storage'
+import { imageDownloadUrl } from './imageDownloadUrl.js'
 import { MAX_PREVIEW_BYTES } from './domain/homepagePreview.js'
 
 // A private sibling for OC gallery uploads. No derivative download URL is
@@ -42,10 +43,10 @@ export async function removeThumbnail(storage, path) {
 
 // Read only a selected gallery file in this app's bucket. Legacy files may
 // predate thumbnails. Never use a different product's preview.
-export async function prepareThumbnail(storage, item) {
+export async function prepareThumbnail(storage, item, readBlob = getBlob) {
   const url = new URL(item.image_url)
   const prefix = '/v0/b/' + ref(storage).bucket + '/o/'
-  if (url.origin !== 'https://firebasestorage.googleapis.com' || !url.pathname.startsWith(prefix)) return null
+  if (url.username || url.password || url.origin !== 'https://firebasestorage.googleapis.com' || !url.pathname.startsWith(prefix)) return null
   const source = ref(storage, decodeURIComponent(url.pathname.slice(prefix.length)))
   const folder = item.product_type === 'range' ? 'range_products/' + item.product_id : 'products/' + item.product_id + '/images'
   if (source.bucket !== ref(storage).bucket || !source.fullPath.startsWith(folder + '/') ||
@@ -54,7 +55,7 @@ export async function prepareThumbnail(storage, item) {
   try {
     // Firebase slices bounded downloads, which clears Blob.type. Verify
     // the actual WebP signature and decode it before restoring the MIME.
-    const file = await getBlob(ref(storage, thumbnail(source.fullPath)), MAX_PREVIEW_BYTES + 1)
+    const file = await readBlob(ref(storage, thumbnail(source.fullPath)), MAX_PREVIEW_BYTES + 1)
     const header = new Uint8Array(await file.slice(0, 12).arrayBuffer())
     if (file.size <= MAX_PREVIEW_BYTES && String.fromCharCode(...header.slice(0, 4)) === 'RIFF' &&
         String.fromCharCode(...header.slice(8)) === 'WEBP') {
@@ -62,10 +63,25 @@ export async function prepareThumbnail(storage, item) {
       bitmap.close()
       webp = file.slice(0, file.size, 'image/webp')
     }
-  } catch { /* Regenerate missing or damaged previews from the original. */ }
+  } catch (error) {
+    if (error?.code === 'storage/unauthorized' || error?.code === 'storage/unauthenticated') return null
+    // Missing or damaged previews can be regenerated from the original.
+  }
   if (!webp) {
     const limit = 20 * 1024 * 1024
-    const original = await getBlob(source, limit + 1)
+    // Legacy download URLs display in <img> but Storage can block cross-origin
+    // reads of their bytes. Use OC's existing bucket-checked download route
+    // only for the validated gallery URL. Never send a private sibling URL.
+    let original
+    if (url.searchParams.get('token')) {
+      const response = await fetch(imageDownloadUrl(item.image_url), {
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(25000),
+      })
+      if (!response.ok || Number(response.headers.get('Content-Length')) > limit) return null
+      original = await response.blob()
+    } else {
+      original = await readBlob(source, limit + 1)
+    }
     if (original.size > limit) return null
     webp = await encodeThumbnail(original)
   }
