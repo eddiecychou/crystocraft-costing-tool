@@ -27,7 +27,7 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
   await ref.set({ email, role, status: 'approved', modules, company_name: company, base_currency: 'EUR' })
 
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
-  let interrupted = false, dropped = 0
+  let interrupted = false, dropped = 0, featuredAttempts = 0
   const errors = []
   try {
     await context.route('**/*', route => {
@@ -35,6 +35,11 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       if (url.host === emulators.storeHost && interrupted && url.pathname.includes('/Listen/')) {
         dropped++
         return route.abort('internetdisconnected')
+      }
+      if (url.origin === origin && url.pathname === '/api/customer-catalogue' && url.searchParams.get('view') === 'featured') {
+        if (++featuredAttempts === 1) return route.fulfill({ status: 503, body: 'Temporarily unavailable' })
+        const card = { id: 'pick', product_id: 'gift', product_type: 'corp_gift', name: 'Fictional Gift', image_url: '/gift.jpg' }
+        return route.fulfill({ json: { featured: { items: [card] } } })
       }
       if (url.origin === origin && url.pathname.startsWith('/api/')) return route.fulfill({ json: { products: [] } })
       if (url.origin === origin || url.host === emulators.storeHost || url.host === emulators.authHost) return route.continue()
@@ -58,7 +63,10 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
     const checkHome = async () => {
       await page.waitForURL(origin + path)
       await home.waitFor()
-      if (role !== 'customer') await page.getByText(email, { exact: true }).first().waitFor()
+      if (role === 'customer') {
+        await page.locator('.homepage-products a[href="/shop/corporate/gift"]').waitFor()
+        assert.ok(featuredAttempts >= 2, 'Homepage did not retry the interrupted featured request')
+      } else await page.getByText(email, { exact: true }).first().waitFor()
       assert.equal(await page.evaluate(() => window.sawPending), false, role + ' saw false pending')
       assert.equal(await retry.count(), 0)
       assert.equal(await page.locator('a[href="/inventory"]').count() > 0, role === 'admin')

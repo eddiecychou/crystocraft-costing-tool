@@ -10,7 +10,7 @@ import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { frontPagePairing } from '../src/frontPagePairing.js'
 
-test('the buyer homepage opens featured tiles and only refreshes on a stale return', async t => {
+async function homepageFixture(t) {
   const scratch = await mkdtemp(join(tmpdir(), 'oc-featured-home-'))
   const dom = new JSDOM('<div id="root"></div>', {url:'https://fictional.invalid/shop',pretendToBeVisual:true})
   const require = createRequire(import.meta.url)
@@ -49,7 +49,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
     loader:{'.webp':'dataurl'},
     plugins:[{name:'fictional-buyer',setup(b) {
       const stubs = {
-        firebase: 'export const db={}; export const authedUser = async () => ({uid:"demo-buyer", getIdToken:async()=>"demo-token"})',
+        firebase: 'export const db={}; export const authedUser = async () => ({uid:window.buyer, getIdToken:async()=>"demo-token"})',
         customerProposal:'export const loadProposal=async()=>null',
         store:'export const useCart=()=>({count:0}); export const useFavourites=()=>({count:0});',
       }
@@ -58,6 +58,20 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
       b.onLoad({filter:/.*/,namespace:'fixture'}, a=>({contents:stubs[a.path],loader:'js'}))
     }}],
   })
+  const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
+  const {createRoot} = await import('react-dom/client')
+  root = createRoot(document.getElementById('root'))
+  async function render(profile) {
+    window.buyer = profile.id
+    await act(async()=>root.render(React.createElement(MemoryRouter,{initialEntries:['/shop'],
+      future:{v7_relativeSplatPath:true,v7_startTransition:true}},
+    React.createElement(HomePage,{profile}))))
+  }
+  return {render, observers}
+}
+
+test('the buyer homepage opens featured tiles and only refreshes on a stale return', async t => {
+  const {render, observers} = await homepageFixture(t)
   const calls = []
   let now = Date.now(), hidden = false, manualHighlights = false
   t.mock.method(Date, 'now', () => now)
@@ -76,12 +90,7 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
       {id:'t',product_id:'trophy',product_type:'corp_gift',image_url:'trophy.gif',name:'Fictional Trophy',highlighted:true},
     ]}})}
   })
-  const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
-  const {createRoot} = await import('react-dom/client')
-  root = createRoot(document.getElementById('root'))
-  await act(async()=>root.render(React.createElement(MemoryRouter,{initialEntries:['/shop'],
-    future:{v7_relativeSplatPath:true,v7_startTransition:true}},
-  React.createElement(HomePage,{profile:{id:'demo-buyer',customer_id:'demo-company'}}))))
+  await render({id:'demo-buyer',customer_id:'demo-company'})
   assert.match(document.querySelector('a[href="/shop/corporate/gift"]').textContent,/Fictional Gift/)
   assert.match(document.querySelector('a[href="/shop/figurine/range"]').textContent,/Fictional Range/)
   assert.ok(document.querySelector('a[href="/shop/brand-portal"]'))
@@ -131,6 +140,128 @@ test('the buyer homepage opens featured tiles and only refreshes on a stale retu
   assert.deepEqual(calls,[
     '/api/customer-catalogue?view=featured','/api/customer-catalogue?view=brand-summary','/api/customer-catalogue?view=featured',
   ])
+})
+
+async function recoveryFixture(t, respond) {
+  const {render} = await homepageFixture(t)
+  const calls = []
+  t.mock.timers.enable({apis:['setTimeout','Date'], now:10000})
+  t.mock.method(globalThis, 'fetch', async (url, {signal}) => {
+    calls.push({url, signal, uid:window.buyer})
+    return respond(calls.length)
+  })
+  const tick = ms => act(async () => { t.mock.timers.tick(ms) })
+  const event = type => act(async () => {
+    const target = type === 'visibilitychange' ? document : window
+    target.dispatchEvent(new window.Event(type))
+  })
+  const retry = () => document.querySelector('[role="status"] button')
+  const status = () => document.querySelector('[role="status"]')?.textContent
+  t.after(() => {
+    for (const call of calls) assert.equal(call.url, '/api/customer-catalogue?view=featured')
+  })
+  return {render, calls, tick, event, retry, status}
+}
+
+function selection(name) {
+  const items = name ? [{id:'g', product_id:'gift', product_type:'corp_gift', image_url:'gift.jpg', name}] : []
+  return {ok:true, json:async()=>({featured:{items}})}
+}
+
+test('featured recovery pauses offline or hidden, respects backoff and stops after two retries', async t => {
+  const {render,calls,tick,event,retry,status} = await recoveryFixture(t, n => {
+    if (n === 1) throw new TypeError('Network disconnected')
+    if (n <= 3) return {ok:false,status:503}
+    return selection('Recovered gift')
+  })
+  let online = false, hidden = false
+  Object.defineProperty(window.navigator,'onLine',{get:()=>online})
+  Object.defineProperty(document,'hidden',{get:()=>hidden})
+  await render({id:'a'})
+  assert.match(status(),/back online/)
+  assert.equal(calls.length,0)
+  online = true
+  await event('online')
+  assert.match(status(),/Reconnecting/)
+  await tick(1999)
+  await event('focus')
+  assert.equal(calls.length,1)
+  hidden = true
+  await tick(1)
+  assert.equal(calls.length,1)
+  hidden = false
+  await event('visibilitychange')
+  assert.equal(calls.length,2)
+  await tick(7999)
+  assert.equal(calls.length,2)
+  await tick(1)
+  assert.equal(calls.length,3)
+  assert.equal(retry().textContent,'Retry featured products')
+  await tick(600000)
+  await event('focus')
+  await event('online')
+  assert.equal(calls.length,3)
+  await act(async()=>retry().click())
+  assert.equal(status(),undefined)
+  assert.match(document.body.textContent,/Recovered gift/)
+  await event('focus')
+  assert.equal(calls.length,4)
+})
+
+test('a slow featured load stays single, expires and cannot overwrite a successful retry', async t => {
+  let finish
+  const {render,calls,tick,event,status} = await recoveryFixture(t, n =>
+    n === 1 ? new Promise(resolve => { finish = resolve }) : selection('New card'))
+  await render({id:'a'})
+  await tick(5000)
+  assert.match(status(),/Loading featured/)
+  await event('focus')
+  await event('online')
+  assert.equal(calls.length,1)
+  await tick(25000)
+  assert.ok(calls[0].signal.aborted)
+  await tick(2000)
+  assert.equal(calls.length,2)
+  await act(async()=>finish(selection('Late card')))
+  assert.match(document.body.textContent,/New card/)
+  assert.doesNotMatch(document.body.textContent,/Late card/)
+})
+
+test('switching buyers discards late cards and cancels scheduled retries, empty success stays quiet', async t => {
+  let finish
+  const {render,calls,tick,event,status} = await recoveryFixture(t,n=>{
+    if (n === 1) return new Promise(resolve=>{ finish = resolve })
+    if (n === 2) return {ok:false,status:502}
+    return selection()
+  })
+  await render({id:'a'})
+  await render({id:'b'})
+  assert.match(status(),/Reconnecting/)
+  await render({id:'c',sensitive:true})
+  await act(async()=>finish(selection('Private card')))
+  await tick(30000)
+  await event('focus')
+  assert.equal(status(),undefined)
+  assert.doesNotMatch(document.body.textContent,/Private card/)
+  assert.deepEqual(calls.map(c=>c.uid),['a','b','c'])
+})
+
+test('access failures and rate limits require manual retry and clear stale cards', async t => {
+  const {render,calls,tick,event,retry} = await recoveryFixture(t, n =>
+    n === 1 ? selection('Old card') : {ok:false,status:[401,403,429][n-2]})
+  await render({id:'a'})
+  assert.match(document.body.textContent,/Old card/)
+  await tick(300000)
+  await event('focus')
+  for (let n = 2; n <= 4; n++) {
+    await tick(300000)
+    await event('online')
+    await event('focus')
+    assert.doesNotMatch(document.body.textContent,/Old card/)
+    assert.equal(calls.length,n)
+    assert.ok(retry())
+    if (n < 4) await act(async()=>retry().click())
+  }
 })
 
 test('Marketing pairs only consecutive standard cards and flags the last card of each odd run', () => {
@@ -224,7 +355,7 @@ test('front page reordering compares GIF preview values and still rejects stale 
   assert.equal(fixture.current.items[0].gif_preview.url,'newer-first-frame.webp')
 })
 
-test('catalogue client separates buyer prices, proposal photos and the linked company across logins', async t => {
+async function catalogueFixture(t) {
   const { outputFiles } = await build({
     entryPoints:['src/customerCatalogueApi.js'], bundle:true, platform:'node', format:'esm', write:false,
     plugins:[{name:'fictional-logins',setup(b) {
@@ -232,10 +363,36 @@ test('catalogue client separates buyer prices, proposal photos and the linked co
       b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const authedUser=async()=>globalThis.__fictionalBuyer'}))
     }}],
   })
-  const api=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+  t.after(()=>{delete globalThis.__fictionalBuyer})
+  return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+}
+
+test('concurrent featured requests share a timeout and a late token cannot start a new read', async t => {
+  const api = await catalogueFixture(t)
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {promise, resolve} = Promise.withResolvers()
+  globalThis.__fictionalBuyer = {uid:'a', getIdToken:()=>promise}
+  const fetch = t.mock.method(globalThis,'fetch',async()=>selection())
+  const load = () => api.loadCustomerFeatured('a','company')
+  const first = load()
+  assert.equal(load(),first)
+  await Promise.resolve()
+  t.mock.timers.tick(30000)
+  await assert.rejects(first, {retryable:true})
+  globalThis.__fictionalBuyer = {uid:'b', getIdToken:async()=>'b'}
+  await assert.rejects(load(), /sign in/)
+  resolve('late token')
+  await Promise.resolve()
+  assert.equal(fetch.mock.callCount(),0)
+  globalThis.__fictionalBuyer = {uid:'a', getIdToken:async()=>'a'}
+  await Promise.all([load(),load()])
+  assert.equal(fetch.mock.callCount(),1)
+})
+
+test('catalogue client separates buyer prices, proposal photos and the linked company across logins', async t => {
+  const api = await catalogueFixture(t)
   const calls=[]
   const login=uid=>{globalThis.__fictionalBuyer={uid,getIdToken:async()=>uid}}
-  t.after(()=>{delete globalThis.__fictionalBuyer})
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     calls.push(url)
     assert.equal(options.cache,'no-store')

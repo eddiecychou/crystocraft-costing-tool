@@ -189,8 +189,8 @@ export default function HomePage({ profile }) {
   const fav = useFavourites()
   const cart = useCart()
   const quickCount = { favourites: fav?.count || 0, enquiry: cart?.count || 0 }
-  const { data } = useCustomerFeatured(profile)
-  const featured = data?.featured
+  const selection = useCustomerFeatured(profile)
+  const featured = selection.data?.featured
   const items = featured?.items || []
   const inviteStatus = useProposalInviteStatus(profile?.customer_id)
 
@@ -235,8 +235,21 @@ export default function HomePage({ profile }) {
       {/* Featured Products — hand-picked by an admin in Marketing → Front
           Page (src/pages/FrontPageConfig.jsx), each a specific product AND
           a specific one of its own photos, not just its default hero image.
-          Renders nothing while loading or if none are configured yet, so a
-          fresh install isn't left with an empty section header. */}
+          Keep a successful empty selection quiet. Only slow or failed
+          requests need an inline status. */}
+      {(selection.error || selection.offline || selection.recovering || selection.slow) && (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 py-4 text-sm text-ink-70">
+          {selection.error ? (
+            <>
+              <span>{selection.error}</span>
+              <button type="button" onClick={selection.retry} className="min-h-11 text-brand-700 underline">
+                Retry featured products
+              </button>
+            </>
+          ) : selection.offline ? 'Featured products will load when you’re back online.'
+            : selection.recovering ? 'Reconnecting to featured products…' : 'Loading featured products…'}
+        </div>
+      )}
       {items.length > 0 && (
         <section className="py-16 md:py-24">
           <p className="eyebrow tracking-[0.08em] text-bronze mb-2">Featured</p>

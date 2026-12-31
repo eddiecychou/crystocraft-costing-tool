@@ -11,23 +11,65 @@ async function requestCatalogue(id, range, view) {
   if (!user) throw new Error('Please sign in.')
   const key = `${user.uid}:${view || ''}:${range}:${id || ''}`
   if (pending.has(key)) return pending.get(key)
-  const request = (async () => {
-    const token = await user.getIdToken()
-    const params = new URLSearchParams()
-    if (range) params.set('range', '1')
-    if (id) params.set('id', id)
-    if (view) params.set('view', view)
-    const res = await fetch('/api/customer-catalogue?' + params, {
-      headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || 'Catalogue could not load.')
-    return data
-  })()
+  const request = fetchCatalogue(user, id, range, view)
   pending.set(key, request)
   try { return await request } finally { if (pending.get(key) === request) pending.delete(key) }
 }
-export const loadCustomerFeatured = () => requestCatalogue(null, false, 'featured')
+
+async function fetchCatalogue(user, id, range, view, signal) {
+  const token = await user.getIdToken()
+  if (signal?.aborted) throw Error('Request expired.')
+  const params = new URLSearchParams()
+  if (range) params.set('range', '1')
+  if (id) params.set('id', id)
+  if (view) params.set('view', view)
+  const res = await fetch('/api/customer-catalogue?' + params, {
+    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal,
+  })
+  // A gateway timeout can return HTML. Classify the status before parsing.
+  if (!res.ok && view === 'featured') throw Object.assign(Error('Featured products could not load.'), {
+    retryable: res.status === 408 || res.status >= 500,
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Catalogue could not load.')
+  return data
+}
+
+// Keep the timeout on the shared request. Timing out only a component would
+// leave a hung Promise in pending, so every retry would wait on the same call.
+export function loadCustomerFeatured(uid, scope) {
+  const key = JSON.stringify(['featured', uid, scope])
+  if (pending.has(key)) return pending.get(key)
+  const controller = new AbortController()
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(Object.assign(Error('Featured request timed out.'), { retryable: true }))
+    }, 30000)
+  })
+  const request = Promise.race([fetchFeatured(uid, controller.signal), timeout]).finally(() => {
+    clearTimeout(timer)
+    pending.delete(key)
+  })
+  pending.set(key, request)
+  return request
+}
+
+async function fetchFeatured(uid, signal) {
+  try {
+    const user = await authedUser()
+    if (!uid || user?.uid !== uid) throw Error('Please sign in.')
+    const data = await fetchCatalogue(user, null, false, 'featured', signal)
+    if (!Array.isArray(data?.featured?.items)) throw Error('Invalid featured products.')
+    return data
+  } catch (error) {
+    if (error instanceof TypeError || error?.code === 'auth/network-request-failed') {
+      throw Object.assign(Error('Network unavailable.'), { retryable: true })
+    }
+    throw error
+  }
+}
 export async function hasCustomerBrandedImages() {
   return (await requestCatalogue(null, false, 'brand-summary')).hasBrandedImages === true
 }
