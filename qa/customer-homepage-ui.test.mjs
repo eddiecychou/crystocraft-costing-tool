@@ -528,3 +528,100 @@ test('catalogue client separates buyer prices, proposal photos and the linked co
     'id=gift&view=products','view=products','range=1&id=range',
   ])
 })
+
+async function previewFixture(t) {
+  const { createCustomerCatalogueHandler } = await import('../netlify/functions/lib/customerCatalogue.js')
+  const api = await catalogueFixture(t)
+  const dom = new JSDOM('', {url:'https://fictional.invalid/shop'})
+  globalThis.window = dom.window
+  Object.defineProperty(window.crypto, 'subtle', {value:globalThis.crypto.subtle})
+  t.after(() => { dom.window.close(); delete globalThis.window })
+  const data = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+  const items = ['one','two','three','four'].map(id => ({
+    id, product_type:'corp_gift', product_id:'gift', image_url:id+'.jpg?token=SECRET',
+  }))
+  const config = {items, lead_previews:items.map(item=>({...item,data}))}
+  const images = items.map(item => ({file_url:item.image_url, visibility:'public'}))
+  const buyer = {uid:'a', getIdToken:async()=>buyer.uid}
+  globalThis.__fictionalBuyer = buyer
+  const profile = {role:'customer',status:'approved',customer_id:'first'}
+  const company = {sensitive:false}
+  const calls = []
+  const handler = createCustomerCatalogueHandler({
+    verifyToken:async uid=>({uid}),getProfile:async()=>profile,getCustomer:async()=>company,
+    loadFeatured:async()=>config,
+    loadFeaturedProducts:async()=>({corporateProducts:[{id:'gift',name:'Fictional',images}],rangeProducts:new Map()}),
+  })
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    const response = await handler(new Request(new URL(url,'https://fictional.invalid'),options))
+    assert.match(response.headers.get('cache-control'),/no-store/)
+    calls.push({sent:options.headers['X-OC-Preview-Keys'], ...await response.clone().json()})
+    return response
+  })
+  const load = async () => (await api.loadCustomerFeatured(buyer.uid, JSON.stringify([buyer.uid,profile.customer_id,profile.sensitive]))).featured.items
+  return {data, config, images, buyer, profile, company, calls, load, store:window.sessionStorage}
+}
+
+test('repeat visits reuse only freshly authorised first-row bytes and refresh changed photos individually', async t => {
+  const {load,calls,data,config,store} = await previewFixture(t)
+  const first = await load()
+  assert.equal(calls[0].sent,'v1')
+  assert.deepEqual(first.map(x=>x.card_preview),[data,data,data,undefined])
+  assert.doesNotMatch(store.getItem(store.key(0)), /SECRET|image_url|gift|Fictional|first|token/)
+  config.items.reverse()
+  const moved = await load()
+  assert.deepEqual(moved.map(x=>x.id),['four','three','two','one'])
+  assert.deepEqual(calls[1].featured.items.map(x=>!!x.preview_key),[false,true,true,false])
+  assert.deepEqual(moved.map(x=>x.card_preview),[data,data,data,undefined])
+  const changed = data.slice(0,-1)+'B'
+  config.lead_previews[2].data = changed
+  assert.deepEqual((await load()).map(x=>x.card_preview),[data,changed,data,undefined])
+  assert.deepEqual(calls[2].featured.items.map(x=>x.card_preview),[undefined,changed,undefined,undefined])
+  config.lead_previews = []
+  assert.ok((await load()).every(x=>!x.card_preview))
+  assert.equal(store.length,0)
+})
+
+test('cache cannot cross buyers, companies, changed visibility or revoked approval',async t=>{
+  const {load,images,buyer,profile,company,calls,store} = await previewFixture(t)
+  await load()
+  await load()
+  assert.equal(calls.at(-1).featured.items.filter(x=>x.preview_key).length,3)
+  buyer.uid = 'b'
+  await load()
+  assert.equal(calls.at(-1).sent,'v1')
+  profile.customer_id = 'second'
+  await load()
+  assert.equal(calls.at(-1).sent,'v1')
+  company.sensitive = true
+  images[0].branded_for_customer_id = 'first'
+  images[1].visibility = 'internal'
+  images[2].visibility = 'private'
+  const visible = await load()
+  assert.deepEqual(visible.map(x=>x.id),['three','four'])
+  assert.equal(visible[0].card_preview,undefined)
+  assert.ok(calls.at(-1).featured.items.every(x=>!x.preview_key))
+  assert.equal(store.length,1)
+  profile.status = 'suspended'
+  await assert.rejects(load(),{retryable:false})
+  assert.equal(store.length,0)
+  profile.status = 'pending'
+  await assert.rejects(load(),{retryable:false})
+  assert.equal(calls.length,7)
+})
+
+test('corrupt or blocked preview storage falls back to inline images without a second request', async t=>{
+  const {load,store,calls,data} = await previewFixture(t)
+  await load()
+  const key = store.key(0)
+  const entry = JSON.parse(store.getItem(key))
+  entry.photos[0].data = data.slice(0,-1)+'B'
+  store.setItem(key, JSON.stringify(entry))
+  assert.equal((await load())[0].card_preview,data)
+  assert.equal(calls.at(-1).featured.items[0].card_preview,data)
+  store.setItem(key,'bad json')
+  assert.equal((await load())[0].card_preview,data)
+  Object.defineProperty(window,'sessionStorage',{get(){throw Error('disabled')}})
+  assert.equal((await load())[0].card_preview,data)
+  assert.equal(calls.length,4)
+})

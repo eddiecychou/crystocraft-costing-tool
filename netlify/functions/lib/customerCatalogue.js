@@ -1,4 +1,5 @@
-import { LEAD_COUNT, previewFor } from '../../../src/domain/homepagePreview.js'
+import { createHash } from 'node:crypto'
+import { LEAD_COUNT, PREVIEW_HEADER, PREVIEW_KEY, previewFor } from '../../../src/domain/homepagePreview.js'
 import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
 import { categoryChoice } from '../../../src/domain/giftCategories.js'
 import { buyerGiftLayout } from '../../../src/domain/giftLayout.js'
@@ -45,7 +46,15 @@ export function projectCorporateProduct(p, images, price, viewer) {
   }
 }
 
-async function loadFeaturedSelection(deps, ctx, viewer, products) {
+const fingerprint = value => createHash('sha256').update(value).digest('hex')
+
+function previewKeys(header) {
+  if (!header || header.length > 2 + LEAD_COUNT * 65) return
+  const [version, ...keys] = header.split(',')
+  if (version === 'v1' && keys.every(key => PREVIEW_KEY.test(key))) return new Set(keys)
+}
+
+async function loadFeaturedSelection(deps, ctx, viewer, products, keys) {
   const featured = await deps.loadFeatured()
   const picks = (Array.isArray(featured?.items) ? featured.items : []).filter(it =>
     it && validId(it.product_id) && typeof it.image_url === 'string' && it.image_url)
@@ -87,7 +96,20 @@ async function loadFeaturedSelection(deps, ctx, viewer, products) {
     for (const item of items.slice(0, LEAD_COUNT)) {
       if (!item.resizable_image || isGifImageUrl(item.image_url)) continue
       const preview = previewFor(item, featured?.lead_previews)
-      if (preview) item.card_preview = preview
+      if (!preview) continue
+      // A hit only replaces the bytes of an already authorised photo. Include
+      // the actual CRM audience and contents so even in-place edits invalidate.
+      if (keys) {
+        const source = fingerprint(JSON.stringify([ctx.uid, viewer.customerId, viewer.sensitive,
+          item.product_type, item.product_id, item.image_url]))
+        const key = fingerprint(source + preview)
+        if (keys.has(key)) {
+          item.preview_key = key
+          continue
+        }
+        item.preview_source = source
+      }
+      item.card_preview = preview
     }
   }
   return { items, ...(!products && featured?.manual_highlights === true && { manual_highlights: true }) }
@@ -102,7 +124,10 @@ export function createCustomerCatalogueHandler(deps) {
       if (id !== null && !validId(id)) return privateJson({ error: 'Invalid product.' }, 400)
       const view = url.searchParams.get('view')
       const viewer = { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }
-      if (view === 'featured') return privateJson({ featured: await loadFeaturedSelection(deps, ctx, viewer) })
+      if (view === 'featured') {
+        const keys = previewKeys(req.headers.get(PREVIEW_HEADER))
+        return privateJson({ featured: await loadFeaturedSelection(deps, ctx, viewer, undefined, keys) })
+      }
       if (view === 'brand-images') return privateJson({
         images: ctx.customerId ? await deps.loadBrandedImages(ctx.customerId) : [],
       })

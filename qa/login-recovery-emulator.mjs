@@ -1,6 +1,6 @@
 // Required GitHub browser regression. No live credentials, project or outbound calls.
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
@@ -30,6 +30,10 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
   let interrupted = false, dropped = 0, featuredAttempts = 0
   const errors = []
   const heroes = []
+  const preview = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+  const source = createHash('sha256').update(uid).digest('hex')
+  const key = createHash('sha256').update(source + preview).digest('hex')
+  let hits = 0
   try {
     await context.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -44,6 +48,14 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
         if (interrupted) errors.push('Requested protected cards before profile recovery')
         if (++featuredAttempts === 1) return route.fulfill({ status: 503, body: 'Temporarily unavailable' })
         const card = { id: 'pick', product_id: 'gift', product_type: 'corp_gift', name: 'Fictional Gift', image_url: '/gift.jpg' }
+        card.resizable_image = true
+        if (route.request().headers()['x-oc-preview-keys'] === 'v1,' + key) {
+          hits++
+          card.preview_key = key
+        } else {
+          card.preview_source = source
+          card.card_preview = preview
+        }
         return route.fulfill({ json: { featured: { items: [card] } } })
       }
       if (url.origin === origin && url.pathname.startsWith('/api/')) return route.fulfill({ json: { products: [] } })
@@ -70,6 +82,7 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       await home.waitFor()
       if (role === 'customer') {
         await page.locator('.homepage-products a[href="/shop/corporate/gift"]').waitFor()
+        assert.equal(await page.locator('.homepage-products a[href="/shop/corporate/gift"] img').getAttribute('src'), preview)
         assert.ok(featuredAttempts >= 2, 'Homepage did not retry the interrupted featured request')
       } else await page.getByText(email, { exact: true }).first().waitFor()
       assert.equal(await page.evaluate(() => window.sawPending), false, role + ' saw false pending')
@@ -95,6 +108,7 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
     assert.ok(await retry.isVisible(), role + ' must show the recoverable connection state')
     assert.ok(dropped > 0, role + ' never lost the Firestore connection')
     assert.equal(await home.count(), 0, role + ' admitted on cache alone')
+    assert.equal(await page.locator('.homepage-products a').count(), 0, 'Cached previews must wait for live approval')
     assert.equal(await page.evaluate(() => window.sawPending), false)
     // Only the public hero can start during a direct shop reload. A cold
     // sign-in is still on the login path until the profile is confirmed.
@@ -107,11 +121,21 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       assert.equal(heroes[0].includes('-mobile'), width < 640)
     } else assert.equal(heroes.length, 0)
     assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart, 'Recovery required a reload')
+    const previousHits = hits
     await page.reload({ waitUntil: 'domcontentloaded' })
     await checkHome()
+    assert.equal(hits - previousHits, role === 'customer' ? 1 : 0, 'Only an approved repeat visit can reuse a preview')
     const saved = (await ref.get()).data()
     assert.equal(saved.status, 'approved')
     assert.equal(saved.role, role)
+    if (role === 'customer') {
+      const hasPreviews = () => Object.keys(sessionStorage).some(key => key.startsWith('oc:homepage-previews:'))
+      assert.equal(await page.evaluate(hasPreviews), true)
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await page.waitForURL(origin + '/login')
+      await page.locator('input[type=email]').waitFor()
+      assert.equal(await page.evaluate(hasPreviews), false, 'Signing out must discard cached thumbnails')
+    }
     assert.deepEqual(errors, [])
     console.log('PASS', role, width, 'fresh login, interruption, automatic recovery and refresh')
   } finally {

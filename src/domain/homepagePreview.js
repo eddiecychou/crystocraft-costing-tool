@@ -12,6 +12,10 @@ export function matchesPhoto(a, b) {
 export function previewFor(item, previews) {
   if (!Array.isArray(previews)) return
   const data = previews.find(p => p && matchesPhoto(p, item))?.data
+  return validPreview(data)
+}
+
+export function validPreview(data) {
   if (typeof data !== 'string' || !data.startsWith(prefix)) return
   const payload = data.slice(prefix.length)
   if (payload.length < 28 || payload.length % 4 || payload.length > MAX_PREVIEW_BYTES * 4 / 3 ||
@@ -31,3 +35,7 @@ export function leadPreviews(items, previews) {
   }
   return result
 }
+
+// The client advertises only fingerprints, never photo URLs or bearer tokens.
+export const PREVIEW_HEADER = 'X-OC-Preview-Keys'
+export const PREVIEW_KEY = /^[a-f0-9]{64}$/

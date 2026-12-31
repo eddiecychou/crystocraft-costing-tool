@@ -1,5 +1,6 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { clearHomepagePreviews } from './homepagePreviewCache.js'
 import { useAuthState } from './hooks/useAuthState'
 import { useProfile, isAdmin, isStaffRole, isApproved } from './hooks/useProfile'
 import { AccessContext, useCan, resolveModules } from './access'
@@ -123,6 +124,9 @@ export default function App() {
 
 function AppRoutes({ user }) {
   const { profile, retry } = useProfile(user)
+  useEffect(() => {
+    if (user === null || (profile && !isApproved(profile))) clearHomepagePreviews()
+  }, [user, profile])
   const location = useLocation()
 
   // Mobile SPA zoom-stuck fix (reported live, recurring — 2026-08-21) — a

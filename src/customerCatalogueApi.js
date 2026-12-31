@@ -1,4 +1,5 @@
 import { authedUser } from './firebase'
+import { prepareHomepagePreviews } from './homepagePreviewCache.js'
 
 // Coalesce concurrent mounts only; no persistent cache across users or requests.
 const pending = new Map()
@@ -16,7 +17,7 @@ async function requestCatalogue(id, range, view) {
   try { return await request } finally { if (pending.get(key) === request) pending.delete(key) }
 }
 
-async function fetchCatalogue(user, id, range, view, signal) {
+async function fetchCatalogue(user, id, range, view, signal, previews) {
   const token = await user.getIdToken()
   if (signal?.aborted) throw Error('Request expired.')
   const params = new URLSearchParams()
@@ -24,8 +25,9 @@ async function fetchCatalogue(user, id, range, view, signal) {
   if (id) params.set('id', id)
   if (view) params.set('view', view)
   const res = await fetch('/api/customer-catalogue?' + params, {
-    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal,
+    headers: { ...previews?.headers, Authorization: `Bearer ${token}` }, cache: 'no-store', signal,
   })
+  if (res.status === 401 || res.status === 403) previews?.deny()
   // A gateway timeout can return HTML. Classify the status before parsing.
   if (!res.ok && view === 'featured') throw Object.assign(Error('Featured products could not load.'), {
     retryable: res.status === 408 || res.status >= 500,
@@ -48,7 +50,7 @@ export function loadCustomerFeatured(uid, scope) {
       reject(Object.assign(Error('Featured request timed out.'), { retryable: true }))
     }, 30000)
   })
-  const request = Promise.race([fetchFeatured(uid, controller.signal), timeout]).finally(() => {
+  const request = Promise.race([fetchFeatured(uid, scope, controller.signal), timeout]).finally(() => {
     clearTimeout(timer)
     pending.delete(key)
   })
@@ -56,12 +58,15 @@ export function loadCustomerFeatured(uid, scope) {
   return request
 }
 
-async function fetchFeatured(uid, signal) {
+async function fetchFeatured(uid, scope, signal) {
   try {
     const user = await authedUser()
     if (!uid || user?.uid !== uid) throw Error('Please sign in.')
-    const data = await fetchCatalogue(user, null, false, 'featured', signal)
+    if (signal.aborted) throw Error('Request expired.')
+    const previews = typeof window !== 'undefined' && window.crypto?.subtle ? await prepareHomepagePreviews(scope) : undefined
+    const data = await fetchCatalogue(user, null, false, 'featured', signal, previews)
     if (!Array.isArray(data?.featured?.items)) throw Error('Invalid featured products.')
+    if (!signal.aborted) previews?.apply(data.featured.items)
     return data
   } catch (error) {
     if (error instanceof TypeError || error?.code === 'auth/network-request-failed') {
