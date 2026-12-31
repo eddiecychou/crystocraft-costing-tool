@@ -98,7 +98,7 @@ export default function ProductForm() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="label">Category *</label>
+            <label className="label">Product type *</label>
             <select className="input" value={form.category} onChange={set('category')} required>
               <option value="">Select…</option>
               {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}

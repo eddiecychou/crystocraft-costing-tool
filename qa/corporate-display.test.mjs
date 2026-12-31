@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { catalogueCards, coverFor, displayPlan } from '../src/domain/corporateDisplay.js'
+import { catalogueCards, coverFor, displayGroups, displayPlan } from '../src/domain/corporateDisplay.js'
 import { giftDirectory } from '../src/domain/giftCategories.js'
 import { versionCards } from '../src/domain/corporateGroup.js'
 import { createCustomerCatalogueHandler, loadCorporateCatalogue } from '../netlify/functions/lib/customerCatalogue.js'
@@ -119,4 +119,38 @@ test('branded primary, optional unbranded fallback and automatic cover resolve p
   }
   assert.equal(photos(await visit([rows[0],rows[2]],display))[0],'DeskBackup.jpg')
   assert.equal(photos(await visit([rows[0]],display))[0],'DeskFirst.jpg')
+})
+
+test('the merged Tech category keeps its own cover and order, subject to buyer image permissions', async()=>{
+  const products=[
+    {id:'kit',name:'Electric Precision Screwdriver Set',category:'Tech Accessories'},
+    {id:'wallet',name:'MagSafe Wallet Stand',category:'Accessories',brand:'another'},
+    {id:'fan',name:'Mini Ice Cooling Fan',category:'Tech Accessories'},
+  ]
+  const display={categories:{
+    tech:{order:['wallet','fan'],pinned:['fan'],photo:{productId:'wallet',imageId:'image'},fallback:'fan/image'},
+    other:{order:[],pinned:[],photo:{productId:'kit',imageId:'image'}},
+  }}
+  const groups=displayGroups(catalogueCards(products,plan))
+  assert.deepEqual(groups.map(g=>[g.label,g.cards.length]),[['Tech Accessories',3]])
+  for (const sensitive of [false,true]) {
+    const {cards,giftLayout}=await visit(products,display,'',sensitive)
+    const categories=giftDirectory(cards,giftLayout).categories
+    assert.deepEqual(categories.map(g=>g.label),['Tech Accessories'])
+    assert.equal(categories[0].photos[0],sensitive?'fan.jpg':'wallet.jpg')
+    assert.deepEqual(categories[0].order,sensitive?['fan','kit']:['fan','kit','wallet'])
+  }
+})
+
+test('Display order uses the surviving visible product when a grouped card has one visible version', async()=>{
+  const rows=variants.map((v,i)=>({...v,name:'Coffee Mug',category:'Dining & Kitchen',
+    active:i===1,portal_group:{...group,title:'Whisky Glass'}}))
+  const cards=catalogueCards(rows,plan)
+  const buyer=await visit(rows)
+  assert.deepEqual(displayGroups(cards).map(g=>g.id),['dining'])
+  assert.deepEqual(giftDirectory(buyer.cards).categories.map(g=>g.id),['dining'])
+  cards[0].rows[0].active=true
+  assert.deepEqual(displayGroups(cards).map(g=>g.id),['glass'])
+  cards[0].rows.forEach(r=>{r.active=false})
+  assert.deepEqual(displayGroups(cards),[])
 })

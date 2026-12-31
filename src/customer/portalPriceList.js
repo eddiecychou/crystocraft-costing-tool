@@ -1,4 +1,5 @@
 import { customerCurrency, convertFromHKD, convertFromUSD } from '../domain/customerCurrency.js'
+import { giftCategory } from '../domain/giftCategories.js'
 import { packLabel } from '../domain/corporateOptions.js'
 import { RANGE_STATUS_CUSTOMER } from '../constants.js'
 
@@ -41,7 +42,7 @@ export function portalPriceList({ range, cards, products, profile, rates, librar
             name:base.group_title || member.name, code:member.product_code, image:member.heroImage,
             version:version.label, ...labels,
             leadDays:Number.isSafeInteger(tier.lead_time_days) && tier.lead_time_days >= 0 ? tier.lead_time_days : null,
-            quantity:tier.quantity, category:member.category,
+            quantity:tier.quantity, category:giftCategory(base).label,
             price:price(convertFromHKD(tier.price_hkd,profile,rates)),
           })
         }

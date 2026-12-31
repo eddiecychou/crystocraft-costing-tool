@@ -1,7 +1,7 @@
 import { isGifImageUrl } from '../imageDownloadUrl.js'
 
-// Buyer navigation only. Never reclassify the product in OC or enrol a hidden
-// version in a category. Specific uses take priority over broad source categories.
+// Shared navigation for OC and the buyer portal. The original product type stays
+// intact for catalogue imports, version grouping and manual collections.
 const groups = [
   ['glass', 'Glassware & Barware', [
     ['Bar Accessories', /cocktail tools|ice ball|cooler sleeve|wine charm/i],
@@ -9,7 +9,7 @@ const groups = [
     ['Wine & Champagne', /wine|champagne|decanter|stemware|bordeaux/i],
     ['Whisky & Tumblers', /whiske?y|crystal.*tumbler|tumbler.*crystal|spinning glass/i],
   ]],
-  ['tech', 'Tech & Gadgets', [
+  ['tech', 'Tech Accessories', [
     ['Trackers & NFC', /bluetooth tracker|card tracker|nfc/i],
     ['Charging & USB', /charging|power bank|usb|port hub|travel adapt[oe]r/i],
     ['Phone Accessories', /magsafe|phone (strap|stand)|pop socket/i],
@@ -55,7 +55,7 @@ const groups = [
   ['other', 'Other Gifts', []],
 ]
 const defaults = new Map([
-  ['Dining & Kitchen','dining'], ['Tech Accessories','tech'], ['Travel Accessories','travel'],
+  ['Dining & Kitchen','dining'], ['Drinkware','dining'], ['Tech Accessories','tech'], ['Travel Accessories','travel'],
   ['Stationery','desk'], ['Decor Objects','desk'], ['Trophy & Award','awards'],
   ['Accessories','accessories'], ['Apparel & Wearables','sport'], ['Fitness & Wellness','sport'],
   ['Games & Leisure','games'],
@@ -67,13 +67,28 @@ const shortcuts = [
 
 export const giftGroups = groups.map(([id,label])=>({id,label}))
 
+const labels = new Map(giftGroups.map(({id,label})=>[id,label]))
+
+// Only translate an old filter when its destination is unambiguous. Split
+// categories (e.g. Dining & Kitchen) reopen at All instead of hiding matches.
+export function giftFilterLabel(value) {
+  if (value === 'Tech & Gadgets') return labels.get('tech')
+  if (['Dining & Kitchen','Apparel & Wearables','Fitness & Wellness','ESG & Sustainable Gifts'].includes(value)) return ''
+  return labels.get(defaults.get(value)) || value
+}
+
+export function giftCategory(card) {
+  const [id] = classifyGift(card)
+  return giftGroups.find(group=>group.id===id)
+}
+
 export function classifyGift(card) {
   const name = card.group_title || card.name || ''
   for (const [id,,sections] of groups) {
     const match = sections.find(([,pattern]) => pattern?.test(name))
     if (match) return [id,match[0]]
   }
-  const id = defaults.get(card.category) || 'other'
+  const id = defaults.get(card.category) || giftGroups.find(g=>g.label===card.category)?.id || 'other'
   return [id, id === 'tech' ? 'Tools & Accessories' : card.category || 'Other']
 }
 

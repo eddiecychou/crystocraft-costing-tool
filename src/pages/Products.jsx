@@ -3,7 +3,8 @@ import { SetSummary } from '../components/ProductSets'
 import CorporateCardPrices from '../components/CorporateCardPrices'
 import { optionPrices } from '../domain/corporateOptions'
 import { DEFAULT_MARKUP } from '../pricingCore'
-import { catalogueCards, coverFor, displayPlan } from '../domain/corporateDisplay'
+import { giftFilterLabel } from '../domain/giftCategories'
+import { catalogueCards, coverFor, displayCategory, displayGroups, displayPlan, sortDisplay } from '../domain/corporateDisplay'
 import CorporateDisplayEditor from '../components/CorporateDisplayEditor'
 import { visibleCorporate, publishedBasis, portalPublication, portalPrice } from '../domain/corporatePublication'
 import { useCan, useRole } from '../access'
@@ -12,7 +13,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { doc, collection, query, orderBy, onSnapshot, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
 import { Link } from 'react-router-dom'
-import { CATEGORIES, PRODUCT_STATUSES, productStatusOf } from '../constants'
+import { PRODUCT_STATUSES, productStatusOf } from '../constants'
 import LoadingBar from '../components/LoadingBar'
 import { Package } from 'lucide-react'
 import CardImageCarousel from '../components/CardImageCarousel'
@@ -37,7 +38,6 @@ export default function Products() {
   const [products, setProducts] = useState([])
   const [loading, setLoading]   = useState(true)
   const [search, setSearch]         = useState(() => sessionStorage.getItem('pf-search') || '')
-  const [filterCat, setFilterCat]   = useCatalogueFilter('pf-cat', CATEGORIES, true)
   const [filterStatus, setFilterStatus] = useCatalogueFilter('pf-status', PRODUCT_STATUSES.map(s => s.value), true)
   const [visibleCount, setVisibleCount] = useState(() => Number(sessionStorage.getItem('pf-visible')) || PAGE_SIZE)
   const filtersMounted = useRef(false)
@@ -99,16 +99,21 @@ export default function Products() {
   }, [products, canPrice])
 
   const cards = useMemo(() => catalogueCards(products, plan), [products, plan])
+  const groups = useMemo(()=>displayGroups(cards),[cards])
+  const [filterCat, setFilterCat] = useCatalogueFilter('pf-cat', groups.map(g=>g.label), !loading, '', giftFilterLabel)
+  const selectedGroup = groups.find(g=>g.label===filterCat)
+  const categoryPlan = display?.categories?.[selectedGroup?.id]
+  const orderedCards = categoryPlan?.order?.length
+    ? sortDisplay(cards,categoryPlan,c=>c.rows[0].product.id) : cards
   const term = search.trim().toLowerCase()
-  const filtered = cards.map(({ title, rows }) => ({
-    title,
+  const filtered = orderedCards.map(({ title, rows }) => ({
+    title, category:displayCategory({title,rows}).label,
     rows: rows.filter(({ product: p, label }) => {
       if (coverage && needsPricing && !coverage.review.has(p.id)) return false
-      if (filterCat && p.category !== filterCat) return false
       if (filterStatus && productStatusOf(p.status).value !== filterStatus) return false
       return !term || [p.name, title, label].some(s => s?.toLowerCase().includes(term))
     }),
-  })).filter(card => card.rows.length)
+  })).filter(card => card.rows.length && (!filterCat || card.category===filterCat))
   const visible = filtered.slice(0, visibleCount).map(card => {
     const cover = coverFor(card.rows.map(r=>r.product),plan)
     // Keep the image and its detail link together. Never mutate the saved version order.
@@ -121,7 +126,7 @@ export default function Products() {
     sessionStorage.setItem('pf-visible', String(PAGE_SIZE))
   }, [search, filterCat, filterStatus, needsPricing])
 
-  if (editing && admin && !displayError) return <CorporateDisplayEditor cards={cards} plan={plan} categories={display?.categories}
+  if (editing && admin && !displayError) return <CorporateDisplayEditor cards={cards} plan={plan} categories={display?.categories} initialCategory={selectedGroup?.id}
     revision={display?.revision ?? 0} close={didSave=>{ setSaved(didSave); setEditing(false) }}/>
 
   return (
@@ -157,7 +162,7 @@ export default function Products() {
       )}
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-2 mb-5">
+      <div className="flex flex-col lg:flex-row gap-2 mb-5">
         <input
           type="text"
           placeholder="Search…"
@@ -165,10 +170,10 @@ export default function Products() {
           value={search}
           onChange={e => { setSearch(e.target.value); sessionStorage.setItem('pf-search', e.target.value) }}
         />
-        <div className="flex gap-2">
-          <select className="input flex-1 sm:flex-none sm:w-auto" value={filterCat} onChange={e => { setFilterCat(e.target.value); sessionStorage.setItem('pf-cat', e.target.value) }}>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <select aria-label="Category" className="input min-w-0 flex-1 sm:flex-none sm:w-auto" value={filterCat} onChange={e => { setFilterCat(e.target.value); sessionStorage.setItem('pf-cat', e.target.value) }}>
             <option value="">All categories</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            {groups.map(g => <option key={g.id} value={g.label}>{g.label}</option>)}
           </select>
           <select className="input flex-1 sm:flex-none sm:w-auto" value={filterStatus} onChange={e => { setFilterStatus(e.target.value); sessionStorage.setItem('pf-status', e.target.value) }}>
             <option value="">All statuses</option>
@@ -184,11 +189,11 @@ export default function Products() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {visible.map(({ title, rows }) => (
+          {visible.map(({ title, rows, category }) => (
             <article className="card overflow-hidden flex flex-col hover:border-brand-300" key={rows[0].product.id}>
               {rows.map(({ product, label }, i) => (
                 <ProductCard key={product.id} product={product} coverage={coverage?.labels.get(product.id) ?? (!visibleCorporate(product) ? HIDDEN : null)}
-                  title={title} label={label} secondary={i > 0} />
+                  title={title} category={category} label={label} secondary={i > 0} />
               ))}
             </article>
           ))}
@@ -210,7 +215,7 @@ export default function Products() {
   )
 }
 
-function ProductCard({ product: p, coverage, title, label, secondary }) {
+function ProductCard({ product: p, coverage, title, category, label, secondary }) {
   const draft = useRole() === 'admin' && p.set_costing_revision
   const [cardRef, inView] = useInViewOnce()
   const publishedTiers = Array.isArray(p.pricing_summary) ? p.pricing_summary : null
@@ -282,14 +287,14 @@ function ProductCard({ product: p, coverage, title, label, secondary }) {
       <div className={label ? "px-3 py-2 flex flex-col gap-1" : "p-4 flex flex-col gap-1 flex-1"}>
         {title && !secondary && <>
           <h3 className="text-ink text-sm leading-tight">{title}</h3>
-          <p className="text-xs text-ink-60 mb-2">{p.category}</p>
+          <p className="text-xs text-ink-60 mb-2">{category}</p>
         </>}
         <div className="flex items-start justify-between gap-2">
           {label ? <span className="text-brand-600 text-sm break-words min-w-0" title={p.name}>{label} →</span>
             : <h3 className="text-ink text-sm leading-tight">{p.name}</h3>}
           <span className={`badge-${status.value} shrink-0`}>{status.label}</span>
         </div>
-        {!label && <p className="text-xs text-ink-60">{p.category}</p>}
+        {!label && <p className="text-xs text-ink-60">{category}</p>}
         {!label && p.description && <p className="text-xs text-ink-70 mt-1 line-clamp-2">{p.description}</p>}
 
         {coverage && <p className="text-xs text-ink-60">Portal · {coverage}</p>}

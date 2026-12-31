@@ -191,9 +191,9 @@ export default function ProductDetail() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between mt-1 gap-2">
           <div>
             <h1 className="text-xl md:text-2xl text-ink">{product.name}</h1>
-            <div className="flex items-center gap-2 mt-1">
+            <div className="flex flex-wrap items-center gap-2 mt-1">
               <span className={`badge-${productStatusOf(product.status).value}`}>{productStatusOf(product.status).label}</span>
-              <span className="text-sm text-ink-60">{product.category}</span>
+              <span className="text-sm text-ink-60">Product type · {product.category}</span>
               {product.product_code && <span className="text-xs font-mono text-ink-60">· {product.product_code}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">

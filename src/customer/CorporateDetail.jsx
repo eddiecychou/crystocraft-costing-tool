@@ -17,6 +17,7 @@ import { isStorefrontVisible, normVideos, youtubeEmbed, normBlogLinks } from '..
 import { engineTypeOf, engineAvailable, engineLabel } from '../customizerEngines'
 import ImageLightbox from '../components/ImageLightbox'
 import { imageDownloadUrl } from '../imageDownloadUrl'
+import { giftCategory } from '../domain/giftCategories'
 import { customerMainImage } from '../cardImages'
 
 // Forces a real "Save As" instead of opening the image in-tab — same proxy
@@ -99,7 +100,7 @@ function VersionDetail({ profile, id }) {
             instead of an mt-3/mt-4/mt-5/mt-6 cascade. */}
         <div className="space-y-5 min-w-0">
           <div>
-            {p.category && <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">{p.category}</p>}
+            <p className="eyebrow tracking-[0.08em] text-bronze mb-1.5">{giftCategory(p).label}</p>
             <h1 className="text-xl md:text-2xl text-ink text-balance">{p.name}</h1>
             {p.versions && <div className="mt-3">
               <CorporateVersions versions={p.versions} current={p.id} profile={profile} rates={rates} />

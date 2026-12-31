@@ -15,7 +15,7 @@ import FavHeart from './FavHeart'
 import { CatalogueCategories, CatalogueEmpty, CatalogueStatus } from './CatalogueControls'
 import CardImageCarousel from '../components/CardImageCarousel'
 
-import { giftDirectory } from '../domain/giftCategories'
+import { giftCategory, giftDirectory, giftFilterLabel } from '../domain/giftCategories'
 import { GiftDirectory, GiftSearch } from './GiftDirectory'
 
 const PAGE_SIZE = 24
@@ -37,8 +37,6 @@ export default function CorporateShop({ profile }) {
   const imagesFor = p => p.images.map(im => ({ url: im.file_url, caption: im.caption }))
   const imageFor = p => p.heroImage || ''
 
-  const categories = useMemo(() => [...new Set(products.map(p => p.category).filter(Boolean))].sort(), [products])
-  const [cat, setCat] = useCatalogueFilter('cs-cat', categories, filtersReady)
   // Light list the Shop-by band can render image tiles from.
   const bandItems = useMemo(() => products.map(p => ({
     id: p.id, category: p.category || '', is_new: !!p.is_new, image: imageFor(p), name: p.name || '',
@@ -49,27 +47,29 @@ export default function CorporateShop({ profile }) {
   const directory = useMemo(()=>giftDirectory(versionCards(products,products)
     .filter(p=>!sensitive || imageFor(p)), data?.giftLayout), [products,sensitive,data?.giftLayout])
   const { categories: groups, topics, entries } = directory
+  const categories = groups.map(g=>g.label)
+  const [cat, setCat] = useCatalogueFilter('cs-cat', categories, filtersReady, '', giftFilterLabel)
   const group = !coll && groups.find(g=>g.id===params.get('gift'))
   const section = group && group.sections.includes(params.get('section')) ? params.get('section') : ''
   const topic = !coll && !group && topics.find(t=>t===params.get('topic'))
   const all = params.get('gift')==='all'
+  const selectedGroup = group || (!coll && !topic && groups.find(g=>g.label===cat))
   const hasDirectory = groups.length>1
   const landing = hasDirectory && !group && !topic && !all && !search.trim() && !cat && !coll
   const filtered = useMemo(() => {
     const words = search.toLowerCase().trim().split(/\s+/)
     const matches = entries.filter(entry =>
-      (!group || entry.group===group.id) && (!section || entry.section===section) &&
+      (!selectedGroup || entry.group===selectedGroup.id) && (!section || entry.section===section) &&
       (!topic || entry.topics.includes(topic)) &&
-      (coll || group || topic || !cat || entry.card.category===cat) &&
       words.every(word=>entry.search.includes(word))).map(entry=>entry.card)
-    if (group?.order) {
+    if (selectedGroup?.order) {
       const byCard = new Map(matches.map(card=>[card.id,card]))
-      return group.order.map(id=>byCard.get(id)).filter(Boolean)
+      return selectedGroup.order.map(id=>byCard.get(id)).filter(Boolean)
     }
     if (!coll) return matches
     const allowed = new Set(matches)
     return versionCards(collectionProducts(coll, products, 'corp_gift'), products).filter(p=>allowed.has(p))
-  }, [products, entries, coll, search, cat, group, section, topic])
+  }, [products, entries, coll, search, selectedGroup, section, topic])
   const visible = filtered.slice(0, visibleCount)
 
   useEffect(() => {
@@ -151,7 +151,7 @@ export default function CorporateShop({ profile }) {
       ) : (
         <div className="mosaic-grid auto-rows-fr grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {visible.map(p => (
-            <CorpCard groupLabel={group?.label} browseParams={params.toString()} pricingReady={fx.ready} key={p.id} p={p} byId={byId} rates={rates} profile={profile}
+            <CorpCard groupLabel={giftCategory(p).label} browseParams={params.toString()} pricingReady={fx.ready} key={p.id} p={p} byId={byId} rates={rates} profile={profile}
               images={imagesFor(p)} />
           ))}
         </div>
@@ -197,7 +197,7 @@ function CorpCard({ groupLabel, browseParams, pricingReady, p, byId, rates, prof
       </div>
       <div className="p-2 sm:p-3 flex flex-col gap-1 flex-1">
         <h3 className="text-xs sm:text-sm leading-tight sm:leading-tight min-h-[2.5em] text-ink line-clamp-3 break-words" title={p.group_title || p.name}>{p.group_title || p.name}</h3>
-        <p className="text-xs text-ink-60">{groupLabel || p.category}</p>
+        <p className="text-xs text-ink-60">{groupLabel}</p>
         <div className="mt-auto pt-2">
           <p className="text-sm font-medium text-ink tabular-nums [overflow-wrap:anywhere]">
             {!pricingReady ? "—" : price ? <>{price}<span className="text-xs text-ink-60">{sets?.length?' / set':' / pc'}</span></> : 'Enquire for pricing'}

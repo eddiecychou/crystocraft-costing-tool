@@ -1,3 +1,4 @@
+import { giftCategory, giftGroups } from './giftCategories.js'
 import { completeGroups } from './corporateGroup.js'
 import { visibleCorporate } from './corporatePublication.js'
 
@@ -18,6 +19,24 @@ export function sortDisplay(items, plan, idOf) {
 export function coverFor(members, plan) {
   const visible = members.filter(visibleCorporate)
   return visible.find(p => plan.covers.includes(p.id)) || visible[0] || members[0]
+}
+
+// Use the same title and product type the buyer sees. In Display order the
+// row's unsaved visibility takes precedence over the stored active flag.
+export function displayCategory({title,rows}) {
+  const visible = rows.filter(({product,active=product.active})=>visibleCorporate({...product,active}))
+  const members = visible.length ? visible : rows
+  const {name,category} = members[0].product
+  return {...giftCategory({name,category,group_title:members.length>1 ? title : undefined}),visible:!!visible.length}
+}
+
+export function displayGroups(cards) {
+  const groups = giftGroups.map(g=>({...g,cards:[]}))
+  for (const card of cards) {
+    const {id,visible} = displayCategory(card)
+    if (visible) groups.find(g=>g.id===id).cards.push(card)
+  }
+  return groups.filter(g=>g.cards.length)
 }
 
 // The admin keeps hidden versions accessible, even when only one is for sale.

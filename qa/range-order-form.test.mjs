@@ -332,7 +332,7 @@ test('portal Excel click exports only filtered approved buyer data, including al
     assert.equal(mixed.getCell('E8').value,'Set of 2')
     assert.equal(mixed.getCell('F8').value,null)
     assert.equal(mixed.getCell('G8').value,null)
-    assert.deepEqual(mixed.getRow(8).values.slice(8),[10,500,12,'Drinkware'])
+    assert.deepEqual(mixed.getRow(8).values.slice(8),[10,500,12,'Drinkware & Dining'])
     const wb=await read({...props,range:true,cards:[{id:'a',name:'Swan',code:'D0026-001',status:'stock'}],
       products:[{id:'a',variants:[variant({customer_price_usd:4.25,cost:'PRIVATE'})],packing:{pcs_per_carton:24}}]})
     assert.equal(wb.worksheets[0].getCell('G5').value,4.25)

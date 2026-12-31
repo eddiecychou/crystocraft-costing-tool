@@ -86,9 +86,9 @@ afterEach(async () => {
 })
 const surfaces = [
   { name: 'admin figurine', page: 'adminRange', prefix: 'rf', card: 'range-card-', term: 'ball', match: ['ball-1','ball-2','ball-late','hidden','retired'], category: 'Musical', categoryMatch: ['ball-1','ball-late','hidden','retired'] },
-  { name: 'admin corporate', page: 'adminCorp', prefix: 'pf', card: 'product-card-', term: 'bottle', match: ['bottle-1','bottle-2','bottle-late','hidden','retired'], category: 'Accessories', categoryMatch: ['bottle-1','bottle-late','hidden','retired'] },
+  { name: 'admin corporate', page: 'adminCorp', prefix: 'pf', card: 'product-card-', term: 'bottle', match: ['bottle-1','bottle-2','bottle-late','hidden','retired'], category: 'Card Holders & Pins', categoryMatch: ['bottle-1','bottle-late','hidden','retired'] },
   { name: 'customer figurine', page: 'customerRange', prefix: 'fs', card: 'fig-card-', term: 'ball', match: ['ball-1','ball-2','ball-late'], category: 'Musical', categoryMatch: ['ball-1','ball-late'] },
-  { name: 'customer corporate', page: 'customerCorp', prefix: 'cs', card: 'corp-card-', term: 'bottle', match: ['bottle-1','bottle-2','bottle-late'], category: 'Accessories', categoryMatch: ['bottle-1','bottle-late'] },
+  { name: 'customer corporate', page: 'customerCorp', prefix: 'cs', card: 'corp-card-', term: 'bottle', match: ['bottle-1','bottle-2','bottle-late'], category: 'Card Holders & Pins', categoryMatch: ['bottle-1','bottle-late'] },
 ]
 async function mount(s, route = '/', profile = {}, access = {role:'admin', modules:[]}) {
   await act(async () => root.render(React.createElement(Router, { initialEntries: [route], future: { v7_startTransition: true, v7_relativeSplatPath: true } },
@@ -525,4 +525,58 @@ test('admin fallback only lists unbranded stills, survives category changes and 
   assert.equal(cover('fallback'),undefined)
   assert.equal(cover('category'),'logo.jpg')
   await click('Cancel')
+})
+
+test('OC category filter, Display order, portal tiles and buyer filters agree on names and membership', async()=>{
+  const data={products:[
+    ...['Silicone Small Organizing Pouch','Mini Ice Cooling Fan','Tech Accessories Pouch','62-in-1 Electric Precision Screwdriver Set']
+      .map((name,i)=>({id:'tool'+i,name,category:'Tech Accessories'})),
+    {id:'wallet',name:'MagSafe Wallet Stand',category:'Accessories'},
+    {id:'cup',name:'Coffee Mug',category:'Dining & Kitchen'},
+    {id:'wine',name:'Wine Glass',category:'Dining & Kitchen'},
+  ]}
+  fixtures.reset(data)
+  const admin=surfaces.find(s=>s.page==='adminCorp')
+  await mount(admin)
+  const labels=['Glassware & Barware','Tech Accessories','Drinkware & Dining']
+  const tools=['tool0','tool1','tool2','tool3','wallet']
+  const select=async (el,label)=>act(async()=>{
+    el.value=[...el.options].find(o=>o.textContent===label).value
+    el.dispatchEvent(new dom.window.Event('change',{bubbles:true}))
+  })
+  const options=el=>[...el.options].slice(1).map(o=>o.textContent)
+  const filter=host.querySelector('select[aria-label="Category"]')
+  assert.deepEqual(options(filter),labels)
+  await select(filter,'Tech Accessories')
+  assert.deepEqual(ids(admin),tools)
+  await click('Display order')
+  const scope=host.querySelector('[aria-label="Display category"]')
+  assert.deepEqual([...scope.options].slice(0,-1).map(o=>o.textContent.replace(/ \(\d+\)$/,'')),labels)
+  assert.equal(scope.value,'tech')
+  assert.deepEqual([...host.querySelectorAll('li .font-medium')].map(e=>e.textContent).sort(),data.products.slice(0,5).map(p=>p.name).sort())
+  await click('Cancel')
+  await act(async()=>root.unmount())
+  root=createRoot(host)
+  await mount(buyerGifts,'/shop/corporate')
+  assert.deepEqual([...host.querySelectorAll('.gift-tile:not(.gift-all) .gift-title')].map(el=>el.textContent),labels)
+  await click('Tech Accessories')
+  assert.deepEqual(ids(buyerGifts),tools)
+  await click('All categories')
+  await click('View all')
+  const mobile=host.querySelector('label select')
+  assert.deepEqual(options(mobile),labels)
+  await select(mobile,'Tech Accessories')
+  assert.deepEqual(ids(buyerGifts),tools)
+  await click('Glassware & Barware')
+  assert.deepEqual(ids(buyerGifts),['wine'])
+  await click('Drinkware & Dining')
+  assert.deepEqual(ids(buyerGifts),['cup'])
+})
+
+test('old Accessories selection reopens the matching shared category',async()=>{
+  sessionStorage.setItem('cs-cat','Accessories')
+  sessionStorage.setItem('cs-search','bottle')
+  await mount(buyerGifts)
+  assert.equal(sessionStorage.getItem('cs-cat'),'Card Holders & Pins')
+  assert.deepEqual(ids(buyerGifts),['bottle-1','bottle-late'])
 })

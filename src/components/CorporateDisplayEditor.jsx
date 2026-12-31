@@ -5,8 +5,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { ArrowDown, ArrowUp, GripVertical, Pin } from 'lucide-react'
 import { cardImageUrl } from '../cardImageUrl'
 import GiftCoverPicker from './GiftCoverPicker'
-import { classifyGift, giftGroups } from '../domain/giftCategories'
-import { coverFor, sortDisplay } from '../domain/corporateDisplay'
+import { coverFor, displayCategory, displayGroups, sortDisplay } from '../domain/corporateDisplay'
 import { visibleCorporate } from '../domain/corporatePublication'
 import { saveDisplay } from '../corporateDisplaySave'
 import { db } from '../firebase'
@@ -41,7 +40,7 @@ function DisplayRow({ card, choosePhoto, index, first, last, move, togglePin, up
       </button> : preview.heroImage && <img alt="" loading="lazy" src={preview.heroImage} className="w-12 h-12 object-contain"/>}
       <div className="flex-1 min-w-24 break-words">
         <p className="font-medium">{title}</p>
-        <p className="text-xs text-ink-60">{preview.category}{hidden && ' · Hidden from portal'}</p>
+        <p className="text-xs text-ink-60">{displayCategory(card).label}{hidden && ' · Hidden from portal'}</p>
       </div>
       <div className="flex items-center gap-1 ml-auto w-full justify-end sm:w-auto">
         <button type="button" className={button+' flex items-center gap-1 text-brand-600'} aria-pressed={pinned}
@@ -80,19 +79,13 @@ function DisplayRow({ card, choosePhoto, index, first, last, move, togglePin, up
 const signature = cards => JSON.stringify(cards.map(c => c.rows.map(({product:p}) =>
   [p.id,p.name,p.status,p.active,p.portal_group,p.category])))
 
-function categoryOf(card) {
-  const visible = card.rows.filter(r=>visibleCorporate({...r.product, active:r.active}))
-  if (!visible.length) return ''
-  return classifyGift({name:visible.length>1 ? card.title : visible[0].product.name})[0]
-}
-
-export default function CorporateDisplayEditor({ cards, plan, revision, categories = {}, close }) {
+export default function CorporateDisplayEditor({ cards, plan, revision, categories = {}, initialCategory, close }) {
   const [initial] = useState(()=>({ signature:signature(cards), revision, items:prepare(cards,plan) }))
   const [all, setAll] = useState(initial.items)
   const [requested,choosePhoto] = useState(null)
   const [drafts, setDrafts] = useState({})
-  const groups = giftGroups.map(g=>({...g, cards:all.filter(c=>categoryOf(c)===g.id)})).filter(g=>g.cards.length)
-  const [scope,setScope] = useState(()=>groups[0]?.id || '')
+  const groups = displayGroups(all)
+  const [scope,setScope] = useState(()=>initialCategory || groups[0]?.id || '')
   const group = groups.find(g=>g.id===scope)
   const config = drafts[scope] || categories[scope] || {}
   const items = !group ? all : config.order?.length
