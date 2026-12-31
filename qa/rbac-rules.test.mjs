@@ -21,6 +21,9 @@ import {
   doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc, deleteField, updateDoc, serverTimestamp, writeBatch,
 } from 'firebase/firestore'
 import { ref as storageRef, uploadString } from 'firebase/storage'
+import { loadGiftChoices, saveGiftProduct, loadCategoryCard } from '../src/corporateCategorySave.js'
+import { productFormFields } from '../src/productFormFields.js'
+import { categoryChoice, withCustomLayouts } from '../src/domain/giftCategories.js'
 import { saveDisplay } from '../src/corporateDisplaySave.js'
 import { publishRangeCosting, setRangeCostingHold } from '../src/rangePersistence.js'
 
@@ -184,6 +187,41 @@ await ok('choose an unbranded fallback',assertSucceeds(saveDisplay(admin,demoCar
 const restored=(await getDoc(doc(admin,cardPath))).data()
 assert.deepEqual(restored.categories.glass,fallbackLayout)
 assert.deepEqual(restored.order,['demo']) // default order saved at revision 5
+const choice = categoryChoice('Business Travel')
+const customPath = cardPath+'/custom/'+choice.id
+const input = {choice,register:true,payload:productFormFields({name:'Fictional Wine Glass'})}
+await ok('staff cannot register a category',assertFails(saveGiftProduct(supply,input)))
+await ok('buyer cannot see custom layouts',assertFails(getDoc(doc(cust,customPath))))
+await ok('buyer cannot add a category',assertFails(setDoc(doc(cust,customPath),{label:choice.label})))
+await ok('unknown category cannot be assigned',assertFails(updateDoc(doc(admin,'products/demo'),{gift_category:'Unknown'})))
+const created = await saveGiftProduct(admin,input)
+const createdRef = doc(admin,'products',created)
+const product = (await getDoc(createdRef)).data()
+assert.equal(product.gift_category,choice.label)
+assert.deepEqual(await loadGiftChoices(supply),[choice])
+await ok('staff can assign an existing category',assertSucceeds(updateDoc(doc(supply,'products/demo'),{gift_category:choice.label})))
+await ok('custom cover requires parent revision',assertFails(updateDoc(doc(admin,customPath),{layout:categoryLayout})))
+await updateDoc(demoPhoto,{visibility:'public'})
+const customRows = [{rows:[{product:{...sample,gift_category:choice.label},active:true}]}]
+await ok('custom layout saves with all default category covers',assertSucceeds(saveDisplay(admin,customRows,8,{[choice.id]:fallbackLayout},false)))
+const customSnapshot = (await getDoc(doc(admin,customPath)))
+const displayData = (await getDoc(doc(admin,cardPath))).data()
+assert.equal(displayData.custom_layouts,true)
+assert.deepEqual(withCustomLayouts(displayData,[customSnapshot]).categories[choice.id],fallbackLayout)
+await ok('custom ordering rejects a stale draft',assert.rejects(saveDisplay(admin,customRows,8,{[choice.id]:categoryLayout},false),/order changed/))
+await ok('legacy editor cannot drop custom layouts',assertFails(updateDoc(doc(admin,cardPath),{revision:10,custom_layouts:deleteField()})))
+const grouped = (await getDoc(doc(admin,'products/rock'))).data()
+const editCard = await loadCategoryCard(admin,'rock',grouped)
+const edit = {id:'rock',card:editCard,baseline:productFormFields(grouped),payload:productFormFields(grouped),choice}
+await ok('assign both versions without breaking group links',assertSucceeds(saveGiftProduct(admin,edit)))
+for(const {id} of wallets){
+  const record=(await getDoc(doc(admin,'products',id))).data()
+  assert.equal(record.gift_category,choice.label)
+  assert.deepEqual(record.portal_group,walletGroup)
+  assert.equal(record.category,'Accessories')
+}
+await ok('reject stale category change on peer',assert.rejects(saveGiftProduct(admin,{...edit,choice:categoryChoice('Tech Accessories')}),/draft has been kept/))
+await deleteDoc(createdRef)
 await deleteDoc(spare)
 await deleteDoc(demoPhoto)
 await deleteDoc(doc(admin,'products/demo'))

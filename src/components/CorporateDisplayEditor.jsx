@@ -77,7 +77,7 @@ function DisplayRow({ card, choosePhoto, index, first, last, move, togglePin, up
 }
 
 const signature = cards => JSON.stringify(cards.map(c => c.rows.map(({product:p}) =>
-  [p.id,p.name,p.status,p.active,p.portal_group,p.category])))
+  [p.id,p.name,p.status,p.active,p.portal_group,p.category,p.gift_category])))
 
 export default function CorporateDisplayEditor({ cards, plan, revision, categories = {}, initialCategory, close }) {
   const [initial] = useState(()=>({ signature:signature(cards), revision, items:prepare(cards,plan) }))

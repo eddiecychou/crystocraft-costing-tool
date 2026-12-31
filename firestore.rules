@@ -487,6 +487,12 @@ service cloud.firestore {
           validVersion(g,0) && validVersion(g,1) && validVersion(g,2) && validVersion(g,3) &&
           validVersion(g,4) && validVersion(g,5) && validVersion(g,6) && validVersion(g,7)));
       }
+      function validGiftCategory(label) {
+        return label is string && label.size() > 0 && label.size() <= 48 && !label.matches('.*[/].*') &&
+          (label in ['Glassware & Barware','Tech Accessories','Drinkware & Dining','Travel & Bags','Desk & Décor',
+            'Awards & Recognition','Card Holders & Pins','Sport & Wellness','Games & Leisure','Other Gifts'] ||
+            getAfter(/databases/$(database)/documents/catalogue_display/corporate/custom/$('custom-' + label.lower())).data.label == label);
+      }
       function validCorporatePublication(changed) {
         let data = request.resource.data;
         let options = data.get('corporate_options', []);
@@ -495,6 +501,7 @@ service cloud.firestore {
             ? !existsAfter(/databases/$(database)/documents/products/$(productId)/set_costing/draft)
             : data.set_costing_revision is string && data.set_costing_revision.size() == 36 &&
               getAfter(/databases/$(database)/documents/products/$(productId)/set_costing/draft).data.revision == data.set_costing_revision)))
+          && (!changed.hasAny(['gift_category']) || validGiftCategory(data.gift_category))
           && (!changed.hasAny(['portal_group']) || validPortalGroup(data))
           && (!changed.hasAny(['corporate_options']) ||
             (can('pricing') && options is list && options.size() <= 30 &&
@@ -738,10 +745,31 @@ service cloud.firestore {
             && photo.imageId.matches('^[a-zA-Z0-9_-]{1,200}$')
             && c.get('fallback','').matches('^([a-zA-Z0-9_-]{1,200}/[a-zA-Z0-9_-]{1,200})?$')));
       }
+      // Only a registered label and its private display settings live here.
+      // A layout edit and the parent's revision must commit together.
+      match /custom/{key} {
+        allow read: if can('products');
+        allow create: if isAdmin() && request.resource.data.keys().hasOnly(['label'])
+          && request.resource.data.label is string && request.resource.data.label.size() <= 48
+          && request.resource.data.label.matches('^[^/<>]+$')
+          && request.resource.data.label.trim() == request.resource.data.label
+          && key == 'custom-' + request.resource.data.label.lower();
+        function validCustomLayout() {
+          let parent = /databases/$(database)/documents/catalogue_display/corporate;
+          let after = getAfter(parent).data;
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['layout'])
+            && validCategory(request.resource.data.layout)
+            && after.custom_layouts == true
+            && after.revision == (exists(parent) ? get(parent).data.revision + 1 : 1);
+        }
+        allow update: if isAdmin() && validCustomLayout();
+      }
       function validDisplay() {
         let d = request.resource.data;
         let m = d.get('categories',{});
-        return d.keys().hasOnly(['order','pinned','covers','revision','categories'])
+        return d.keys().hasOnly(['order','pinned','covers','revision','categories','custom_layouts'])
+        && d.get('custom_layouts',false) is bool
+        && (resource == null || !resource.data.get('custom_layouts',false) || d.custom_layouts == true)
         && m is map && m.keys().hasOnly(['glass','tech','dining','travel','desk','awards','accessories','sport','games','other'])
         && (resource == null || m.keys().hasAll(resource.data.get('categories',{}).keys()))
         && (!('glass' in m) || validCategory(m.glass))

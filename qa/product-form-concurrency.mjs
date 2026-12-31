@@ -19,7 +19,9 @@ const {Simulate}=await import('react-dom/test-utils');
 const stored={name:'Fictional product',category:'Others',status:'concept',description:'Old description',assembly_notes:'Old notes',heroImage:'https://fictional.invalid/old.jpg',heroImage_visibility:'public',heroImage_branded_for_customer_id:null,active:true};
 const read=structuredClone(stored),writes=[];
 globalThis.__productReview={read:()=>structuredClone(read),current:()=>structuredClone(stored),write:async(path,patch)=>{writes.push({path,patch});Object.assign(stored,patch)}};
-const stubs={firebase:'export const db={};',firestore:`export const doc=(...a)=>a.slice(1),collection=(...a)=>a.slice(1),serverTimestamp=()=> 'fictional timestamp';export const getDoc=async()=>({exists:()=>true,data:()=>globalThis.__productReview.read()});export const runTransaction=async(_,fn)=>fn({get:async()=>({exists:()=>true,data:()=>globalThis.__productReview.current()}),update:(...args)=>globalThis.__productReview.write(...args)});export const addDoc=()=>{throw Error('Unexpected create')};`};
+const added = new Map()
+globalThis.__productReview.added=added
+const stubs={firebase:'export const db={};',firestore:`export const doc=(...a)=>a.length===1?{id:'new'}:a.slice(1),collection=(...a)=>a.slice(1),serverTimestamp=()=> 'fictional timestamp';export const getDocs=async()=>({docs:[...globalThis.__productReview.added].filter(([id])=>id.startsWith('custom-')).map(([id,data])=>({id,data:()=>data}))});export const getDoc=async()=>({exists:()=>true,data:()=>globalThis.__productReview.read()});export const runTransaction=async(_,fn)=>fn({get:async ref=>({exists:()=>true,data:()=>ref[0]==='catalogue_display'?globalThis.__productReview.added.get(ref.at(-1)):globalThis.__productReview.current()}),set:(ref,v)=>globalThis.__productReview.added.set(ref.id||ref.at(-1),v),update:(...args)=>globalThis.__productReview.write(...args)});export const addDoc=()=>{throw Error('Unexpected create')};`};
 await build({entryPoints:['src/pages/ProductForm.jsx'],outfile:scratch+'/form-bundle.mjs',bundle:true,format:'esm',platform:'node',jsx:'automatic',plugins:[{name:'fictional-io',setup(b){
  b.onResolve({filter:/^(react(?:\/.*)?|react-dom(?:\/.*)?|react-router-dom|lucide-react)$/},a=>({path:require.resolve(a.path),external:true}));
  b.onResolve({filter:/^firebase\/firestore$/},()=>({path:'firestore',namespace:'fake'}));
@@ -50,5 +52,32 @@ try{
   assert.equal(writes.length,0);assert.equal(stored.name,'Another operator');
   assert.equal(host.querySelector('input').value,'Keep my unsaved draft');assert.match(host.textContent,/draft has been kept/);
  } finally {await act(async()=>root2.unmount())}
+ const renderForm=async path=>{
+   const mounted=createRoot(host)
+   await act(async()=>mounted.render(React.createElement(MemoryRouter,{initialEntries:[path],future:{v7_startTransition:true,v7_relativeSplatPath:true}},
+     React.createElement(Routes,null,...['/new','/products/:id/edit'].map(p=>React.createElement(Route,{key:p,path:p,element:React.createElement(Page)})),
+       React.createElement(Route,{path:'/products/:id',element:React.createElement('p',null,'Saved')})))))
+   return mounted
+ }
+ const change=async(el,value)=>act(async()=>Simulate.change(el,{target:{value}}))
+ const form=await renderForm('/new')
+ const selector=()=>host.querySelector('#gift-category')
+ assert.equal(selector().options.length,11) // placeholder, 9 categories and Add category
+ await change(host.querySelector('input'),'MagSafe Wallet')
+ await change(selector(),'new')
+ await change(host.querySelector('input[maxlength="48"]'),'  Business   Gifts ')
+ await act(async()=>Simulate.submit(host.querySelector('form')))
+ assert.equal(added.get('new').gift_category,'Business Gifts')
+ assert.equal(added.get('custom-business gifts').label,'Business Gifts')
+ await act(async()=>form.unmount())
+ Object.assign(read,added.get('new')); Object.assign(stored,read)
+ const editing=await renderForm('/products/A/edit')
+ assert.equal(selector().value,'custom-business gifts')
+ await change(selector(),'travel')
+ await act(async()=>Simulate.submit(host.querySelector('form')))
+ assert.equal(stored.gift_category,'Travel & Bags')
+ assert.equal(stored.category,read.category)
+ await act(async()=>editing.unmount())
+ console.log('New and Edit Product: saved custom choice, reopened, reassigned and preserved original type.')
  console.log('Actual ProductForm: unrelated concurrent changes preserved; same-field conflict kept unsaved draft.');
 }finally{await act(async()=>root.unmount());dom.window.close();await rm(scratch,{recursive:true,force:true})}

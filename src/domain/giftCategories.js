@@ -68,26 +68,61 @@ const shortcuts = [
 export const giftGroups = groups.map(([id,label])=>({id,label}))
 
 const labels = new Map(giftGroups.map(({id,label})=>[id,label]))
+// Keep old type keys usable for imports, manual collections and version links.
+const legacyTypes = new Map()
+for (const [type,id] of defaults) if (!legacyTypes.has(id)) legacyTypes.set(id,type)
+export const productTypeFor = group => legacyTypes.get(group.id) || (group.id==='glass' ? 'Dining & Kitchen' : group.label)
+export const cleanGiftLabel = label => typeof label === 'string' ? label.normalize('NFKC').trim().replace(/\s+/g,' ') : ''
+export function categoryChoice(value) {
+  const label = cleanGiftLabel(value)
+  if (!label || label.length>48 || /[\/\\<>\p{Cc}\p{Cf}]/u.test(label)) return null
+  const lower = label.toLowerCase()
+  const known = giftGroups.find(g=>g.label.toLowerCase()===lower)
+  if (known) return known
+  if (['all','all gifts','all categories','tech & gadgets','other'].includes(lower)) return null
+  return {id:'custom-'+lower,label}
+}
+
+export function availableGiftGroups(extra) {
+  const added = new Map()
+  for (const g of extra) if (g?.id.startsWith('custom-')) added.set(g.id,g)
+  return [...giftGroups,...[...added.values()].sort((a,b)=>a.id.localeCompare(b.id,'en'))]
+}
+
+export function withCustomLayouts(display, docs) {
+  const categories = {...display.categories}
+  for (const doc of docs) {
+    const {label,layout} = doc.data()
+    if (layout && doc.id.startsWith('custom-') && categoryChoice(label)?.id===doc.id) categories[doc.id]=layout
+  }
+  return {...display,categories}
+}
 
 // Only translate an old filter when its destination is unambiguous. Split
 // categories (e.g. Dining & Kitchen) reopen at All instead of hiding matches.
-export function giftFilterLabel(value) {
+export function giftFilterLabel(value, options = []) {
+  if (options.includes(value)) return value
   if (value === 'Tech & Gadgets') return labels.get('tech')
   if (['Dining & Kitchen','Apparel & Wearables','Fitness & Wellness','ESG & Sustainable Gifts'].includes(value)) return ''
   return labels.get(defaults.get(value)) || value
 }
 
 export function giftCategory(card) {
+  const explicit = categoryChoice(card.gift_category)
+  if (explicit) return explicit
   const [id] = classifyGift(card)
   return giftGroups.find(group=>group.id===id)
 }
 
 export function classifyGift(card) {
   const name = card.group_title || card.name || ''
+  const explicit = categoryChoice(card.gift_category)
   for (const [id,,sections] of groups) {
+    if (explicit && id!==explicit.id) continue
     const match = sections.find(([,pattern]) => pattern?.test(name))
     if (match) return [id,match[0]]
   }
+  if (explicit) return [explicit.id, explicit.id==='tech' ? 'Tools & Accessories' : 'Other']
   const id = defaults.get(card.category) || giftGroups.find(g=>g.label===card.category)?.id || 'other'
   return [id, id === 'tech' ? 'Tools & Accessories' : card.category || 'Other']
 }
@@ -114,7 +149,7 @@ export function giftDirectory(cards, layouts = {}) {
   })
   const used = new Set()
   const categories = []
-  for (const [id,label] of groups) {
+  for (const {id,label} of availableGiftGroups(cards.map(giftCategory))) {
     const members = entries.filter(entry=>entry.group===id)
     if (!members.length) continue
     const photos = coverPhotos(members,layouts[id]).filter(url=>!used.has(url))

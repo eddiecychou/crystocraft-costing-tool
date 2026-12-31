@@ -1,4 +1,4 @@
-import { classifyGift, giftGroups } from './giftCategories.js'
+import { classifyGift, giftCategory, availableGiftGroups } from './giftCategories.js'
 import { versionCards, validGroupId } from './corporateGroup.js'
 import { sortDisplay } from './corporateDisplay.js'
 import { isGifImageUrl } from '../imageDownloadUrl.js'
@@ -16,7 +16,7 @@ export function buyerGiftLayout(products, layouts, sensitive) {
   const byId = new Map(products.map(p=>[p.id,p]))
   const cards = versionCards(products,products).filter(p=>!sensitive || p.heroImage)
   const result = {}
-  for (const {id} of giftGroups) {
+  for (const {id} of availableGiftGroups(cards.map(giftCategory))) {
     const config = layouts[id]
     if (!config) continue
     const members = cards.filter(p=>classifyGift(p)[0]===id)

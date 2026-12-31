@@ -1,4 +1,4 @@
-import { giftCategory, giftGroups } from './giftCategories.js'
+import { giftCategory, availableGiftGroups } from './giftCategories.js'
 import { completeGroups } from './corporateGroup.js'
 import { visibleCorporate } from './corporatePublication.js'
 
@@ -26,17 +26,19 @@ export function coverFor(members, plan) {
 export function displayCategory({title,rows}) {
   const visible = rows.filter(({product,active=product.active})=>visibleCorporate({...product,active}))
   const members = visible.length ? visible : rows
-  const {name,category} = members[0].product
-  return {...giftCategory({name,category,group_title:members.length>1 ? title : undefined}),visible:!!visible.length}
+  const {name,category,gift_category} = members[0].product
+  return {...giftCategory({name,category,gift_category,group_title:members.length>1 ? title : undefined}),visible:!!visible.length}
 }
 
 export function displayGroups(cards) {
-  const groups = giftGroups.map(g=>({...g,cards:[]}))
+  const groups = new Map()
   for (const card of cards) {
-    const {id,visible} = displayCategory(card)
-    if (visible) groups.find(g=>g.id===id).cards.push(card)
+    const {id,label,visible} = displayCategory(card)
+    if (!visible) continue
+    if (!groups.has(id)) groups.set(id,{id,label,cards:[]})
+    groups.get(id).cards.push(card)
   }
-  return groups.filter(g=>g.cards.length)
+  return availableGiftGroups(groups.values()).map(g=>groups.get(g.id)).filter(Boolean)
 }
 
 // The admin keeps hidden versions accessible, even when only one is for sale.

@@ -1,9 +1,13 @@
 import { PRODUCT_FORM_DEFAULTS, productFormFields, productFormPatch } from '../productFormFields'
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { collection, doc, addDoc, runTransaction, getDoc, serverTimestamp } from 'firebase/firestore'
+import { doc, getDoc } from 'firebase/firestore'
+import { useRole } from '../access'
+import { availableGiftGroups } from '../domain/giftCategories'
+import { displayCategory } from '../domain/corporateDisplay'
+import { loadCategoryCard, loadGiftChoices, newGiftChoice, saveGiftProduct } from '../corporateCategorySave'
 import { db } from '../firebase'
-import { CATEGORIES, PRODUCT_STATUSES, normVideos, normBlogLinks } from '../constants'
+import { PRODUCT_STATUSES, normVideos, normBlogLinks } from '../constants'
 import { CUSTOMIZER_OPTIONS } from '../customizerEngines'
 import MarketingCopyEditor from '../components/MarketingCopyEditor'
 import VideoUrlsEditor from '../components/VideoUrlsEditor'
@@ -19,19 +23,37 @@ export default function ProductForm() {
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading]   = useState(false)
   const [saveError, setSaveError] = useState('')
-  const [fetching, setFetching] = useState(isEdit)
+  const [fetching, setFetching] = useState(true)
+  const [card,setCard] = useState(null)
+  const [custom,setCustom] = useState([])
+  const [selection,select] = useState('')
+  const [newName,setNewName] = useState('')
+  const admin = useRole()==='admin'
+  const original = card && displayCategory(card)
+  const choices = availableGiftGroups(custom).filter(g=>g.id!=='other' || original?.id==='other')
+  const adding = admin && selection==='new'
 
   useEffect(() => {
     let alive = true
-    setBaseline(null); setLoadError(''); setSaveError(''); setFetching(isEdit)
-    setForm(PRODUCT_FORM_DEFAULTS)
-    if (!isEdit) return () => { alive = false }
-    getDoc(doc(db, 'products', id)).then(snap => {
+    setBaseline(null); setLoadError(''); setSaveError(''); setFetching(true)
+    setForm(PRODUCT_FORM_DEFAULTS); setCard(null); select(''); setNewName('')
+    async function load() {
+      const [custom, snap] = await Promise.all([
+        loadGiftChoices(db), isEdit ? getDoc(doc(db,'products',id)) : null,
+      ])
       if (!alive) return
-      if (!snap.exists()) { setLoadError('Product not found.'); setFetching(false); return }
-      const fields = productFormFields(snap.data())
-      setForm(fields); setBaseline(fields); setFetching(false)
-    }).catch(() => { if (alive) { setLoadError('Product could not load. Refresh to try again.'); setFetching(false) } })
+      if (isEdit && !snap.exists()) { setLoadError('Product not found.'); return }
+      const card = isEdit ? await loadCategoryCard(db,id,snap.data()) : null
+      if (!alive) return
+      if (card) {
+        const fields = productFormFields(snap.data())
+        setForm(fields); setBaseline(fields); setCard(card)
+        select(displayCategory(card).id)
+      }
+      setCustom(custom)
+    }
+    load().catch(()=>{ if (alive) setLoadError('Product or categories could not load. Refresh to try again.') })
+      .finally(()=>{ if (alive) setFetching(false) })
     return () => { alive = false }
   }, [id, isEdit])
 
@@ -48,19 +70,10 @@ export default function ProductForm() {
       const videos = normVideos(form.videos)
       const blog_links = normBlogLinks(form.blog_links)
       const payload = { ...productFormFields(form), videos, video_url: videos[0] || '', blog_links }
-      if (isEdit) {
-        await runTransaction(db, async tx => {
-          const ref = doc(db, 'products', id), snap = await tx.get(ref)
-          const patch = productFormPatch(baseline, form, snap.exists() ? snap.data() : null)
-          if (Object.keys(patch).length) tx.update(ref, { ...patch, updatedAt: serverTimestamp() })
-        })
-        navigate(`/products/${id}`)
-      } else {
-        const ref = await addDoc(collection(db, 'products'), {
-          ...payload, heroImage: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-        })
-        navigate(`/products/${ref.id}`)
-      }
+      const choice = adding ? newGiftChoice(newName,choices) : choices.find(g=>g.id===selection)
+      if (!choice) throw Error('Select a category before saving.')
+      const saved = await saveGiftProduct(db,{id,card,baseline,payload,choice,register:adding})
+      navigate('/products/'+saved)
     } catch (err) {
       // Previously uncaught: a failed write (permission-denied, offline,
       // malformed video URL from normVideos) reset the button to "Save
@@ -83,7 +96,7 @@ export default function ProductForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="card p-6 space-y-5">
-        <div className="grid grid-cols-[1fr_auto] gap-4">
+        <div className="grid sm:grid-cols-[1fr_auto] gap-4">
           <div>
             <label className="label">Product Name *</label>
             <input className="input" value={form.name} onChange={set('name')} required placeholder="e.g. Crystal Tumbler Set" />
@@ -96,13 +109,24 @@ export default function ProductForm() {
         </div>
         <p className="text-2xs text-ink-60 -mt-3">Used to match this product to its WooCommerce listing and the ERP. Leave blank if there isn't one.</p>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="label">Product type *</label>
-            <select className="input" value={form.category} onChange={set('category')} required>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div className="min-w-0">
+            <label className="label" htmlFor="gift-category">Category *</label>
+            <select id="gift-category" className="input" value={selection} required
+              onChange={e=>{select(e.target.value);setSaveError('')}}>
               <option value="">Select…</option>
-              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+              {choices.map(g=><option key={g.id} value={g.id}>{g.label}</option>)}
+              {admin && <option value="new">+ Add category…</option>}
             </select>
+            {adding && <label className="block mt-2">
+              <span className="label">New category name</span>
+              <input className="input" value={newName} onChange={e=>setNewName(e.target.value)} maxLength={48} required/>
+            </label>}
+            <p className="text-xs text-ink-60 mt-1">
+              {card?.rows.length>1 && <strong>Applies to all {card.rows.length} versions on this card. </strong>}
+              {adding ? 'Saved with the product. Appears in Display order and the portal once a product is visible.' :
+                'Shared with Display order and the customer portal.'}
+            </p>
           </div>
           <div>
             <label className="label">Status</label>
@@ -139,7 +163,7 @@ export default function ProductForm() {
           <textarea className="input" rows={3} value={form.description} onChange={set('description')} placeholder="Materials, dimensions, technical specs — used in quotes…" />
         </div>
 
-        <MarketingCopyEditor product={form} value={form.marketing_description || ''}
+        <MarketingCopyEditor product={{...form,category:adding ? newName : choices.find(g=>g.id===selection)?.label}} value={form.marketing_description || ''}
           onChange={text => setForm(f => ({ ...f, marketing_description: text }))} />
 
         <div>
@@ -151,7 +175,7 @@ export default function ProductForm() {
 
         <BlogLinksEditor links={form.blog_links} onChange={v => setForm(f => ({ ...f, blog_links: v }))} />
 
-        {saveError && <p className="text-sm text-red-600">{saveError}</p>}
+        {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
         <div className="flex gap-3 pt-2">
           <button type="submit" className="btn-primary" disabled={loading}>
             {loading ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Product'}

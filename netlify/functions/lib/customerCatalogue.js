@@ -1,4 +1,5 @@
 import { portalPublication, portalPrice, publishedBasis, visibleCorporate, visibleCorporateImage } from '../../../src/domain/corporatePublication.js'
+import { categoryChoice } from '../../../src/domain/giftCategories.js'
 import { buyerGiftLayout } from '../../../src/domain/giftLayout.js'
 import { displayPlan, orderForBuyer, catalogueLayout } from '../../../src/domain/corporateDisplay.js'
 import { attachVersions, validGroup, sameGroup } from '../../../src/domain/corporateGroup.js'
@@ -31,6 +32,7 @@ export function projectCorporateProduct(p, images, price, viewer) {
     ? optionPrices(p, tiers, publishedBasis(p), price?.markup) : [])
   return {
     id: str(p.id), name: str(p.name), product_code: str(p.product_code), category: str(p.category),
+    ...(categoryChoice(p.gift_category) && {gift_category:categoryChoice(p.gift_category).label}),
     description: str(p.description), marketing_description: str(p.marketing_description),
     status: str(p.status), active: true, is_new: p.is_new === true,
     customizer_type: str(p.customizer_type), customizable: p.customizable === true,

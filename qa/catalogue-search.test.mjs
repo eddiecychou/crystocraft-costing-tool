@@ -580,3 +580,23 @@ test('old Accessories selection reopens the matching shared category',async()=>{
   assert.equal(sessionStorage.getItem('cs-cat'),'Card Holders & Pins')
   assert.deepEqual(ids(buyerGifts),['bottle-1','bottle-late'])
 })
+
+test('custom category deep links, Display order and buyer filters use the same identity', async()=>{
+  const label='Client Events'
+  fixtures.reset({products:[
+    {id:'demo',name:'USB hub',category:'Tech Accessories',gift_category:label},
+    {id:'ordinary',name:'Wine glass',category:'Dining & Kitchen'},
+  ]})
+  const admin=surfaces.find(s=>s.page==='adminCorp')
+  await mount(admin)
+  const filter=host.querySelector('select[aria-label="Category"]')
+  await act(async()=>{filter.value=label;filter.dispatchEvent(new dom.window.Event('change',{bubbles:true}))})
+  assert.deepEqual(ids(admin),['demo'])
+  await click('Display order')
+  assert.equal(host.querySelector('[aria-label="Display category"]').value,'custom-client events')
+  await act(async()=>root.unmount())
+  root=createRoot(host)
+  await mount(buyerGifts,'/shop/corporate?gift=custom-client+events')
+  assert.deepEqual(ids(buyerGifts),['demo'])
+  assert.equal(host.querySelector('h1').textContent,label)
+})

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catalogueCards, coverFor, displayGroups, displayPlan } from '../src/domain/corporateDisplay.js'
-import { giftDirectory } from '../src/domain/giftCategories.js'
+import { giftDirectory, categoryChoice } from '../src/domain/giftCategories.js'
 import { versionCards } from '../src/domain/corporateGroup.js'
 import { createCustomerCatalogueHandler, loadCorporateCatalogue } from '../netlify/functions/lib/customerCatalogue.js'
 
@@ -153,4 +153,26 @@ test('Display order uses the surviving visible product when a grouped card has o
   assert.deepEqual(displayGroups(cards).map(g=>g.id),['glass'])
   cards[0].rows.forEach(r=>{r.active=false})
   assert.deepEqual(displayGroups(cards),[])
+})
+
+test('manual and new categories override keywords without publishing empty or private groups',async()=>{
+  const custom = 'Client Events'
+  const key = categoryChoice(custom).id
+  const items = [
+    {id:'a',name:'MagSafe Wallet',category:'Tech Accessories',gift_category:custom,brand:'another'},
+    {id:'b',name:'Wine Glass',category:'Dining & Kitchen',gift_category:'Travel & Bags'},
+    {id:'c',name:'Bluetooth tracker',category:'Accessories',gift_category:'Internal only',active:false},
+  ]
+  const saved = {categories:{[key]:{order:['a'],pinned:[],photo:{productId:'a',imageId:'image'}}}}
+  const admin=displayGroups(catalogueCards(items,plan)).map(g=>g.label)
+  assert.deepEqual(admin,['Travel & Bags',custom])
+  const buyer = await visit(items,saved)
+  const dir = giftDirectory(buyer.cards,buyer.giftLayout)
+  assert.deepEqual(dir.categories.map(g=>g.label),admin)
+  assert.deepEqual(dir.categories[1].order,['a'])
+  assert.equal(dir.categories[1].photos[0],'a.jpg')
+  assert(!JSON.stringify(buyer).includes('Internal only'))
+  const sensitive = await visit(items,saved,'',true)
+  assert(!sensitive.giftLayout?.[key])
+  assert.deepEqual(giftDirectory(sensitive.cards.filter(p=>p.heroImage)).categories.map(g=>g.label),['Travel & Bags'])
 })

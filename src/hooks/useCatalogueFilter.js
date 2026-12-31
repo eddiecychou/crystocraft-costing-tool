@@ -5,7 +5,7 @@ import { catalogueFilterValue } from '../catalogueFilter'
 // Callers mark dynamic options ready only after a successful catalogue snapshot.
 export default function useCatalogueFilter(key, options, ready, fallback = '', normalize) {
   const [saved, setSaved] = useState(() => sessionStorage.getItem(key) || fallback)
-  const value = catalogueFilterValue(ready && normalize ? normalize(saved) : saved, options, ready, fallback)
+  const value = catalogueFilterValue(ready && normalize ? normalize(saved, options) : saved, options, ready, fallback)
   useEffect(() => {
     if (!ready || saved === value) return
     sessionStorage.setItem(key, value)

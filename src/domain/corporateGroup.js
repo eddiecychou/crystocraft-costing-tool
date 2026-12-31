@@ -44,6 +44,8 @@ export function attachVersions(products, groups, sensitive) {
     for (const p of members) {
       p.versions = versions
       p.group_title = group.title
+      if (members[0].gift_category) p.gift_category = members[0].gift_category
+      else delete p.gift_category
     }
   }
 }

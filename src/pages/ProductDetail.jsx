@@ -12,6 +12,8 @@ import useScrollMemory from '../hooks/useScrollMemory'
 import { SetSummary } from '../components/ProductSets'
 import { useRole, useCan } from '../access'
 import { RETAIL_TAG } from '../domain/customer'
+import { displayCategory } from '../domain/corporateDisplay'
+import { loadCategoryCard } from '../corporateCategorySave'
 import { productHeroPatch } from '../catalogueImagePolicy'
 
 export default function ProductDetail() {
@@ -24,6 +26,7 @@ export default function ProductDetail() {
   const isAdmin = can('customers')
   const canManagePricing = can('pricing')
   const navigate = useNavigate()
+  const [category, setCategory] = useState('')
   const [product, setProduct]       = useState(null)
   const [components, setComponents] = useState([])
   const [images, setImages]         = useState([])
@@ -38,10 +41,19 @@ export default function ProductDetail() {
   const remember = useScrollMemory(`product-${id}`, !loading)
 
   useEffect(() => {
+    let current = true
+    setCategory('')
     getDoc(doc(db, 'products', id)).then(snap => {
-      if (snap.exists()) setProduct({ id: snap.id, ...snap.data() })
+      if (!current) return
+      if (snap.exists()) {
+        setProduct({ id: snap.id, ...snap.data() })
+        loadCategoryCard(db,id,snap.data()).then(card=>{
+          if (current) setCategory(displayCategory(card).label)
+        }).catch(()=>{ if (current) setCategory('Category unavailable') })
+      }
       setLoading(false)
     })
+    return ()=>{ current=false }
   }, [id])
 
   // BOM/components are supply-side — need the `supply` module (rules deny
@@ -193,7 +205,7 @@ export default function ProductDetail() {
             <h1 className="text-xl md:text-2xl text-ink">{product.name}</h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <span className={`badge-${productStatusOf(product.status).value}`}>{productStatusOf(product.status).label}</span>
-              <span className="text-sm text-ink-60">Product type · {product.category}</span>
+              <span className="text-sm text-ink-60">{category}</span>
               {product.product_code && <span className="text-xs font-mono text-ink-60">· {product.product_code}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">

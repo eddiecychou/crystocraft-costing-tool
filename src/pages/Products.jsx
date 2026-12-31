@@ -3,7 +3,7 @@ import { SetSummary } from '../components/ProductSets'
 import CorporateCardPrices from '../components/CorporateCardPrices'
 import { optionPrices } from '../domain/corporateOptions'
 import { DEFAULT_MARKUP } from '../pricingCore'
-import { giftFilterLabel } from '../domain/giftCategories'
+import { giftFilterLabel, withCustomLayouts } from '../domain/giftCategories'
 import { catalogueCards, coverFor, displayCategory, displayGroups, displayPlan, sortDisplay } from '../domain/corporateDisplay'
 import CorporateDisplayEditor from '../components/CorporateDisplayEditor'
 import { visibleCorporate, publishedBasis, portalPublication, portalPrice } from '../domain/corporatePublication'
@@ -79,8 +79,20 @@ export default function Products() {
   const [editing,setEditing] = useState(false)
   const [saved,setSaved] = useState(false)
   const [displayError,setDisplayError] = useState(false)
-  useEffect(() => onSnapshot(doc(db,'catalogue_display','corporate'),
-    snap => setDisplay(snap.data() || {}), () => setDisplayError(true)), [])
+  useEffect(() => {
+    let version = 0
+    const stop = onSnapshot(doc(db,'catalogue_display','corporate'), async snap=>{
+      const request = ++version
+      const value = snap.data() || {}
+      try {
+        const display = value.custom_layouts
+          ? withCustomLayouts(value,(await getDocs(collection(db,'catalogue_display','corporate','custom'))).docs)
+          : value
+        if (version===request) { setDisplay(display); setDisplayError(false) }
+      } catch { if (version===request) setDisplayError(true) }
+    },()=>{version++;setDisplayError(true)})
+    return ()=>{version++;stop()}
+  }, [])
   const plan = useMemo(()=>displayPlan(display),[display])
   const can = useCan()
   const canPrice = can('pricing')
