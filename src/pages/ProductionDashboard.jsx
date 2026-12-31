@@ -6,6 +6,8 @@ import { usePackaging } from '../packaging'
 import { useB2cStock } from '../b2cStock'
 import { Package, Puzzle, Factory, Boxes, AlertTriangle } from 'lucide-react'
 import { useT } from '../i18n'
+import { useCan } from '../access'
+import { useVisibleNav } from '../components/Layout'
 
 // Production-role landing page (V8.12 RBAC). The real Dashboard is built
 // entirely on customers/quotes/orders/enquiries — sales data a production
@@ -52,7 +54,34 @@ const LINKS = [
   { to: '/inventory',  label: 'Inventory',   Icon: Boxes },
 ]
 
+// Staff without Sales access also land here when they have no Supply
+// permission. Do not mount any inventory listeners for those sessions.
 export default function ProductionDashboard() {
+  const can = useCan()
+  const t = useT()
+  const visible = useVisibleNav()
+  const supply = can('supply')
+  const links = supply
+    ? LINKS.filter(link => visible.some(item => item.to === link.to))
+    : visible.filter(item => item.to && item.to !== '/dashboard')
+
+  return (
+    <div className="p-4 md:p-6 max-w-4xl">
+      <h1 className="text-xl mb-1">{t(supply ? 'Production' : 'Dashboard')}</h1>
+      {supply && <SupplyOverview />}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+        {links.map(({ to, label, Icon }) => (
+          <Link key={to} to={to} className="card p-4 flex flex-col items-center gap-2 hover:border-brand-300 transition-colors text-center">
+            <Icon size={22} strokeWidth={1.6} className="text-ink-60" />
+            <span className="text-sm text-ink-80">{t(label)}</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SupplyOverview() {
   const t = useT()
   const { components } = useComponents()
   const { items: crystals } = useCrystals()
@@ -70,8 +99,7 @@ export default function ProductionDashboard() {
   )
 
   return (
-    <div className="p-4 md:p-6 max-w-4xl">
-      <h1 className="text-xl mb-1">{t('Production')}</h1>
+    <>
       <p className="text-sm text-ink-60 mb-6">{t('Supply-side overview. Catalogue, components, suppliers and stock.')}</p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -105,15 +133,6 @@ export default function ProductionDashboard() {
           </div>
         )}
       </div>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {LINKS.map(({ to, label, Icon }) => (
-          <Link key={to} to={to} className="card p-4 flex flex-col items-center gap-2 hover:border-brand-300 transition-colors text-center">
-            <Icon size={22} strokeWidth={1.6} className="text-ink-60" />
-            <span className="text-sm text-ink-80">{t(label)}</span>
-          </Link>
-        ))}
-      </div>
-    </div>
+    </>
   )
 }

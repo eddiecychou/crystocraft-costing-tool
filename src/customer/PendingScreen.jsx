@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { signOut } from 'firebase/auth'
 import { useNavigate } from 'react-router-dom'
 import { auth } from '../firebase'
+import { isPending } from '../hooks/useProfile'
 import { Clock } from 'lucide-react'
 import logo from '../assets/logo.png'
 import { CUSTOMER_CURRENCIES } from '../currency'
@@ -93,10 +94,10 @@ function GoogleDetailsStep() {
   )
 }
 
-export default function PendingScreen({ profile }) {
+export default function PendingScreen({ profile, onRetry }) {
   const navigate = useNavigate()
   // useProfile.js never returns null for "no doc" — it's the sentinel
-  // { missing: true } (or { missing: true, error: true } on a read error),
+  // { missing: true } only after a server response. Errors are separate,
   // always a truthy object. Checking !profile here (2026-08-19's first
   // attempt at this fix) was therefore always false once useProfile settled,
   // which is why the diagnostic log showed isGoogleWithNoDoc flip from true
@@ -120,6 +121,26 @@ export default function PendingScreen({ profile }) {
     if (session.verified) return <Shell><GoogleDetailsStep /></Shell>
     return <Shell><p className="text-sm mb-4">{VERIFIED_GOOGLE_MESSAGE}</p>
       <button className="btn-secondary w-full justify-center" onClick={() => signOut(auth).then(() => navigate('/login'))}>Return to sign in</button></Shell>
+  }
+
+  if (!isPending(profile)) {
+    const suspended = profile?.status === 'suspended'
+    return (
+      <Shell>
+        <div className="text-center">
+          <img src={logo} alt="Crystocraft" className="h-9 w-auto mx-auto mb-6" />
+          <h2 className="text-lg text-ink mb-2" role="alert">
+            {suspended ? 'Account suspended' : 'Could not verify your access'}
+          </h2>
+          <p className="text-sm text-ink-70 mb-6">
+            {suspended ? 'Please contact Crystocraft about your account.'
+              : 'Check your connection and try again. If this continues, contact Crystocraft. You do not need to register again.'}
+          </p>
+          {!suspended && <button type="button" className="btn-primary w-full justify-center mb-3" onClick={onRetry}>Try again</button>}
+          <button type="button" className="btn-secondary w-full justify-center" onClick={() => signOut(auth).then(() => navigate('/login'))}>Sign out</button>
+        </div>
+      </Shell>
+    )
   }
 
   return (

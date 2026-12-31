@@ -75,12 +75,19 @@ before(async () => {
     QuickCapture: 'export default ()=>{throw Error("Unexpected Quick Add during badge test")}',
     PortalLogins: 'export default ()=>null',
     Enquiries: 'export default ()=>null',
+    criticalComponents: 'export const useComponents=()=>{globalThis.__ocPortalFollowups.stockReads++;return {components:[]}}',
+    crystals: 'export const useCrystals=()=>{globalThis.__ocPortalFollowups.stockReads++;return {items:[]}}',
+    packaging: 'export const usePackaging=()=>{globalThis.__ocPortalFollowups.stockReads++;return {items:[]}}',
+    b2cStock: 'export const useB2cStock=()=>{globalThis.__ocPortalFollowups.stockReads++;return {items:[]}}',
     PortalInvitations: 'export default ()=>null'
   }
   const entry = `import React from 'react';import {MemoryRouter} from 'react-router-dom';import Layout from './src/components/Layout.jsx';import Portal from './src/pages/Portal.jsx';import {AccessContext} from './src/access.js';
+ import ProductionDashboard from './src/pages/ProductionDashboard.jsx';
  import {PortalRequestCount} from './src/portalRequestContext.js';
  function RefreshStatus(){const {refresh}=React.useContext(PortalRequestCount);return <button onClick={refresh}>Refresh follow-up count</button>}
- export default function TestPortal({role}){return <MemoryRouter initialEntries={['/portal']} future={{v7_relativeSplatPath:true,v7_startTransition:true}}><AccessContext.Provider value={{role,modules:['portal']}}><Layout user={{email:'fictional@example.invalid'}}><Portal/><RefreshStatus/></Layout></AccessContext.Provider></MemoryRouter>}`
+ export default function TestPortal({role,dashboardModules}){
+   if(dashboardModules) return <MemoryRouter><AccessContext.Provider value={{role,modules:dashboardModules}}><ProductionDashboard/></AccessContext.Provider></MemoryRouter>
+   return <MemoryRouter initialEntries={['/portal']} future={{v7_relativeSplatPath:true,v7_startTransition:true}}><AccessContext.Provider value={{role,modules:['portal']}}><Layout user={{email:'fictional@example.invalid'}}><Portal/><RefreshStatus/></Layout></AccessContext.Provider></MemoryRouter>}`
   await build({
     stdin: { contents: entry, resolveDir: resolve('.'), loader: 'jsx' },
     outfile: join(scratch, 'page.mjs'),
@@ -135,6 +142,21 @@ after(async () => {
   delete globalThis.__ocPortalFollowups
   if (scratch) await rm(scratch, { recursive: true, force: true })
 })
+test('production landing never opens stock listeners for staff without Supply', async () => {
+  fixture.stockReads = 0
+  const render = dashboardModules => act(async () => root.render(
+    React.createElement(App, { role:'staff', dashboardModules })
+  ))
+  await render(['dashboard', 'products'])
+  assert.equal(fixture.stockReads, 0)
+  assert.ok(host.querySelector('a[href="/products"]'))
+  assert.equal(host.querySelector('a[href="/inventory"]'), null)
+  await render(['dashboard', 'supply'])
+  assert.equal(fixture.stockReads, 4)
+  assert.ok(host.querySelector('a[href="/inventory"]'))
+  assert.equal(host.querySelector('a[href="/products"]'), null)
+})
+
 test('existing and newly arrived applications appear in the admin Portal badge and actionable review queue', async () => {
   const applicant = {
     id: 'fixture1',

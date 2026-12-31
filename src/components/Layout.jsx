@@ -69,7 +69,7 @@ const nav = [
 // The role-filtered nav for the signed-in user. A group heading is dropped
 // when the role can see none of the destinations that follow it, so a
 // production login never gets a bare "Sales" header over an empty section.
-function useVisibleNav() {
+export function useVisibleNav() {
   const { role, modules } = useAccess()
   const out = []
   for (let i = 0; i < nav.length; i++) {

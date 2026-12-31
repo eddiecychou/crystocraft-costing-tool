@@ -443,12 +443,18 @@ not issued-record discrepancies. [Evidence](../plans/V8.20-WOO-INVOICE-DATA-FIX.
 - **Permanent fix.** The effect was **removed entirely** (V8.3), not patched a
   third time. **MUST NOT** ever auto-write an existing `users/{uid}` doc from a
   live `onSnapshot`/cache signal — not `role`, not `status`, not in any project.
-  A genuinely orphaned Auth account now just sits on `PendingScreen` until a human
-  creates the doc by hand. (memory `self-heal-incident`; `PROJECT-PLAN.md`
-  Incident section.)
-- **Corollary.** The `PendingScreen` message is generic — "same screen" ≠ "same
-  bug". Three unrelated causes of "Awaiting approval" appeared in two cycles.
-  **MUST** check *which uid / which doc exists* before assuming the mechanism.
+  See the August incident in `PROJECT-PLAN.md`. Never recreate a missing
+  profile during ordinary sign-in.
+- **False pending screen (2026-12-31).** A time-matched read showed an
+  approved buyer while the site displayed “Awaiting approval”. Disabling
+  Firestore during sign-in reproduced that screen for approved buyers, admins
+  and staff. The original browser's failure trigger is unknown. Check the Auth
+  UID, server profile, historical state if available and audit trail before
+  considering any account action. A login stamp alone cannot prove access.
+  Only a server-confirmed pending customer may see the approval message.
+  Reconnect read-only, discard stale callbacks and test account switches.
+  Staff without Supply must never mount the production stock listeners.
+  See `qa/portal-profile.test.mjs` and `qa/portal-access-ui.test.mjs`.
 - **Auditability (added 2026-09-02).** Both demotions were only *noticed*, never
   *explained* — there was no record of what wrote the doc or when. `AccountEdit.jsx`
   now appends to `audit_logs` on every `role`/`status`/`account_type` change

@@ -458,8 +458,11 @@ later edited.
   dynamically imported module". `src/main.jsx` has a time-windowed
   `vite:preloadError` reload guard; `QuoteExport.jsx` has stale-chunk helpers. A
   hard refresh always fixes it — **do not** chase it as a logic bug.
-- **`useProfile.js` never returns null** for "no doc" — always `{missing:true}`.
-  A `!profile` check silently never fires. **MUST** check `.missing`.
+- **Profile reads.** `useProfile.js` separates server-confirmed absence (`.missing`),
+  an unavailable read (`.error`) and a genuine pending customer. Cached snapshots
+  and uncommitted writes cannot decide initial access. Only the verified Google
+  sign-up path can offer the missing-profile form. Retry reads without writing
+  roles or approval status. See L-01 and `qa/portal-profile.test.mjs`.
 
 ## 7. Verify & deploy playbook
 

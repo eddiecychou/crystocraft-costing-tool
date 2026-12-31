@@ -1,7 +1,7 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuthState } from './hooks/useAuthState'
-import { useProfile, isAdmin, isStaffRole, isApproved, isPending } from './hooks/useProfile'
+import { useProfile, isAdmin, isStaffRole, isApproved } from './hooks/useProfile'
 import { AccessContext, useCan, resolveModules } from './access'
 import { UiLangContext, isUiLang } from './i18n'
 import Layout from './components/Layout'
@@ -122,7 +122,7 @@ export default function App() {
 }
 
 function AppRoutes({ user }) {
-  const { profile } = useProfile(user)
+  const { profile, retry } = useProfile(user)
   const location = useLocation()
 
   // Mobile SPA zoom-stuck fix (reported live, recurring — 2026-08-21) — a
@@ -156,8 +156,8 @@ function AppRoutes({ user }) {
   // enough to trigger a second incident. No automatic write is safe enough
   // here — a genuinely orphaned Auth account (created directly in the
   // Firebase console, or a signup that failed after the auth step but
-  // before the Firestore write) is now just left on PendingScreen with no
-  // doc, and needs a human to notice and create one by hand — see
+  // before the Firestore write) gets a recovery screen. Never recreate
+  // or change its access from here. See
   // PROJECT-PLAN.md for the incident record.
 
   if (user === undefined) return <LoadingBar />
@@ -167,8 +167,9 @@ function AppRoutes({ user }) {
     : isAdmin(profile) ? 'admin'
     : isStaffRole(profile) ? 'staff'
     : isApproved(profile) ? 'customer'
-    : 'pending'
+    : 'restricted'
 
+  const restricted = <PendingScreen profile={profile} onRetry={retry} />
   return (
     // Every page is a lazy() chunk now (code-split, 2026-09-02) — one Suspense
     // boundary here covers the whole route tree; LoadingBar is the same
@@ -182,13 +183,13 @@ function AppRoutes({ user }) {
       <Route path="/portal/set-password" element={<SetPassword />} />
       <Route path="/login" element={
         !user ? <Login />
-        : role && role !== 'customer' && role !== 'pending' ? <Navigate to="/dashboard" replace />
+        : role && role !== 'customer' && role !== 'restricted' ? <Navigate to="/dashboard" replace />
         : role === 'customer' ? <Navigate to="/shop" replace />
-        : <PendingScreen profile={profile} />
+        : restricted
       } />
       <Route path="/*" element={
         !user ? <Navigate to="/login" replace />
-        : role === 'pending' ? <PendingScreen profile={profile} />
+        : role === 'restricted' ? restricted
         : role === 'customer' ? <Storefront uid={user.uid} profile={profile} />
         : <AdminApp user={user} profile={profile} role={role} />
       } />
