@@ -74,11 +74,16 @@ test('featured view only loads configured products and photos and keeps the save
   ...context,
   load: () => assert.fail('Featured cards triggered a full catalogue or price lookup'),
   loadFeatured: async () => ({items:picks,manual_highlights:true}),
-  loadFeaturedProducts: (corporate,rangeIds,profile) => loadFeaturedProducts(db,corporate,rangeIds,profile),
+  loadFeaturedProducts: (...args) => loadFeaturedProducts(db,...args),
   loadRange: () => assert.fail('Featured cards triggered a separate Range lookup'),
  })
  const response = await handler(new Request('https://fictional.test/api/customer-catalogue?view=featured', {headers:{Authorization:'Bearer fictional'}}))
  const body = await response.json()
+ assert.equal(response.headers.get('cache-control'),'private, no-store')
+ assert.match(response.headers.get('server-timing'), /^auth;dur=\d+, profile;dur=\d+, customer;dur=\d+, selection;dur=\d+, products;dur=\d+, galleries;dur=\d+, projection;dur=\d+, json;dur=\d+, handler;dur=\d+$/)
+ const denied = await handler(new Request('https://fictional.test/api/customer-catalogue?view=featured'))
+ assert.equal(denied.status,401)
+ assert.equal(denied.headers.has('server-timing'),false)
  assert.deepEqual(calls,[
   ['product batch',['products/p','range_products/range']],['images',images.map(im=>im.file_url)],
  ])

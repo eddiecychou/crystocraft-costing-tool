@@ -44,13 +44,24 @@ async function homepageFixture(t) {
   await build({
     stdin:{contents:`import HomePage from './src/customer/HomePage.jsx'
       export { MemoryRouter } from 'react-router-dom'
+      import { HomepagePriority, useHomepagePriority } from './src/customer/HomepagePriority.js'
+      import { useEffect } from 'react'
+      export function Prioritised({profile}) {
+        const gate = useHomepagePriority(JSON.stringify([profile.id,profile.customer_id,profile.sensitive]),true)
+        useEffect(() => {
+          let alive=true
+          gate.check(()=>alive).then(value=>{ if (alive) window.navBrand=value })
+          return ()=>{alive=false}
+        },[gate])
+        return <HomepagePriority.Provider value={gate}><HomePage profile={profile}/></HomepagePriority.Provider>
+      }
       export default HomePage`,resolveDir:resolve('.'),loader:'jsx'},
     bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:entry,
     loader:{'.webp':'dataurl'},
     plugins:[{name:'fictional-buyer',setup(b) {
       const stubs = {
         firebase: 'export const db={}; export const authedUser = async () => ({uid:window.buyer, getIdToken:async()=>"demo-token"})',
-        customerProposal:'export const loadProposal=async()=>null',
+        customerProposal:'export const loadProposal=async()=>window.proposal||null',
         store:'export const useCart=()=>({count:0}); export const useFavourites=()=>({count:0});',
       }
       b.onResolve({filter:/^(react(?:\/.*)?|react-router-dom|firebase\/firestore|lucide-react)$/}, a=>({path:require.resolve(a.path),external:true}))
@@ -58,14 +69,14 @@ async function homepageFixture(t) {
       b.onLoad({filter:/.*/,namespace:'fixture'}, a=>({contents:stubs[a.path],loader:'js'}))
     }}],
   })
-  const {default:HomePage,MemoryRouter} = await import(pathToFileURL(entry))
+  const {default:HomePage,MemoryRouter,Prioritised} = await import(pathToFileURL(entry))
   const {createRoot} = await import('react-dom/client')
   root = createRoot(document.getElementById('root'))
-  async function render(profile) {
+  async function render(profile, prioritise=false) {
     window.buyer = profile.id
     await act(async()=>root.render(React.createElement(MemoryRouter,{initialEntries:['/shop'],
       future:{v7_relativeSplatPath:true,v7_startTransition:true}},
-    React.createElement(HomePage,{profile}))))
+    React.createElement(prioritise?Prioritised:HomePage,{profile}))))
   }
   return {render, observers}
 }
@@ -624,4 +635,55 @@ test('corrupt or blocked preview storage falls back to inline images without a s
   Object.defineProperty(window,'sessionStorage',{get(){throw Error('disabled')}})
   assert.equal((await load())[0].card_preview,data)
   assert.equal(calls.length,4)
+})
+
+test('homepage defers both brand callers until featured settles, releases on 503 and retries only featured', async t => {
+  const {render} = await homepageFixture(t)
+  t.mock.timers.enable({apis:['setTimeout','Date'], now:10000})
+  const calls = []
+  let finish
+  t.mock.method(globalThis,'fetch',async url=>{
+    const view = url.split('view=')[1]
+    calls.push(view)
+    if (view==='brand-summary') return {ok:true,json:async()=>({hasBrandedImages:true})}
+    if (calls.length===1) return new Promise(resolve=>{finish=resolve})
+    return selection('Recovered')
+  })
+  await render({id:'a',customer_id:'ours'},true)
+  assert.deepEqual(calls,['featured'])
+  await act(async()=>finish({ok:false,status:503}))
+  assert.deepEqual(calls,['featured','brand-summary'])
+  assert.equal(window.navBrand,true)
+  assert.match(document.body.textContent,/Explore your curated brand collection/)
+  await act(async()=>t.mock.timers.tick(2000))
+  assert.deepEqual(calls,['featured','brand-summary','featured'])
+  assert.match(document.body.textContent,/Recovered/)
+})
+
+test('a hung homepage cannot starve brand discovery, delay a proposal or leak results across customers', async t => {
+  const {render} = await homepageFixture(t)
+  t.mock.timers.enable({apis:['setTimeout','Date'], now:10000})
+  const calls = []
+  let late
+  t.mock.method(globalThis,'fetch',async url=>{
+    const view = url.split('view=')[1]
+    calls.push(window.buyer + ':' + view)
+    if (view==='featured') return window.buyer==='b' ? selection('Approved') : new Promise(()=>{})
+    if (window.buyer==='a') return new Promise(resolve=>{late=resolve})
+    return {ok:true,json:async()=>({hasBrandedImages:false})}
+  })
+  await render({id:'abandoned',customer_id:'first'},true)
+  window.proposal = {status:'published'}
+  await render({id:'a',customer_id:'ours'},true)
+  assert.match(document.body.textContent,/Your proposal is ready/)
+  await act(async()=>t.mock.timers.tick(2999))
+  assert.deepEqual(calls,['abandoned:featured','a:featured'])
+  await act(async()=>t.mock.timers.tick(1))
+  assert.equal(calls.at(-1),'a:brand-summary')
+  window.proposal=null
+  await render({id:'b',customer_id:'theirs',sensitive:true},true)
+  await act(async()=>late({ok:true,json:async()=>({hasBrandedImages:true})}))
+  assert.deepEqual(calls,['abandoned:featured','a:featured','a:brand-summary','b:featured','b:brand-summary'])
+  assert.equal(window.navBrand,false)
+  assert.doesNotMatch(document.body.textContent,/Your proposal is ready|Explore your curated brand collection/)
 })

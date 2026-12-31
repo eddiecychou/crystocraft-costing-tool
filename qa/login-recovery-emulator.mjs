@@ -24,12 +24,16 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
   const { uid } = await getAuth(app).createUser({ email, password })
   const ref = getFirestore(app).doc('users/' + uid)
   const company = 'Fictional Gifts'
-  await ref.set({ email, role, status: 'approved', modules, company_name: company, base_currency: 'EUR' })
+  // Cover both a linked buyer with brand-only content and an unlinked buyer.
+  const linked = role === 'customer' && !cold
+  if (linked) await getFirestore(app).doc('customers/' + uid).set({ company_name: company })
+  await ref.set({ ...(linked && { customer_id: uid }), email, role, status: 'approved', modules, company_name: company, base_currency: 'EUR' })
 
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
   let interrupted = false, dropped = 0, featuredAttempts = 0
   const errors = []
   const heroes = []
+  const catalogue = []
   const preview = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
   const source = createHash('sha256').update(uid).digest('hex')
   const key = createHash('sha256').update(source + preview).digest('hex')
@@ -43,6 +47,14 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       if (url.host === emulators.storeHost && interrupted && url.pathname.includes('/Listen/')) {
         dropped++
         return route.abort('internetdisconnected')
+      }
+      if (url.origin === origin && url.pathname === '/api/customer-catalogue') {
+        const view = url.searchParams.get('view')
+        catalogue.push(view)
+        if (view === 'brand-summary') {
+          if (interrupted || !linked) errors.push('Brand check without verified linked customer')
+          return route.fulfill({ json: { hasBrandedImages: true } })
+        }
       }
       if (url.origin === origin && url.pathname === '/api/customer-catalogue' && url.searchParams.get('view') === 'featured') {
         if (interrupted) errors.push('Requested protected cards before profile recovery')
@@ -129,6 +141,15 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
     assert.equal(saved.status, 'approved')
     assert.equal(saved.role, role)
     if (role === 'customer') {
+      if (linked) {
+        await page.getByText('Explore your curated brand collection', { exact: true }).waitFor()
+        await page.getByRole('link', { name: 'Brand Portal', exact: true }).first().waitFor()
+        assert.deepEqual(catalogue, [
+          'featured', 'brand-summary', 'featured', // first request 503, then recovery
+          'featured', 'brand-summary', // profile recovery
+          'featured', 'brand-summary', // repeat
+        ])
+      } else assert.ok(!catalogue.includes('brand-summary'))
       const hasPreviews = () => Object.keys(sessionStorage).some(key => key.startsWith('oc:homepage-previews:'))
       assert.equal(await page.evaluate(hasPreviews), true)
       await page.getByRole('button', { name: 'Sign out', exact: true }).click()

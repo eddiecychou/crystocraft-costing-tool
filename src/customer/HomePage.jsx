@@ -1,7 +1,8 @@
 import { PinnedUpdate } from './PortalUpdates'
 import ProductMedia, { hasMotionSource } from '../components/ProductMedia'
 import { hasCustomerBrandedImages } from '../customerCatalogueApi'
-import { useState, useEffect, useRef } from 'react'
+import { HomepagePriority } from './HomepagePriority'
+import { useState, useEffect, useRef, useContext } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ClipboardList, Receipt, Images, ArrowRight } from 'lucide-react'
 import { useCustomerFeatured } from '../hooks/useCustomerCatalogue'
@@ -27,27 +28,28 @@ const ICONS = { Heart, ClipboardList, Receipt, Images }
 // product photos existing, which outranks nothing extra (a brand-assets-
 // only customer still reaches the portal via the quick-access tile, no
 // banner needed for that quiet case — owner, post-launch feedback).
-function useProposalInviteStatus(customerId) {
-  const [status, setStatus] = useState(null) // 'proposal_ready' | 'collection_ready' | null
+function useProposalInviteStatus(customerId, priority) {
+  const [invite, setInvite] = useState(null) // 'proposal_ready' | 'collection_ready' | null
   useEffect(() => {
     let alive = true
-    if (!customerId) { setStatus(null); return }
+    if (!customerId) { setInvite(null); return }
     ;(async () => {
       let next = null
       try {
         const proposal = await loadProposal(customerId)
         if (proposal?.status === 'published') next = 'proposal_ready'
       } catch { /* draft/missing — not an error, just nothing to show */ }
-      if (!next) {
+      if (!next && alive) {
         try {
-          if (await hasCustomerBrandedImages()) next = 'collection_ready'
+          const images = priority ? priority.check(() => alive) : hasCustomerBrandedImages()
+          if (await images) next = 'collection_ready'
         } catch { /* ignore — invite just won't show */ }
       }
-      if (alive) setStatus(next)
+      if (alive) setInvite({ customerId, priority, status: next })
     })()
     return () => { alive = false }
-  }, [customerId])
-  return status
+  }, [customerId, priority])
+  return invite?.customerId === customerId && invite?.priority === priority ? invite?.status : null
 }
 
 const PILLAR_IMAGE = { figurine: pillarFigurine, corporate: pillarCorporate, crystal: pillarCrystal }
@@ -211,7 +213,11 @@ export default function HomePage({ profile }) {
   const selection = useCustomerFeatured(profile)
   const featured = selection.data?.featured
   const items = featured?.items || []
-  const inviteStatus = useProposalInviteStatus(profile?.customer_id)
+  const priority = useContext(HomepagePriority)
+  // Release even on failure. The menu must not wait for featured retries.
+  const settled = !selection.loading || selection.recovering || selection.offline
+  useEffect(() => { if (settled) priority?.settled() }, [priority, settled])
+  const inviteStatus = useProposalInviteStatus(profile?.customer_id, priority)
 
   // The hero CTA is the customer's most relevant first move, not a generic
   // "explore" that echoes the heading + the pillars section below it: a

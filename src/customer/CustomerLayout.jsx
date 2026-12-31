@@ -6,6 +6,7 @@ import { Home, Gem, Package, Heart, ClipboardList, Images, Receipt, Sparkles, Mo
 import { useCart, useFavourites } from './store'
 import { hasBrandPortalContent } from '../customerProposal'
 import { PortalUpdates, UpdatesButton } from './PortalUpdates'
+import { HomepagePriority, useHomepagePriority } from './HomepagePriority'
 import logo from '../assets/logo.png'
 import './storefront.css'
 
@@ -33,13 +34,18 @@ export default function CustomerLayout({ children, profile, uid }) {
   // Hidden until proven otherwise — an empty Brand Portal tab is a dead
   // end (owner request), not just an empty page, so default to NOT showing
   // it rather than flashing it on then off once the check resolves.
-  const [hasBrandContent, setHasBrandContent] = useState(false)
+  const scope = JSON.stringify([uid, customerId, profile?.sensitive])
+  const priority = useHomepagePriority(scope, !!customerId && /^\/shop\/*$/i.test(location.pathname))
+  const [brandScope, setBrandScope] = useState(null)
+  const hasBrandContent = brandScope === scope
   useEffect(() => {
     let alive = true
-    if (!customerId) { setHasBrandContent(false); return }
-    hasBrandPortalContent(customerId).then(v => { if (alive) setHasBrandContent(v) }).catch(() => { if (alive) setHasBrandContent(false) })
+    if (!customerId) return
+    hasBrandPortalContent(customerId, () => priority.check(() => alive))
+      .then(v => { if (alive) setBrandScope(v ? scope : null) })
+      .catch(() => { if (alive) setBrandScope(null) })
     return () => { alive = false }
-  }, [customerId])
+  }, [customerId, scope, priority])
 
   async function handleSignOut() {
     await signOut(auth)
@@ -104,7 +110,9 @@ export default function CustomerLayout({ children, profile, uid }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-24 md:pb-6">{children}</main>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-24 md:pb-6">
+        <HomepagePriority.Provider value={priority}>{children}</HomepagePriority.Provider>
+      </main>
       <footer className="text-center text-xs text-ink-60 pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
         Ex-factory prices shown in {profile?.base_currency} — freight not included. Corporate gift prices are indicative — made to order.
       </footer>

@@ -54,8 +54,41 @@ function previewKeys(header) {
   if (version === 'v1' && keys.every(key => PREVIEW_KEY.test(key))) return new Set(keys)
 }
 
-async function loadFeaturedSelection(deps, ctx, viewer, products, keys) {
+// Only fixed stage names and elapsed milliseconds leave the handler. These
+// sequential spans exclude platform startup, queueing and network transit.
+function featuredTiming(deps) {
+  const start = performance.now()
+  let last = start
+  const stages = []
+  const mark = name => {
+    const now = performance.now()
+    stages.push(name + ';dur=' + Math.round(now - last))
+    last = now
+  }
+  const stage = (name, read) => async arg => {
+    const result = await read(arg)
+    mark(name)
+    return result
+  }
+  return {
+    access: {
+      verifyToken: stage('auth', deps.verifyToken),
+      getProfile: stage('profile', deps.getProfile),
+      getCustomer: stage('customer', deps.getCustomer),
+    },
+    mark,
+    finish(response) {
+      mark('json')
+      stages.push('handler;dur=' + Math.round(last - start))
+      response.headers.set('Server-Timing', stages.join(', '))
+      return response
+    },
+  }
+}
+
+async function loadFeaturedSelection(deps, ctx, viewer, products, keys, mark) {
   const featured = await deps.loadFeatured()
+  mark?.('selection')
   const picks = (Array.isArray(featured?.items) ? featured.items : []).filter(it =>
     it && validId(it.product_id) && typeof it.image_url === 'string' && it.image_url)
   const corporate = new Map()
@@ -68,7 +101,7 @@ async function loadFeaturedSelection(deps, ctx, viewer, products, keys) {
     }
   }
   const { corporateProducts, rangeProducts } = corporate.size || rangeIds.size
-    ? await deps.loadFeaturedProducts(corporate, rangeIds, ctx.profile)
+    ? await deps.loadFeaturedProducts(corporate, rangeIds, ctx.profile, mark)
     : { corporateProducts: [], rangeProducts: new Map() }
   const byId = new Map((products ?? corporateProducts).map(p => [p.id, p]))
   const items = picks.flatMap(pick => {
@@ -119,14 +152,17 @@ export function createCustomerCatalogueHandler(deps) {
   return async req => {
     if (req.method !== 'GET') return privateJson({ error: 'Method not allowed.' }, 405)
     try {
-      const ctx = await customerContext(req, deps)
       const url = new URL(req.url), id = url.searchParams.get('id')
-      if (id !== null && !validId(id)) return privateJson({ error: 'Invalid product.' }, 400)
       const view = url.searchParams.get('view')
+      const timing = view === 'featured' ? featuredTiming(deps) : null
+      const ctx = await customerContext(req, timing?.access ?? deps)
+      if (id !== null && !validId(id)) return privateJson({ error: 'Invalid product.' }, 400)
       const viewer = { customerId: ctx.customerId, sensitive: ctx.customer ? ctx.customer.sensitive === true : ctx.profile.sensitive === true }
       if (view === 'featured') {
         const keys = previewKeys(req.headers.get(PREVIEW_HEADER))
-        return privateJson({ featured: await loadFeaturedSelection(deps, ctx, viewer, undefined, keys) })
+        const featured = await loadFeaturedSelection(deps, ctx, viewer, undefined, keys, timing.mark)
+        timing.mark('projection')
+        return timing.finish(privateJson({ featured }))
       }
       if (view === 'brand-images') return privateJson({
         images: ctx.customerId ? await deps.loadBrandedImages(ctx.customerId) : [],
@@ -244,7 +280,7 @@ export async function loadCorporateBrandedImages(db, customerId) {
   return result
 }
 
-export async function loadFeaturedProducts(db, corporate, rangeIds, profile) {
+export async function loadFeaturedProducts(db, corporate, rangeIds, profile, mark) {
   const refs = [
     ...Array.from(corporate.keys(), id => db.doc('products/' + id)),
     ...Array.from(rangeIds, id => db.doc('range_products/' + id)),
@@ -253,6 +289,7 @@ export async function loadFeaturedProducts(db, corporate, rangeIds, profile) {
   const docs = await db.getAll(...refs, {
     fieldMask: ['active', 'status', 'name', 'is_new', 'design_code', 'design_name', 'description', 'gallery', 'variants', 'finishes'],
   })
+  mark?.('products')
   const rangeProducts = new Map()
   const corporateReads = []
   for (const doc of docs) {
@@ -264,7 +301,9 @@ export async function loadFeaturedProducts(db, corporate, rangeIds, profile) {
         .then(images => ({ id: doc.id, name: product.name, is_new: product.is_new, images })))
     }
   }
-  return { corporateProducts: await Promise.all(corporateReads), rangeProducts }
+  const corporateProducts = await Promise.all(corporateReads)
+  mark?.('galleries') // wall time for the parallel reads, not their sum
+  return { corporateProducts, rangeProducts }
 }
 
 async function loadFeaturedPhotos(ref, urls) {

@@ -89,7 +89,7 @@ export async function loadProposal(customerId) {
 
 // Branded photos alone are enough to show the Brand Portal tab. The
 // authenticated summary checks their existence without loading the catalogue.
-export async function hasBrandPortalContent(customerId) {
+export async function hasBrandPortalContent(customerId, checkImages = hasCustomerBrandedImages) {
   if (!customerId) return false
   // loadProposal's bare getDoc() THROWS for a customer with no proposal doc
   // at all — firestore.rules' customer-read clause dereferences
@@ -101,12 +101,12 @@ export async function hasBrandPortalContent(customerId) {
   // either, the whole Promise.all silently rejected and the tab never
   // showed at all for a customer with real brand content but no proposal —
   // found live, 2026-08-20.
-  const [proposal, assets, hasBrandedImages] = await Promise.all([
+  const images = checkImages().catch(() => false)
+  const [proposal, assets] = await Promise.all([
     loadProposal(customerId).catch(() => null),
     loadCustomerVisibleAssets(customerId),
-    hasCustomerBrandedImages().catch(() => false),
   ])
-  return proposal?.status === 'published' || assets.length > 0 || hasBrandedImages
+  return proposal?.status === 'published' || assets.length > 0 || images
 }
 
 // Merge-write. Never touches status — publishProposal/unpublishProposal own

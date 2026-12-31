@@ -18,7 +18,7 @@ export default async req => {
         return withCustomLayouts(display, (await ref.collection('custom').get()).docs)
       },
       loadBrandedImages: id => loadCorporateBrandedImages(db, id),
-      loadFeaturedProducts: (corporate, rangeIds, profile) => loadFeaturedProducts(db, corporate, rangeIds, profile),
+      loadFeaturedProducts: (...args) => loadFeaturedProducts(db, ...args),
       hasBrandedImages: id => hasCorporateBrandedImages(db, id),
       loadRange: (id, profile) => loadCustomerRange(db, id, profile),
       loadFeatured: async () => (await db.doc('settings/front_page').get()).data(),
