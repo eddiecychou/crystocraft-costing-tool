@@ -6,7 +6,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { createRangeUploadHandler, hash } from '../netlify/functions/lib/rangeUploadService.js'
 import { RANGE_UPLOAD_UID } from '../src/domain/rangeUpload.js'
-import { coach, contextFixture, SERVICE, OWNER } from './range-upload-fixtures.mjs'
+import { rosePair, roseColours, roseFinish, coach, contextFixture, SERVICE, OWNER } from './range-upload-fixtures.mjs'
 
 const PROJECT = 'demo-range-mcp'
 const host = process.env.FIRESTORE_EMULATOR_HOST
@@ -204,6 +204,90 @@ test('preview commit-enabled signal includes the actual expiry window, while dry
  await seed();await db.doc('range_upload_controls/service').update({write_expires_at:Timestamp.fromMillis(now-1)})
  const p=await preview();assert.equal(p.commit_enabled,false);assert.equal(await total('range_products'),0)
 })
+async function roseEditor(t) {
+  await seed()
+  const pair = rosePair()
+  for (const row of pair) await db.doc('range_products/' + row.id).set(row.data)
+  await db.doc('settings/crystal_colors').set({ colors: roseColours.map(code => ({ code })) })
+  const { initializeApp, deleteApp } = await import('firebase/app')
+  const { getFirestore, connectFirestoreEmulator, terminate } = await import('firebase/firestore')
+  const { persistRangeFamily } = await import('../src/rangePersistence.js')
+  const client = initializeApp({ projectId: PROJECT, apiKey: 'emulator-only' }, 'rose-editor')
+  const store = getFirestore(client)
+  connectFirestoreEmulator(store, host.split(':')[0], Number(host.split(':')[1]), { mockUserToken: { sub: 'figurine-staff', user_id: 'figurine-staff' } })
+  t.after(async () => { await terminate(store); await deleteApp(client) })
+  const save = (row, patch) => persistRangeFamily(store, row.id, {
+    design_no: row.data.design_no, format_code: row.data.format_code, ...patch,
+  }, false, row)
+  const gold = row => save(row, { variants: [...row.data.variants, roseFinish('G', 5.70)] })
+  const read = async row => (await db.doc('range_products/' + row.id).get()).data()
+  const create = (id, data) => persistRangeFamily(store, id, data, true)
+  return { pair, save, gold, read, create }
+}
+
+test('editor keeps both roses, sibling claims, approved photos and prices through gallery and Gold saves', async t => {
+  const { pair: [rose, plaque], read, save, gold, create } = await roseEditor(t)
+  const family = db.doc('range_family_claims/0605-001')
+  await family.set({ range_id: plaque.id })
+  const chrome = db.doc('range_upload_code_claims/' + hash('D0605-001-C'))
+  await chrome.set({ owner_id: plaque.id, code: 'D0605-001-C' })
+  const gallery = [...rose.data.gallery, { url: 'https://example.test/second' }]
+  await save(rose, { gallery })
+  const withPhoto = { ...rose.data.variants[0], colour_images: { RE: 'https://example.test/red' } }
+  await db.doc('range_products/standard').update({ variants: [withPhoto] })
+  await gold(rose)
+  assert.deepEqual(await read(rose), { ...rose.data, gallery, variants: [withPhoto, roseFinish('G', 5.70)] })
+  assert.deepEqual(await read(plaque), plaque.data)
+  assert.deepEqual((await family.get()).data(), { range_id: plaque.id })
+  assert.equal((await chrome.get()).data().owner_id, plaque.id)
+  await assert.rejects(gold(plaque), /SKU/)
+  await assert.rejects(create('third', rose.data), /already exists/)
+  assert.equal(await total('range_products'), 2)
+})
+
+test('editor rejects stale drafts, recodes into occupied families and reserved SKUs, while normal edits work', async t => {
+  const { pair: [rose, plaque], save, gold, create, read } = await roseEditor(t)
+  const normal = { id: 'normal', data: { design_no: '0777', format_code: '001', design_name: 'Normal' } }
+  await create(normal.id, normal.data)
+  await save(normal, { design_name: 'Changed' })
+  assert.equal((await read(normal)).design_name, 'Changed')
+  await assert.rejects(save(normal, { design_name: 'Stale' }), /another tab/)
+  await assert.rejects(save(normal, { design_no: '0605' }), /already exists/)
+  await assert.rejects(save(rose, { variants: [...rose.data.variants, roseFinish('C', 7)] }), /same SKU/)
+  await db.doc('range_upload_code_claims/' + hash('D0605-001-GRE')).set({ owner_id: 'removed', code: 'D0605-001-GRE' })
+  await assert.rejects(gold(rose), /reserved SKU/)
+  assert.deepEqual(await read(rose), rose.data)
+  assert.deepEqual(await read(plaque), plaque.data)
+})
+
+test('two sibling tabs adding the same Gold SKU have exactly one winner and never claim a shared family', async t => {
+  const { pair, gold, read } = await roseEditor(t)
+  const results = await Promise.allSettled(pair.map(gold))
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1, String(results.find(r => r.reason)?.reason))
+  assert.match(results.find(r => r.reason).reason.message, /SKU/)
+  assert.equal((await Promise.all(pair.map(read))).flatMap(d => d.variants).filter(v => v.plating_code === 'G').length, 1)
+  assert.equal(await total('range_family_claims'), 0)
+})
+
+test('MCP preview and commit leave sibling claims intact, reserve only new codes, and block a stale competing preview', async t => {
+  const { pair: [rose, plaque], read } = await roseEditor(t)
+  await db.doc('range_family_claims/0605-001').set({ range_id: plaque.id })
+  await db.doc('range_upload_code_claims/' + hash('D0605-001-C')).set({ owner_id: plaque.id, code: 'D0605-001-C' })
+  const prepare = row => preview({ mode: 'update', dry_run: true, range_id: row.id, expected_version: hash(row.data),
+    variants: [{ brand_code: 'D', plating_code: 'G', crystal_colors: roseColours }] })
+  const a = await prepare(rose), b = await prepare(plaque)
+  const allow = { allow_public_update: true }
+  const first = commitInput(a, await approve(a, allow)), second = commitInput(b, await approve(b, allow))
+  const result = await invoke('commit_range_upload', first)
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.equal((await invoke('commit_range_upload', first)).status, 200)
+  assert.equal((await invoke('commit_range_upload', second)).body.error.code, 'STALE_PREVIEW')
+  assert.equal((await db.doc('range_family_claims/0605-001').get()).data().range_id, plaque.id)
+  assert.equal(await total('range_upload_code_claims'), 8)
+  assert.deepEqual(await read(plaque), plaque.data)
+  assert.deepEqual((await read(rose)).variants[0], rose.data.variants[0])
+})
+
 // Keep one emulator-created fixture for the actual local OC form visual check.
 test('leave an emulator-only committed family for OC form readback',async()=>{
   await seed();const p=await preview(),a=await approve(p),r=await invoke('commit_range_upload',commitInput(p,a));assert.equal(r.status,200)

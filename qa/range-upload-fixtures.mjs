@@ -16,3 +16,19 @@ export const contextFixture = () => ({ products: [], components: [
   { id: 'crown', version: 'c1', data: { code: 'FM-U0227PT01-G', name: 'Crown', category: 'Metal Part', plating_code: 'G' } },
   { id: 'shared', version: 's1', data: { code: 'SHARED-BASE', name: 'Shared base', category: 'Base / Stand', plating_code: '' } },
 ], colors: [{ code: 'C1', name: 'Clear' }, { code: 'BL', name: 'Sapphire' }, { code: 'RE', name: 'Ruby' }], componentCategories: ['Metal Part','Base / Stand'], storageBuckets: ['crystocraft-costing.firebasestorage.app'] })
+
+// Synthetic IDs only. Neither record owns the other's legacy Chrome SKU.
+export const roseColours = ['RE', 'PI', 'FU', 'VL', 'PE', 'C1']
+export const roseFinish = (plating_code, ws_price_usd) => ({
+  brand_code: 'D', plating_code, sku: 'D0605-001-' + plating_code, crystal_colors: [...roseColours], ws_price_usd,
+})
+export function rosePair() {
+  return ['standard', 'plaque'].map((id, i) => ({
+    id, version: 'r1', data: {
+      design_no: '0605', format_code: '001', design_name: i ? 'Rose with Heart Plaque' : 'Rose',
+      description: 'Crystal Fabric Rose Figurine', design_type: 'Flower', product_type: 'Figurine',
+      size: '9 cm', active: true, status: 'active', gallery: [{ url: 'https://example.test/' + id, caption: 'Original' }],
+      plating_stock: { C: 17 }, variants: [{ ...roseFinish('C', i ? 5.90 : 5.30), opaque: 42 }],
+    },
+  }))
+}

@@ -1,5 +1,5 @@
-import { collection, doc, getDocs, query, where, limit, runTransaction, serverTimestamp } from 'firebase/firestore'
-import { familyKey, punctuationKey } from './domain/rangeUpload.js'
+import { collection, doc, getDocs, getDocsFromServer, query, where, limit, runTransaction, serverTimestamp } from 'firebase/firestore'
+import { familyKey, punctuationKey, rangeIdentityPlan } from './domain/rangeUpload.js'
 import { sameFirestoreValue } from './firestoreValue.js'
 
 export const RANGE_COSTING_HOLD_REASON_LIMIT = 240
@@ -61,28 +61,81 @@ export function setRangeCostingHold(db, id, { previousHold, active, reason = '',
   })
 }
 
-// Shared reservation contract with the MCP. Existing code/format families must
-// be corrected in place. Rules require the same claim on create/identity changes,
-// including stale older forms which do not yet participate in this protocol.
-export async function persistRangeFamily(db, id, payload, isNew) {
+// Colour approvals can land independently of the editor. Preserve them from
+// the transaction and detect other stale edits before replacing whole arrays.
+function editableValue(key, value) {
+  if (key !== 'variants' || !Array.isArray(value)) return value
+  return value.map(({ colour_images, ...row }) => row)
+}
+
+function validatePlan(plan) {
+  if (plan.familyConflicts.length) conflict('This design/format family already exists. Open and correct the existing product instead.', plan.familyConflicts[0])
+  if (plan.duplicate) conflict('Two variations use the same SKU ' + plan.duplicate + '.')
+  if (plan.collisions.length) conflict('A new SKU already belongs to another product. Check the plating and colours.', plan.collisions[0])
+}
+
+function conflict(message, existingRangeId) {
+  throw Object.assign(new Error(message), { existingRangeId })
+}
+
+// Only the backend writes these immutable reservations. Read in batches for
+// colour-heavy products. Concurrent new claims also write the product in the
+// same transaction, covered by the family and sibling reads below.
+async function checkReservations(db, id, added) {
+  for (let i = 0; i < added.length; i += 30) {
+    const codes = added.slice(i, i + 30)
+    for (const [name, field, owner] of [
+      ['range_upload_code_claims', 'code', 'owner_id'],
+      ['range_sku_claims', 'item_code', 'range_id'],
+    ]) {
+      const claims = await getDocsFromServer(query(collection(db, name), where(field, 'in', codes)))
+      const taken = claims.docs.find(c => c.data()[owner] !== id)
+      if (taken) conflict('Another product reserved SKU ' + taken.data()[field] + '.', taken.data()[owner])
+    }
+  }
+}
+
+export async function persistRangeFamily(db, id, payload, isNew, original) {
   const key = familyKey(payload)
-  const matches = await getDocs(query(collection(db, 'range_products'), where('design_no', '==', payload.design_no)))
-  const duplicate = matches.docs.find(d => d.id !== id && d.data().format_code === payload.format_code)
-  if (duplicate) throw Object.assign(new Error('This design/format family already exists. Open and correct the existing product instead.'), { existingRangeId: duplicate.id })
+  // Client transactions cannot query. Discover siblings on the server and
+  // re-read them transactionally so two legacy rows cannot both take Gold.
+  const matches = await getDocsFromServer(query(collection(db, 'range_products'), where('design_no', '==', payload.design_no)))
+  const peers = matches.docs.filter(d => d.id !== id && d.data().format_code === payload.format_code)
+  const existing = matches.docs.find(d => d.id === id)
+  // Older callers can only edit in place. RangeForm supplies the snapshot
+  // from when it opened so a later Save can also detect a stale tab.
+  const baseline = isNew ? null : original ?? (existing && { id, data: existing.data() })
+  if (!isNew && baseline?.id !== id) throw new Error('Reload this product before saving.')
+  const proposed = { ...baseline?.data, ...payload }
+  const preflight = rangeIdentityPlan(proposed, baseline, peers.map(d => ({ id: d.id, data: d.data() })))
+  validatePlan(preflight)
+  await checkReservations(db, id, preflight.added)
   await runTransaction(db, async tx => {
     const ref = doc(db, 'range_products', id), claimRef = doc(db, 'range_family_claims', key)
     const current = await tx.get(ref), claim = await tx.get(claimRef)
     if (isNew === current.exists()) throw new Error(isNew ? 'Product ID already exists. Reopen it before saving.' : 'Product was removed. Reload before saving.')
-    if (claim.exists() && claim.data().range_id !== id) throw Object.assign(new Error('Another product reserved this family. Reload and use the existing product.'), { existingRangeId: claim.data().range_id })
+    const data = current.data()
+    if (!isNew && Object.keys(payload).some(k => k !== 'updatedAt' &&
+        !sameFirestoreValue(editableValue(k, baseline.data[k]), editableValue(k, data[k])))) {
+      throw new Error('Product changed in another tab. Your draft is still here. Review the latest record before saving.')
+    }
+    const siblings = await Promise.all(peers.map(d => tx.get(d.ref)))
+    const catalogue = siblings.filter(d => d.exists()).map(d => ({ id: d.id, data: d.data() }))
+    const plan = rangeIdentityPlan({ ...data, ...payload }, isNew ? null : { id, data }, catalogue)
+    validatePlan(plan)
+    if (!plan.shared && claim.exists() && claim.data().range_id !== id) conflict('Another product reserved this family. Reload and use the existing product.', claim.data().range_id)
     const saved = { ...payload }
     if (!isNew && Array.isArray(payload.variants)) {
-      const fresh = current.data().variants || []
+      const fresh = data.variants || []
       saved.variants = payload.variants.map((v, i) => {
-        const live = v.id ? fresh.find(row => row.id === v.id) : fresh[i]
-        return { ...live, ...v, colour_images: live?.colour_images || v.colour_images || {} }
+        const index = baseline.sourceRows ? baseline.sourceRows[i] : i
+        const live = v.id ? fresh.find(row => row.id === v.id) : fresh[index]
+        if (!live) return v
+        const { colour_images, ...fields } = v
+        return { ...live, ...fields }
       })
     }
-    if (!claim.exists()) tx.set(claimRef, { range_id: id, design_no: payload.design_no, format_code: payload.format_code, createdAt: serverTimestamp() })
+    if (!plan.shared && !claim.exists()) tx.set(claimRef, { range_id: id, design_no: payload.design_no, format_code: payload.format_code, createdAt: serverTimestamp() })
     if (isNew) tx.set(ref, { ...saved, createdAt: serverTimestamp() })
     else tx.update(ref, saved)
   })

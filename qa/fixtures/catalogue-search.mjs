@@ -34,6 +34,7 @@ export async function getDocs(request) {
   }
   return result
 }
+export const getDocsFromServer = getDocs
 export async function getDoc(path) { reads.push(path); return { exists: () => false, data: () => ({}) } }
 const forbidden = () => { throw Error('Catalogue regression tests must never write data') }
 export const addDoc = forbidden, deleteDoc = forbidden, setDoc = forbidden, updateDoc = forbidden

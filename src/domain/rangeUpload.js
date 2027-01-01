@@ -31,8 +31,40 @@ export function componentCode(code) {
   return code
 }
 export function variantId(row, index) { return typeof row.id === 'string' && row.id ? row.id : `legacy_${index}` }
-export function codesOf(product) {
-  return [...new Set([...enumerateRangeSkus(product).map(v => v.sku), ...(product.variants || []).map(v => v.sku)].filter(Boolean))]
+// One finish can own several colour SKUs plus a stored alias. Count a
+// code only once per row, even when the stored and generated forms agree.
+function codeCounts(product) {
+  const counts = new Map()
+  for (const v of product?.variants || []) {
+    const base = buildRangeSku({ ...v, design_no: product.design_no, format: product.format_code })
+    const expanded = enumerateRangeSkus({ ...product, variants: [v] })
+    const aliases = [v.sku, base, ...expanded.map(r => r.sku)]
+    for (const code of new Set(aliases.map(c => String(c || '').trim().toUpperCase()).filter(Boolean))) {
+      counts.set(code, (counts.get(code) || 0) + 1)
+    }
+  }
+  return counts
+}
+export function codesOf(product) { return [...codeCounts(product).keys()] }
+
+// target is the persisted document, never the caller's proposed identity.
+// Existing collisions are tolerated only at their original multiplicity.
+export function rangeIdentityPlan(product, target, catalogue) {
+  const sameFamily = p => p.design_no === product.design_no && p.format_code === product.format_code
+  const unchanged = !!target && sameFamily(target.data)
+  const others = catalogue.filter(r => r.id !== target?.id)
+  const siblings = others.filter(r => sameFamily(r.data))
+  const prior = codeCounts(unchanged ? target.data : null)
+  const next = codeCounts(product)
+  const added = [...next.keys()].filter(code => next.get(code) > (prior.get(code) || 0))
+  const wanted = new Set(added)
+  return {
+    shared: unchanged && siblings.length > 0,
+    familyConflicts: unchanged ? [] : siblings.map(r => r.id),
+    duplicate: added.find(code => next.get(code) > 1),
+    collisions: added.length ? others.filter(r => codesOf(r.data).some(c => wanted.has(c))).map(r => r.id) : [],
+    added,
+  }
 }
 export const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v)
@@ -84,8 +116,6 @@ export function planRangeUpload(input, ctx) {
   let key
   try { key = familyKey(product) } catch (e) { invalid(out, e.code, 'family', e.message) }
   if (key) {
-    const existing = ctx.products.filter(r => r.id !== target?.id && r.data.design_no === product.design_no && r.data.format_code === product.format_code)
-    if (existing.length) conflict(out, 'FAMILY_EXISTS', 'Use a bounded update of the existing family, never a second family', existing.map(r => r.id))
     if (ctx.legacyReleaseActive) conflict(out, 'LEGACY_RELEASE_ACTIVE', 'The independent B0016 release window is active')
   }
   const confirmations = input.category_confirmations || [], codeConfirmations = input.code_confirmations || []
@@ -139,10 +169,10 @@ export function planRangeUpload(input, ctx) {
   if (new Set(stableIds).size !== stableIds.length) reject('DUPLICATE_VARIANT_ID', 'Variant identities must be unique within the family')
   const expanded = enumerateRangeSkus(product).map(r => r.sku)
   if (expanded.length > MAX_CODES) reject('TOO_MANY_CODES', 'At most 200 colour-expanded codes may be committed atomically')
-  if (new Set(expanded).size !== expanded.length) conflict(out, 'DUPLICATE_ITEM_CODE', 'Two finish/configuration rows resolve to the same full item code')
-  const wantedCodes = codesOf(product)
-  const collisions = ctx.products.filter(r => r.id !== target?.id && codesOf(r.data).some(c => wantedCodes.includes(c)))
-  if (collisions.length) conflict(out, 'ITEM_CODE_EXISTS', 'An intended full code or canonical alias already belongs to another family', collisions.map(r => r.id))
+  const identity = rangeIdentityPlan(product, target, ctx.products)
+  if (key && identity.familyConflicts.length) conflict(out, 'FAMILY_EXISTS', 'Use a bounded update of the existing family, never a second family', identity.familyConflicts)
+  if (identity.duplicate) conflict(out, 'DUPLICATE_ITEM_CODE', 'Two finish/configuration rows resolve to the same item code')
+  if (identity.collisions.length) conflict(out, 'ITEM_CODE_EXISTS', 'An intended full code or canonical alias already belongs to another product', identity.collisions)
   const refs = (old.critical_components || []).map(v => ({ ...v })), editedRefs = new Set()
   if (input.components !== undefined) {
     if (!Array.isArray(input.components) || input.components.length > 20) reject('INVALID_COMPONENTS', 'At most 20 explicit critical-component operations are allowed')
@@ -225,5 +255,5 @@ export function planRangeUpload(input, ctx) {
   const changes = target ? patch : product
   out.diff = Object.keys(changes).filter(k => canonical(old[k]) !== canonical(changes[k])).map(field => ({ field, before: select(publicFamily(target), [field])[field] ?? null, after: proposed[field] ?? null }))
   out.safe_to_commit = !out.conflicts.length && !out.missing_facts.length
-  return { ...out, patch: changes, family_key: key, item_codes: wantedCodes, target_id: target?.id || null }
+  return { ...out, patch: changes, family_key: key, item_codes: codesOf(product), claim_family: !identity.shared, claim_codes: identity.added, target_id: target?.id || null }
 }

@@ -63,7 +63,26 @@ function buildPlan(input, ctx) {
   const digest = hash({ input, proposed: plan.proposed, diff: plan.diff, new_components: plan.new_components, dependencies: plan.dependencies, settings: ctx.settingsVersion, catalogueIndex, componentIndex })
   return { ...plan, target_id: targetId, digest }
 }
-const visiblePlan = p => { const { patch, dependencies, digest, ...visible } = p; return visible }
+// Preview and atomic commit must check exactly the same ownership boundaries.
+// A legacy sibling's family and old SKU reservations remain untouched.
+async function reservationsFor(plan, db, reader = db) {
+  const owner = plan.target_id
+  const claims = []
+  if (plan.claim_family && plan.family_key) claims.push({ path: `range_family_claims/${plan.family_key}`, kind: 'family', owner })
+  for (const code of plan.claim_codes) {
+    claims.push({ path: `range_upload_code_claims/${hash(code)}`, kind: 'item', code, owner })
+    if (!code.includes('/')) claims.push({ path: `range_sku_claims/${code}`, kind: 'legacy', code, owner })
+  }
+  for (const c of plan.new_components) claims.push({ path: `range_component_claims/${punctuationKey(c.data.code)}`, kind: 'component', code: c.data.code, owner: c.id })
+  if (!claims.length) return []
+  const snapshots = await reader.getAll(...claims.map(c => db.doc(c.path)))
+  return claims.map((claim, i) => ({ ...claim, current: snapshots[i] }))
+}
+function ownsReservation({ kind, owner, code }, data) {
+  if (kind === 'family' || kind === 'legacy') return data.range_id === owner
+  return data.code === code && (kind === 'component' ? data.component_id : data.owner_id) === owner
+}
+const visiblePlan = p => { const { patch, dependencies, digest, claim_family, claim_codes, ...visible } = p; return visible }
 async function servicePermission(db, claims, reader) {
   if (claims.uid !== RANGE_UPLOAD_UID || claims.range_upload !== true) reject('FORBIDDEN', 'Only the separate Range upload capability is accepted', 403)
   const get = ref => reader ? reader.get(ref) : ref.get()
@@ -106,17 +125,11 @@ export function createRangeUploadHandler({ db, verifyToken, secret, writesEnable
       const ctx = await context(db, tx), plan = buildPlan(payload.input, ctx)
       if (!plan.safe_to_commit || plan.digest !== payload.digest) reject('STALE_PREVIEW', 'Data/settings/codes changed; review a fresh dry run', 409)
       if (plan.proposed.active === true && approval.allow_public_update !== true) reject('PUBLIC_UPDATE_NOT_APPROVED', 'Owner must explicitly approve correction of this visible family', 403)
-      const claimsToWrite = [
-        { ref: db.doc(`range_family_claims/${plan.family_key}`), kind: 'family', code: plan.family_key, owner: plan.target_id },
-        ...plan.item_codes.map(code => ({ ref: db.doc(`range_upload_code_claims/${hash(code)}`), kind: 'item', code, owner: plan.target_id })),
-        ...plan.new_components.map(c => ({ ref: db.doc(`range_component_claims/${punctuationKey(c.data.code)}`), kind: 'component', code: c.data.code, owner: c.id })),
-      ]
       const reservations = []
-      for (const claim of claimsToWrite) {
-        const current = await tx.get(claim.ref)
-        const owner = claim.kind === 'family' ? current.data()?.range_id : claim.kind === 'component' ? current.data()?.component_id : current.data()?.owner_id
-        if (current.exists && (owner !== claim.owner || (claim.kind !== 'family' && current.data().code !== claim.code))) reject('CODE_RESERVED', 'A family/code reservation belongs to another record', 409)
-        reservations.push({ ...claim, exists: current.exists })
+      for (const claim of await reservationsFor(plan, db, tx)) {
+        const { current } = claim
+        if (current.exists && !ownsReservation(claim, current.data())) reject('CODE_RESERVED', 'A family/code reservation belongs to another record', 409)
+        if (claim.kind !== 'legacy') reservations.push({ ...claim, ref: current.ref, exists: current.exists })
       }
       // All reads precede writes. Failed claims/approval checks cannot leave parts.
       const at = Timestamp.fromMillis(clock()), before = ctx.products.find(r => r.id === plan.target_id)
@@ -212,14 +225,9 @@ export function createRangeUploadHandler({ db, verifyToken, secret, writesEnable
         return json({ ok: true, matches: matches.slice(0,limit).map(r => publicComponent(r, linked)), requires_confirmation, truncated: matches.length > limit })
       }
       const plan = buildPlan(input, ctx), expires = clock() + 900000
-      const reservations = [
-        ...(plan.family_key ? [[`range_family_claims/${plan.family_key}`, 'range_id', plan.target_id]] : []),
-        ...plan.item_codes.map(code => [`range_upload_code_claims/${hash(code)}`, 'owner_id', plan.target_id]),
-        ...plan.new_components.map(c => [`range_component_claims/${punctuationKey(c.data.code)}`, 'component_id', c.id]),
-      ]
-      for (const [path, field, owner] of reservations) {
-        const existing = await db.doc(path).get()
-        if (existing.exists && existing.data()[field] !== owner) {
+      for (const claim of await reservationsFor(plan, db)) {
+        const { path, current: existing } = claim
+        if (existing.exists && !ownsReservation(claim, existing.data())) {
           plan.conflicts.push({ code: 'CODE_RESERVED', message: 'A family/component/item code remains reserved by another identity', path })
           plan.safe_to_commit = false
         }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planRangeUpload, publicFamily, publicComponent, familyKey } from '../src/domain/rangeUpload.js'
-import { coach, contextFixture } from './range-upload-fixtures.mjs'
+import { rosePair, roseColours, coach, contextFixture } from './range-upload-fixtures.mjs'
 const prepare = (input = coach(), ctx = contextFixture()) => planRangeUpload(input, ctx)
 const has = (p, code) => [...p.conflicts, ...p.missing_facts].some(c => c.code === code)
 function existing() {
@@ -107,4 +107,38 @@ test('invalid positive quantities, duplicate codes, path IDs and absent chip dec
 test('finish correction cannot silently detach an unmentioned critical part',()=>{
  const ctx=existing(),p=prepare({mode:'update',range_id:'existing',expected_version:'v1',variants:[{variant_id:'v_0',plating_code:'C'}],dry_run:true},ctx)
  assert.equal(p.safe_to_commit,false);assert.ok(has(p,'COMPONENT_FINISH_MISMATCH'))
+})
+
+test('legacy family is editable by ID, but a third creation or extra inherited row is blocked', () => {
+  const ctx = { ...contextFixture(), products: rosePair(), colors: roseColours.map(code => ({ code })) }
+  const edit = { mode: 'update', range_id: 'standard', expected_version: 'r1', dry_run: true }
+  const ordinary = prepare({ ...edit, family: { description: 'Edited' } }, ctx)
+  assert.equal(ordinary.safe_to_commit, true)
+  assert.equal(ordinary.claim_family, false)
+  assert.deepEqual(ordinary.claim_codes, [])
+  const create = coach()
+  create.family.design_no = '0605'
+  assert.ok(has(prepare(create, ctx), 'FAMILY_EXISTS'))
+  const finish = { brand_code: 'D', plating_code: 'G', crystal_colors: roseColours }
+  const p = prepare({ ...edit, variants: [finish] }, ctx)
+  assert.equal(p.safe_to_commit, true)
+  assert.deepEqual(p.patch.variants[0], ctx.products[0].data.variants[0])
+  assert.deepEqual(p.claim_codes.sort(), ['D0605-001-G', ...roseColours.map(c => 'D0605-001-G' + c)].sort())
+  assert.ok(has(prepare({ ...edit, variants: [{ ...finish, plating_code: 'C' }] }, ctx), 'DUPLICATE_ITEM_CODE'))
+  assert.ok(has(prepare({ ...edit, variants: [finish, finish] }, ctx), 'DUPLICATE_ITEM_CODE'))
+  ctx.products[1].data.variants.push({ brand_code: 'D', plating_code: 'G', crystal_colors: ['BL'] })
+  assert.ok(has(prepare({ ...edit, variants: [finish] }, ctx), 'ITEM_CODE_EXISTS'))
+  ctx.products[1].data.variants.pop()
+  ctx.products[1].data.variants[0].sku = ' d0605-001-gre '
+  assert.ok(has(prepare({ ...edit, variants: [finish] }, ctx), 'ITEM_CODE_EXISTS'))
+})
+
+test('prior shared base never grants a new colour already present on a sibling', () => {
+  const ctx = { ...contextFixture(), products: rosePair(), colors: roseColours.map(code => ({ code })) }
+  ctx.products[0].data.variants[0].crystal_colors = ['RE']
+  const edit = { mode: 'update', range_id: 'standard', expected_version: 'r1', dry_run: true,
+    variants: [{ variant_id: 'legacy_0', crystal_colors: ['RE', 'PI'] }] }
+  assert.ok(has(prepare(edit, ctx), 'ITEM_CODE_EXISTS'))
+  ctx.products[1].data.variants[0].crystal_colors = ['RE']
+  assert.equal(prepare(edit, ctx).safe_to_commit, true)
 })

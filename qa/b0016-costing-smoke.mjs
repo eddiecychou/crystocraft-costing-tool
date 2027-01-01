@@ -18,7 +18,7 @@ const stubs = {
     })
     const unexpected = () => { window.fixture.writes++; throw Error('No writes in smoke test') }
     export { unexpected as updateDoc, unexpected as runTransaction, unexpected as collection,
-      unexpected as getDocs, unexpected as query, unexpected as where, unexpected as limit }
+      unexpected as getDocs, unexpected as getDocsFromServer, unexpected as query, unexpected as where, unexpected as limit }
     export const serverTimestamp = () => 0
   `,
   components: 'export const useComponents = () => ({ components: window.fixture.lib }); export const resolveRef = (r, lib) => lib.find(c => c.id === r.id || c.code === r.code)',

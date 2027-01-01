@@ -19,7 +19,7 @@ const substitutes = {
   'firebase/firestore': `
     const fixture = () => globalThis.rangeCostingFixture
     const unexpected = () => { throw Error('Unexpected catalogue query') }
-    export { unexpected as collection, unexpected as getDocs, unexpected as query,
+    export { unexpected as collection, unexpected as getDocs, unexpected as getDocsFromServer, unexpected as query,
       unexpected as where, unexpected as limit }
     export const doc = (_db, ...path) => path.join('/')
     const snapshot = data => ({ exists: () => data != null, data: () => data })

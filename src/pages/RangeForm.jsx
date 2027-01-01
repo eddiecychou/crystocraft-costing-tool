@@ -14,6 +14,7 @@ import {
   RANGE_BODY_TYPES, designNumber, brandLetter, bodyLetter,
   normGallery, normVideos, normBlogLinks,
 } from '../constants'
+import { sameFirestoreValue } from '../firestoreValue'
 import { persistRangeFamily } from '../rangePersistence'
 import { isQuickRangeEntry, quickRangePayload } from '../rangeQuickEntry'
 import { prepareCatalogueImage } from '../imageResize'
@@ -396,9 +397,7 @@ const PACKING_FIELDS = [
 //   prefix = 1-2 letters: brand (1st) + optional body/type (2nd)
 //   e.g. D0002-001-GC1 (metal) or UA061-231-CC1 (crystal-body, prefix UA)
 function buildSku(designNo, format, v) {
-  const head = `${v.brand_code || ''}${designNo || ''}`
-  const suffix = `${v.plating_code || ''}${v.crystal_code || ''}${v.running_no || ''}`
-  return [head, format || '', suffix].filter(Boolean).join('-')
+  return buildRangeSku({ ...v, design_no: designNo, format })
 }
 
 // Download a range image through the proxy edge function, naming the file after
@@ -426,12 +425,13 @@ function variantsFromDoc(d, fallbackBrand) {
   const docColors = Array.isArray(d.crystal_colors)
     ? d.crystal_colors.map(c => (c || '').toString().trim().toUpperCase()).filter(Boolean) : []
   if (Array.isArray(d.variants) && d.variants.length) {
-    return d.variants.map(v => {
+    return d.variants.map((v, sourceIndex) => {
       const code = v.brand_code || fallbackBrand || 'D'
       const vColors = Array.isArray(v.crystal_colors) && v.crystal_colors.length
         ? v.crystal_colors.map(c => (c || '').toString().trim().toUpperCase()).filter(Boolean)
         : docColors
       return {
+        sourceIndex,
         ...(v.id ? { id: v.id } : {}),
         brand_code: code, brand_name: v.brand_name || BRAND_NAME[code] || '',
         plating_code: v.plating_code || '', plating_name: v.plating_name || '',
@@ -466,6 +466,7 @@ export default function RangeForm() {
   const quickMode = quickDraft && !showMoreFields
 
   // Stable doc id (needed for storage paths) — generated up-front for new docs
+  const loaded = useRef(null)
   const docIdRef = useRef(isNew ? doc(collection(db, 'range_products')).id : routeId)
   const docId = isNew ? docIdRef.current : routeId
 
@@ -646,8 +647,13 @@ export default function RangeForm() {
 
   useEffect(() => {
     if (isNew) return
+    let cancelled = false
+    loaded.current = null
+    setFetching(true)
+    setForm(null)
     setError(''); setDuplicateRangeId(null)
     getDoc(doc(db, 'range_products', routeId)).then(snap => {
+      if (cancelled) return
       if (snap.exists()) {
         const d = snap.data()
         const fallbackBrand = brandLetter(d.design_code) || 'D'
@@ -671,7 +677,7 @@ export default function RangeForm() {
           next.delete('addGalleryUrl'); next.delete('addGalleryCaption')
           setSearchParams(next, { replace: true })
         }
-        setForm({
+        const initial = {
           design_no: d.design_no || designNumber(d.design_code),
           body_code: d.body_code || bodyLetter(d.design_code),
           design_name: d.design_name || '',
@@ -701,10 +707,13 @@ export default function RangeForm() {
           // Plating pool: stored map wins; else seed from legacy per-variant stock.
           plating_stock: d.plating_stock && Object.keys(d.plating_stock).length
             ? { ...d.plating_stock } : derivePlatingStock(vs),
-        })
+        }
+        loaded.current = { id: routeId, data: d, form: { ...initial, gallery: baseGallery } }
+        setForm(initial)
       }
       setFetching(false)
-    }).catch(() => setFetching(false))
+    }).catch(() => { if (!cancelled) setFetching(false) })
+    return () => { cancelled = true }
   }, [routeId, isNew])
 
   const set = field => e => setForm(f => ({ ...f, [field]: e.target.value }))
@@ -919,22 +928,6 @@ export default function RangeForm() {
     if (!form.design_no.trim()) { setError('Design no. (e.g. 0002) is required.'); return }
     if (!form.format_code.trim()) { setError('Product type code (e.g. 001) is required.'); return }
     setSaving(true); setError(''); setDuplicateRangeId(null)
-    // colour_images can be written directly to Firestore from OUTSIDE this
-    // form — by "Approve → usable" itself (promoteColourImage, since bug fix
-    // 2026-08-23) and by the inline invoice/PI/quote picker. This form's own
-    // local state was only a snapshot from page load, so saving straight
-    // from it could silently wipe out anything approved elsewhere in the
-    // meantime — confirmed live: a Save Changes here wiped EVERY colour on
-    // D0002-001, not just the ones just approved. Re-fetch colour_images
-    // fresh right before building the payload so Save Changes can never
-    // regress it, regardless of how stale the rest of this form's state is.
-    let serverColourImages = []
-    if (!isNew) {
-      try {
-        const snap = await getDoc(doc(db, 'range_products', docId))
-        serverColourImages = snap.exists() ? (snap.data().variants || []) : []
-      } catch { /* best effort — falls back to local state below */ }
-    }
     const designNo = form.design_no.trim()
     const format = form.format_code.trim()
     // Body/type = the optional 2nd prefix letter, taken from the variants' prefix.
@@ -984,7 +977,7 @@ export default function RangeForm() {
           .map(code => [code, intNum(form.plating_stock[code])])
           .filter(([, n]) => n != null)
       ),
-      variants: form.variants.map((v, i) => ({
+      variants: form.variants.map(v => ({
         ...(v.id ? { id: v.id } : {}),
         brand_code: v.brand_code.trim(), brand_name: v.brand_name.trim(),
         plating_code: v.plating_code.trim(), plating_name: v.plating_name.trim(),
@@ -998,13 +991,8 @@ export default function RangeForm() {
         packaging: v.packaging.trim(), engraving: v.engraving.trim(), image: v.image.trim(),
         // Selectable crystal colours for this plating — not a SKU/stock dimension.
         crystal_colors: [...new Set((v.crystal_colors || []).map(c => (c || '').trim().toUpperCase()).filter(Boolean))],
-        // "Usable" colour photos — invoice/quote/PI + customer colour picker only,
-        // deliberately never gallery[] (V8.8 Phase 2, see docs/specs/Range_Colour_Preview_Spec.md §P2.1).
-        // Sourced from the server fetch above, NOT local state — see comment
-        // at the top of handleSave for why.
-        colour_images: Object.fromEntries(
-          Object.entries(serverColourImages[i]?.colour_images || v.colour_images || {}).filter(([code, url]) => code && url)
-        ),
+        // Existing approvals come from the live row inside the transaction.
+        colour_images: {},
       })),
       // Per-model crystal mixture recipes (shared across platings):
       // mixcode -> [crystal short-codes]. Drives the catalogue swatch table.
@@ -1012,7 +1000,35 @@ export default function RangeForm() {
       updatedAt: serverTimestamp(),
     }
     try {
-      await persistRangeFamily(db, docId, quickRangePayload(payload, quickDraft), isNew)
+      const original = loaded.current
+      if (!isNew && original?.id === docId) {
+        // Do not materialise form defaults over untouched legacy data (stock,
+        // gallery metadata, BOM, visibility, prices or historical aliases).
+        for (const field of Object.keys(original.form)) {
+          if (['design_no', 'format_code', 'variants'].includes(field)) continue
+          if (sameFirestoreValue(form[field], original.form[field])) delete payload[field]
+        }
+        if (!payload.videos) delete payload.video_url
+        const sameFamily = designNo === original.data.design_no && format === original.data.format_code
+        if (sameFamily && body === original.form.body_code) {
+          delete payload.design_code
+          delete payload.body_code
+          delete payload.body_name
+        }
+        if (sameFamily && sameFirestoreValue(form.variants, original.form.variants)) delete payload.variants
+        else if (sameFamily) {
+          form.variants.forEach((v, i) => {
+            const before = original.form.variants[v.sourceIndex]
+            if (!before) return
+            const stored = original.data.variants[v.sourceIndex]
+            if (sameFirestoreValue(v, before)) payload.variants[i] = stored
+            else if (stored.sku && buildSku(designNo, format, before) === payload.variants[i].sku) payload.variants[i].sku = stored.sku
+          })
+        }
+      }
+      await persistRangeFamily(db, docId, quickRangePayload(payload, quickDraft), isNew, isNew ? undefined : {
+        ...original, sourceRows: form.variants.map(v => v.sourceIndex),
+      })
       setSaving(false)
       navigate(quickDraft ? `/range/${docId}` : '/range')
     } catch (err) { setError(err.message || 'Save failed.'); setDuplicateRangeId(err.existingRangeId || null); setSaving(false) }
