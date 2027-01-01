@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import { validateFirebaseBuildConfig } from './scripts/firebase-build-config.mjs'
 import { fileURLToPath, URL } from 'node:url'
+import { portalAssets } from './scripts/portal-assets.mjs'
 import react from '@vitejs/plugin-react-swc'
 
 export default defineConfig(({ command, mode }) => {
@@ -8,7 +9,7 @@ export default defineConfig(({ command, mode }) => {
     validateFirebaseBuildConfig({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }, mode)
   }
   return {
-  plugins: [react()],
+  plugins: [react(), portalAssets()],
   // `@` → src. Added for the Product Design pages ported in from the
   // standalone Next.js app (V8.16), which import as `@/lib/...`, `@/types/...`,
   // `@/components/...`. Vite/SWC transpiles their .tsx natively (no type-check,

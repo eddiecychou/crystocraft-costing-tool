@@ -8,6 +8,7 @@ import { UiLangContext, isUiLang } from './i18n'
 import Layout from './components/Layout'
 import LoadingBar from './components/LoadingBar'
 import ErrorBoundary from './components/ErrorBoundary'
+import ShopLoading from './customer/ShopLoading'
 import Login from './pages/Login'
 const InvitationClaim = lazy(() => import('./pages/InvitationClaim'))
 const SetPassword = lazy(() => import('./pages/SetPassword'))
@@ -164,8 +165,10 @@ function AppRoutes({ user }) {
   // or change its access from here. See
   // PROJECT-PLAN.md for the incident record.
 
-  if (user === undefined) return <LoadingBar />
-  if (user && profile === undefined) return <LoadingBar />
+  const shopHome = location.pathname === '/shop' || location.pathname === '/shop/'
+  if (user === undefined || (user && profile === undefined)) {
+    return shopHome ? <ShopLoading /> : <LoadingBar />
+  }
 
   const role = !user ? null
     : isAdmin(profile) ? 'admin'
@@ -175,11 +178,7 @@ function AppRoutes({ user }) {
 
   const restricted = <PendingScreen profile={profile} onRetry={retry} />
   return (
-    // Every page is a lazy() chunk now (code-split, 2026-09-02) — one Suspense
-    // boundary here covers the whole route tree; LoadingBar is the same
-    // fallback used while auth/profile resolve, so a chunk fetch looks
-    // identical to a normal load.
-    <Suspense fallback={<LoadingBar />}>
+    <Suspense fallback={shopHome && role === 'customer' ? <ShopLoading /> : <LoadingBar />}>
     <Routes>
       {/* SU-07A — public, unauthenticated pages, reachable regardless of
           sign-in state. Deliberately OUTSIDE the role-gated "/*" catch-all

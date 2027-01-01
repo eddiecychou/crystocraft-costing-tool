@@ -22,35 +22,6 @@
   .buyer-shop .buyer-mast :focus-visible { outline-color: white; }
   .buyer-shop :is(.tag-active,.tag-clickable) { min-height: 36px; }
 
-  /* Bleed to the edges of the page without adding scrollbar width. */
-  .buyer-home .buyer-hero {
-    background: var(--oc-paper);
-    margin-inline: calc(50% - 50vw);
-    display: grid;
-    grid-template-columns: 52% 48%;
-    align-items: center;
-    position: relative;
-  }
-  .buyer-shop:has(.buyer-home) { overflow-x: clip; background-color: #fff; }
-  .buyer-hero picture {
-    position: absolute;
-    inset: 0 45% 0 0;
-    mask-image: linear-gradient(to right, black 67%, transparent);
-  }
-  .buyer-hero picture img { height: 100%; width: 100%; object-fit: cover; object-position: 50% 48%; }
-  .buyer-intro {
-    grid-column: 2;
-    position: relative;
-    max-width: 39rem;
-    padding: clamp(3rem, 6vw, 6rem) 5vw clamp(3rem, 6vw, 6rem) 0;
-    min-width: 0;
-  }
-  .buyer-intro .eyebrow { display: flex; align-items: center; gap: .875rem; overflow-wrap: anywhere; }
-  .buyer-intro .eyebrow::before { content: ''; width: 2rem; flex: none; height: 1px; background: currentColor; }
-  .buyer-intro h1 { font-size: clamp(2.125rem, 4.25vw, 3.85rem); letter-spacing: -.031em; line-height: 1.1; margin: 1.1rem 0; }
-  .buyer-intro em { display: block; font-size: .84em; color: var(--oc-blue); letter-spacing: -.026em; }
-  .buyer-summary { font-size: clamp(1rem, 1.18vw, 1.125rem); line-height: 1.52; max-width: 30em; text-wrap: pretty; color: #434449; }
-  .buyer-intro .btn-primary { margin-top: 1.5rem; min-height: 50px; gap: 1rem; }
   .buyer-home > section:not(.buyer-hero) { padding-block: clamp(2.5rem, 4vw, 4.5rem); }
   .buyer-home > section > h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); }
   .buyer-home .mosaic-tile h3 { font-size: 1.45rem; }
@@ -63,16 +34,6 @@
     .buyer-shop .buyer-downloads .btn-secondary { flex: 1 0 auto; }
     .buyer-shop .buyer-downloads label { min-height: 32px; }
     .buyer-shop .input { font-size: 1rem; }
-    .buyer-home .buyer-hero { display: block; }
-    .buyer-hero picture {
-      display: block;
-      position: static;
-      height: clamp(200px, 60vw, 340px);
-      mask-image: linear-gradient(black 68%, transparent);
-    }
-    .buyer-intro { padding: 0 1.25rem 2rem; margin-inline: auto; }
-    .buyer-intro h1 { font-size: clamp(2rem, 9.5vw, 3rem); margin: .75rem 0; }
-    .buyer-intro .btn-primary { min-height: 46px; font-size: .8rem; letter-spacing: .06em; margin-top: 1.15rem; }
   }
 }
 

@@ -116,8 +116,16 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       interrupted = true
       await page.reload({ waitUntil: 'domcontentloaded' })
     }
+    if (role === 'customer' && !cold) {
+      await page.locator('.buyer-checking').waitFor()
+      assert.equal(await page.locator('a, button, .buyer-home, .buyer-shop, .homepage-products').count(), 0)
+      assert.ok(await page.locator('.buyer-hero').evaluate(el => !!window.getComputedStyle(el).getPropertyValue('--oc-deep')))
+      assert.ok(!await page.getByText(company, { exact: false }).count())
+      assert.ok(!await page.getByText(email, { exact: false }).count())
+    }
     await retry.or(home).or(page.getByText('Awaiting approval', { exact: true })).first().waitFor()
     assert.ok(await retry.isVisible(), role + ' must show the recoverable connection state')
+    assert.equal(await page.locator('.buyer-checking').count(), 0, 'Recovery must replace the public shell')
     assert.ok(dropped > 0, role + ' never lost the Firestore connection')
     assert.equal(await home.count(), 0, role + ' admitted on cache alone')
     assert.equal(await page.locator('.homepage-products a').count(), 0, 'Cached previews must wait for live approval')
@@ -156,6 +164,21 @@ async function verify(browser, origin, { role, width, modules = [], cold = false
       await page.waitForURL(origin + '/login')
       await page.locator('input[type=email]').waitFor()
       assert.equal(await page.evaluate(hasPreviews), false, 'Signing out must discard cached thumbnails')
+
+      // A previously approved session must not make the public shell a way
+      // back into the catalogue if access changes before the next sign-in.
+      const requests = catalogue.length
+      const status = cold ? 'pending' : 'suspended'
+      const blocked = page.getByText(cold ? 'Awaiting approval' : 'Account suspended', { exact: true })
+      await ref.update({ status })
+      await page.locator('input[type=email]').fill(email)
+      await page.locator('input[type=password]').fill(password)
+      await page.locator('form button[type=submit]').click()
+      await blocked.waitFor()
+      await page.goto(origin + '/shop')
+      await blocked.waitFor()
+      assert.equal(await page.locator('.buyer-checking, .buyer-shop, .buyer-home').count(), 0)
+      assert.equal(catalogue.length, requests, status + ' buyer requested catalogue data')
     }
     assert.deepEqual(errors, [])
     console.log('PASS', role, width, 'fresh login, interruption, automatic recovery and refresh')

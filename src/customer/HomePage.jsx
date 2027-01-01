@@ -15,7 +15,7 @@ import { useCart, useFavourites } from './store'
 
 import { loadProposal } from '../customerProposal'
 import ProposalInviteCard from './ProposalInviteCard'
-import { homeHero } from './homeHero'
+import CollectionHero from './CollectionHero'
 import pillarFigurine from '../assets/customer/pillar-figurine.webp'
 import pillarCorporate from '../assets/customer/pillar-corporate.webp'
 import pillarCrystal from '../assets/customer/pillar-crystal.webp'
@@ -230,22 +230,11 @@ export default function HomePage({ profile }) {
   return (
     <div className="buyer-home">
       <PinnedUpdate />
-      <section className="buyer-hero -mt-6">
-        <picture>
-          <source media={homeHero.mobileQuery} srcSet={homeHero.mobile} />
-          <img src={homeHero.desktop} alt="" width="1200" height="900" fetchpriority="high" />
-        </picture>
-        <div className="buyer-intro">
-          <p className="eyebrow break-words">
-            {profile?.company_name ? `Welcome back, ${profile.company_name}` : 'Welcome back'}
-          </p>
-          <h1>{heroContent.heading} <em>{heroContent.emphasis}</em></h1>
-          <p className="buyer-summary">{heroContent.supporting}</p>
-          <Link to={heroCta.to} className="btn-primary">
-            {heroCta.label} <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
-      </section>
+      <CollectionHero eyebrow={profile?.company_name ? `Welcome back, ${profile.company_name}` : 'Welcome back'}>
+        <Link to={heroCta.to} className="btn-primary">
+          {heroCta.label} <ArrowRight size={18} aria-hidden="true" />
+        </Link>
+      </CollectionHero>
 
       {/* One section rhythm across the whole page (UI-POLISH §4.1): every
           band is `py-16 md:py-24` (V3 — the landing-page band; list/detail

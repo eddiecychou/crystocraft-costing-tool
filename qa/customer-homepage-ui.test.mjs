@@ -687,3 +687,39 @@ test('a hung homepage cannot starve brand discovery, delay a proposal or leak re
   assert.equal(window.navBrand,false)
   assert.doesNotMatch(document.body.textContent,/Your proposal is ready|Explore your curated brand collection/)
 })
+
+test('shop startup hints cover only static dependencies on the exact homepage', async () => {
+  const { portalAssets } = await import('../scripts/portal-assets.mjs')
+  const chunk = (name, imports = [], extra = {}) => ({
+    type: 'chunk', fileName: 'assets/' + name + '-abcD1234.js',
+    facadeModuleId: '/repo/src/customer/' + name + '.jsx', imports, ...extra,
+  })
+  const entry = chunk('index', [], { isEntry: true })
+  const detail = chunk('CorporateDetail')
+  const shared = chunk('ProductMedia', [entry.fileName])
+  const home = chunk('HomePage', [shared.fileName])
+  const style = 'assets/Storefront-12345678.css'
+  const shop = chunk('Storefront', [shared.fileName], {
+    dynamicImports: [detail.fileName], viteMetadata: { importedCss: new Set([style]) },
+  })
+  const bundle = Object.fromEntries([entry, detail, shared, home, shop].map(c => [c.fileName, c]))
+  const [script] = portalAssets().transformIndexHtml.handler('', { bundle })
+  for (const path of ['/shop', '/shop/?a=1', '/shop/invoice/123', '/login', '/dashboard', '/shop/corporate']) {
+    const dom = new JSDOM('', { url: 'https://fictional.invalid' + path, runScripts: 'outside-only' })
+    dom.window.eval(script.children)
+    const links = [...dom.window.document.head.querySelectorAll('link')]
+    assert.deepEqual(links.map(link => link.getAttribute('href')), ['/shop', '/shop/?a=1'].includes(path)
+      ? [home.fileName, shared.fileName, shop.fileName, style].map(name => '/' + name) : [])
+    assert.ok(links.every(link => link.rel === (link.href.endsWith('.css') ? 'preload' : 'modulepreload')))
+    dom.window.close()
+  }
+})
+
+test('immutable headers are exact, limited to emitted fingerprinted static assets', async () => {
+  const { assetHeaders } = await import('../scripts/portal-assets.mjs')
+  const files = ['assets/index-G_j-iD56.js', 'assets/Storefront-12345678.css', 'assets/hero-AbCD12xy.webp']
+  const skipped = ['index.html', 'assets/image.webp', 'assets/index.js', 'assets/app-12345678.js.map',
+    'assets/admin-12345678.json', 'api/customer-catalogue', 'assets/*.js', 'shop', 'private/file-12345678.png']
+  assert.equal(assetHeaders(Object.fromEntries([...files, ...skipped].map(file => [file, {}]))),
+    files.sort().map(file => '/' + file + '\n  Cache-Control: public, max-age=31536000, immutable\n').join(''))
+})
