@@ -131,6 +131,9 @@ test('active products use the saved carton quantity and leave unknown quantities
     product({id:'unknown',design_no:'0027',packing:{pcs_per_carton:''}}),
     product({id:'invalid',design_no:'0028',packing:{pcs_per_carton:'2.5'}})]))
   assert.equal(ws.getCell('H5').value,48)
+  assert.equal(ws.getCell('G5').alignment.horizontal,'right')
+  assert.ok(ws.getColumn('H').width>=19)
+  for(const ref of ['H4','H5','H6','H7'])assert.equal(ws.getCell(ref).alignment.horizontal,'center')
   for(const row of [6,7])assert.equal(ws.getCell(row,8).value,null)
   for(const row of [5,6,7])assert.equal(ws.getCell(row,9).value,'Active')
 })
@@ -337,6 +340,8 @@ test('portal Excel click exports only filtered approved buyer data, including al
       products:[{id:'a',variants:[variant({customer_price_usd:4.25,cost:'PRIVATE'})],packing:{pcs_per_carton:24}}]})
     assert.equal(wb.worksheets[0].getCell('G5').value,4.25)
     assert.equal(wb.worksheets[0].getCell('H5').value,24)
+    assert.equal(wb.worksheets[0].getCell('G5').alignment.horizontal,'right')
+    for(const ref of ['H4','H5'])assert.equal(wb.worksheets[0].getCell(ref).alignment.horizontal,'center')
     assert.match(wb.worksheets[0].getCell('F5').value,/Rose/)
     assert.ok(wb.getWorksheet('Code guide'))
   } finally {await act(async()=>root.unmount())}

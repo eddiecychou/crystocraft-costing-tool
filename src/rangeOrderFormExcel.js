@@ -58,9 +58,10 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
   wb.creator='Crystocraft';wb.title=title+' — Price List';wb.created=new Date(model.generatedAt)
   const ws=wb.addWorksheet('Price list'),guide=corporate?null:wb.addWorksheet('Code guide')
   const columns=corporate ? giftColumns(model.rows,model.currency) : null
-  const widths=corporate?columns.map(([,width])=>width):[12,30,20,18,18,48,19,15,21]
+  const widths=corporate?columns.map(([,width])=>width):[12,30,20,18,18,48,19,19,21]
   const priceColumn=corporate?columns.findIndex(([,,key])=>key==='price'):6
-  const leadColumn=columns?.findIndex(([,,key])=>key==='leadDays')
+  // Centre the carton count so it stays distinct from the right-aligned unit price.
+  const centeredColumn=corporate?columns.findIndex(([,,key])=>key==='leadDays'):7
   const lastColumn=ws.getColumn(widths.length).letter
   const colorNames=new Map(model.colors.map(c=>[c.code,c.name]))
   widths.forEach((width,i)=>{ws.getColumn(i+1).width=width})
@@ -89,7 +90,7 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
   const headers=corporate?columns.map(([label])=>label):['Photo','Product','Code','Size','Plating','Crystal options available',`Unit price (${model.currency})`,'Pieces per carton','Stock status']
   headers.forEach((label,i)=>{
     const c=set(ws,HEADER,i+1,label,{bold:true})
-    if(i===leadColumn)c.alignment.horizontal='center'
+    if(i===centeredColumn)c.alignment.horizontal='center'
     c.font.color={argb:C.white};c.fill=fill(C.brand)
   })
   ws.getRow(HEADER).height=32
@@ -118,7 +119,7 @@ export async function buildRangeOrderWorkbook(model, {images=new Map()}={}) {
           cell.alignment.horizontal='right'
           cell.numFmt='#,##0'
         }
-        if(i===leadColumn)cell.alignment.horizontal='center'
+        if(i===centeredColumn)cell.alignment.horizontal='center'
         cell.fill=fill(index%2?C.alt:C.white);cell.border={bottom:{style:'hair',color:{argb:C.border}}}
         if(value!=null)rowHeight=Math.max(rowHeight,height(value,widths[i]-2))
       }
