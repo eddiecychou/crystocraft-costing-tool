@@ -31,7 +31,7 @@ function InvoiceHistory() {
       <div>
         <button type="button" onClick={() => setInvoicesOpen(v => !v)}
                 aria-expanded={invoicesOpen}
-                className="w-full flex items-center justify-between mb-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+                className="w-full min-h-11 flex items-center justify-between mb-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
           <h2 className="eyebrow text-bronze">Sales Invoice History</h2>
           {invoicesOpen ? <ChevronUp size={16} className="text-ink-60" /> : <ChevronDown size={16} className="text-ink-60" />}
         </button>

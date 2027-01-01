@@ -187,7 +187,7 @@ export default function Products() {
             <option value="">All categories</option>
             {groups.map(g => <option key={g.id} value={g.label}>{g.label}</option>)}
           </select>
-          <select className="input flex-1 sm:flex-none sm:w-auto" value={filterStatus} onChange={e => { setFilterStatus(e.target.value); sessionStorage.setItem('pf-status', e.target.value) }}>
+          <select aria-label="Product status" className="input flex-1 sm:flex-none sm:w-auto" value={filterStatus} onChange={e => { setFilterStatus(e.target.value); sessionStorage.setItem('pf-status', e.target.value) }}>
             <option value="">All statuses</option>
             {PRODUCT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
@@ -298,12 +298,12 @@ function ProductCard({ product: p, coverage, title, category, label, secondary }
       </div>}
       <div className={label ? "px-3 py-2 flex flex-col gap-1" : "p-4 flex flex-col gap-1 flex-1"}>
         {title && !secondary && <>
-          <h3 className="text-ink text-sm leading-tight">{title}</h3>
+          <h2 className="text-ink text-sm leading-tight">{title}</h2>
           <p className="text-xs text-ink-60 mb-2">{category}</p>
         </>}
         <div className="flex items-start justify-between gap-2">
           {label ? <span className="text-brand-600 text-sm break-words min-w-0" title={p.name}>{label} →</span>
-            : <h3 className="text-ink text-sm leading-tight">{p.name}</h3>}
+            : <h2 className="text-ink text-sm leading-tight">{p.name}</h2>}
           <span className={`badge-${status.value} shrink-0`}>{status.label}</span>
         </div>
         {!label && <p className="text-xs text-ink-60">{category}</p>}

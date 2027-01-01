@@ -92,10 +92,10 @@ export default function CustomerAccounts({ embedded = false, selectedTab, onTabC
       <div className="overflow-x-auto overflow-y-hidden mb-4">
         <div className="inline-flex rounded-none border border-ivory-dark overflow-hidden">
           {tabs.map(t => (
-            <button key={t.v} onClick={() => setTab(t.v)}
+            <button key={t.v} aria-pressed={tab === t.v} onClick={() => setTab(t.v)}
               className={`px-3 py-1.5 text-sm border-l first:border-l-0 border-ivory-dark transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0
  ${tab === t.v ? 'bg-ink text-white' : 'bg-white text-ink-70 hover:bg-ivory-dark'}`}>
-              <t.Icon size={14} /> {t.label} <span className="opacity-60">{t.n}</span>
+              <t.Icon size={14} /> {t.label} <span>{t.n}</span>
             </button>
           ))}
         </div>

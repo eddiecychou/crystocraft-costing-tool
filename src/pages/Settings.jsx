@@ -432,7 +432,7 @@ function ExchangeRatesPanel() {
     || PORTAL_ONLY_CURRENCIES.some(c => String(portalRates[c] ?? '') !== String(savedPortalRates[c] ?? ''))
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl">
+    <div className="rate-settings p-4 md:p-6 max-w-2xl">
       <div className="card p-5 mb-4">
         <div className="flex items-center justify-between mb-1">
           <h2 className="text-sm text-ink-80">Exchange Rates to HKD</h2>
@@ -448,9 +448,9 @@ function ExchangeRatesPanel() {
         <div className="space-y-3">
           {CURRENCIES.map(cur => (
             <div key={cur} className="flex items-center gap-3">
-              <label className="w-28 text-sm text-ink-70 shrink-0">{LABELS[cur]}</label>
+              <label htmlFor={`rate-${cur}`} className="w-28 text-sm text-ink-70 shrink-0">{LABELS[cur]}</label>
               <div className="relative flex-1">
-                <input type="number" step="0.0001" min="0" className="input pr-16 text-right tabular-nums"
+                <input id={`rate-${cur}`} type="number" step="0.0001" min="0" className="input pr-16 text-right tabular-nums"
                   value={rates[cur]} onChange={e => setRates(r => ({ ...r, [cur]: e.target.value }))} />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-60 pointer-events-none">HKD</span>
               </div>
@@ -473,9 +473,9 @@ function ExchangeRatesPanel() {
           <div className="space-y-3">
             {PORTAL_ONLY_CURRENCIES.map(cur => (
               <div key={cur} className="flex items-center gap-3">
-                <label className="w-28 text-sm text-ink-70 shrink-0">{LABELS[cur]}</label>
+                <label htmlFor={`rate-${cur}`} className="w-28 text-sm text-ink-70 shrink-0">{LABELS[cur]}</label>
                 <div className="relative flex-1">
-                  <input type="number" step="0.0001" min="0" placeholder="no rate — prices show “—”"
+                  <input id={`rate-${cur}`} type="number" step="0.0001" min="0" placeholder="no rate — prices show “—”"
                     className="input pr-16 text-right tabular-nums"
                     value={portalRates[cur] ?? ''}
                     onChange={e => setPortalRates(p => ({ ...p, [cur]: e.target.value }))} />

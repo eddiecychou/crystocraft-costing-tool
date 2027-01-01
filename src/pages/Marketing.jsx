@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Catalogues from './Catalogues'
 import BlogGenerator from './BlogGenerator'
@@ -41,6 +41,27 @@ export default function Marketing() {
     setTab(tabs.some(t => t.v === requestedTab) ? requestedTab : 'drafts')
   }, [requestedTab, role])
 
+  // A deep link can open a tab beyond the first screen. Scroll only this strip.
+  const activeTab = useRef(null)
+  useLayoutEffect(() => {
+    const button = activeTab.current
+    if (!button) return
+    const strip = button.parentElement
+    const reveal = () => {
+      const item = button.getBoundingClientRect()
+      const bounds = strip.getBoundingClientRect()
+      if (item.left < bounds.left || item.right > bounds.right) {
+        strip.scrollLeft += item.left - bounds.left + (item.width - bounds.width) / 2
+      }
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [tab, role])
+
   function selectTab(nextTab) {
     setTab(nextTab)
     const next = new URLSearchParams(searchParams)
@@ -53,10 +74,10 @@ export default function Marketing() {
     <div>
       <div className="px-4 md:px-6 pt-4 md:pt-6 pb-0 border-b border-ivory-dark">
         <h1 className="text-xl md:text-2xl mb-4">Marketing</h1>
-        <div className="flex gap-0 overflow-x-auto overflow-y-hidden whitespace-nowrap">
+        <div role="group" aria-label="Marketing sections" className="marketing-sections flex overflow-x-auto overflow-y-hidden whitespace-nowrap">
           {tabs.map(t => (
-            <button key={t.v} onClick={() => selectTab(t.v)}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px shrink-0 ${
+            <button key={t.v} ref={tab === t.v ? activeTab : null} aria-pressed={tab === t.v} onClick={() => selectTab(t.v)}
+              className={`min-h-11 px-4 py-2 text-sm font-medium border-b-2 focus-visible:outline-offset-[-3px] transition-colors -mb-px shrink-0 ${
  tab === t.v ? 'border-brand-600 text-brand-600' : 'border-transparent text-ink-60 hover:text-ink'
               }`}>
               {t.label}

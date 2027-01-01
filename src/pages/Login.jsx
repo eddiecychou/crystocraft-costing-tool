@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
 import { auth, db } from '../firebase'
@@ -191,8 +191,8 @@ export default function Login() {
           <Field label="Company name" value={company} onChange={setCompany} autoComplete="organization" required />
           <Field label="Your name" value={contact} onChange={setContact} autoComplete="name" />
           <div>
-            <label className="label">Preferred currency</label>
-            <select className="input" value={currency} onChange={e => setCurrency(e.target.value)}>
+            <label className="label" htmlFor="preferred-currency">Preferred currency</label>
+            <select id="preferred-currency" className="input" value={currency} onChange={e => setCurrency(e.target.value)}>
               {CUSTOMER_CURRENCIES.map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -210,9 +210,10 @@ export default function Login() {
 
   return (
     <Shell>
+      <h1 className="sr-only">{mode === 'signin' ? 'Sign in to Crystocraft' : 'Create a Crystocraft account'}</h1>
       <div className="flex rounded-none overflow-hidden border border-ivory-dark mb-6">
         {['signin', 'signup'].map(m => (
-          <button key={m} onClick={() => switchMode(m)}
+          <button key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}
             className={`flex-1 py-2 text-sm font-medium transition-colors ${
  mode === m ? 'bg-ink text-white' : 'bg-white text-ink-70 hover:bg-ivory-dark'}`}>
             {m === 'signin' ? 'Sign in' : 'Create account'}
@@ -250,8 +251,8 @@ export default function Login() {
           <Field label="Your name" value={contact} onChange={setContact} autoComplete="name" required />
           <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" required />
           <div>
-            <label className="label">Preferred currency</label>
-            <select className="input" value={currency} onChange={e => setCurrency(e.target.value)}>
+            <label className="label" htmlFor="preferred-currency">Preferred currency</label>
+            <select id="preferred-currency" className="input" value={currency} onChange={e => setCurrency(e.target.value)}>
               {CUSTOMER_CURRENCIES.map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -302,10 +303,11 @@ function Shell({ children }) {
 }
 
 function Field({ label, type = 'text', value, onChange, ...rest }) {
+  const id = useId()
   return (
     <div>
-      <label className="label">{label}</label>
-      <input type={type} className="input" value={value} onChange={e => onChange(e.target.value)} {...rest} />
+      <label className="label" htmlFor={id}>{label}</label>
+      <input id={id} type={type} className="input" value={value} onChange={e => onChange(e.target.value)} {...rest} />
     </div>
   )
 }

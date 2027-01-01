@@ -289,19 +289,19 @@ export default function FrontPageConfig({ embedded = false }) {
                     <PairingBadge card={cards[i]} />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button type="button" onClick={() => move(i, i - 1)} disabled={saving || i === 0}
-                        className="p-1 rounded-none border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move earlier">
+                        className="inline-flex items-center justify-center size-11 md:size-8 border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move earlier">
                         <ChevronUp size={13} />
                       </button>
                       <button type="button" onClick={() => move(i, i + 1)} disabled={saving || i === items.length - 1}
-                        className="p-1 rounded-none border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move later">
+                        className="inline-flex items-center justify-center size-11 md:size-8 border border-ivory-dark text-ink-60 hover:text-ink disabled:opacity-30" title="Move later">
                         <ChevronDown size={13} />
                       </button>
                       <button type="button" disabled={saving} onClick={() => setPickerFor(it)}
-                        className="inline-flex min-h-9 items-center gap-1.5 px-2 border border-warm-grey text-xs text-brand-600 hover:bg-ivory">
+                        className="inline-flex min-h-11 md:min-h-9 items-center gap-1.5 px-2 border border-warm-grey text-xs text-brand-600 hover:bg-ivory">
                         <ImageIcon size={15} aria-hidden="true" /> Change image
                       </button>
                       <button type="button" disabled={saving} onClick={() => setConfirmRemove(it.id)}
-                        className="p-1 rounded-none border border-ivory-dark text-ink-60 hover:text-red-600 ml-auto" title="Remove">
+                        className="inline-flex items-center justify-center size-11 md:size-8 border border-ivory-dark text-ink-60 hover:text-red-600 ml-auto" title="Remove">
                         <Trash2 size={13} />
                       </button>
                     </div>

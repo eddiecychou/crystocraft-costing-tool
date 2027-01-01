@@ -257,7 +257,7 @@ export default function FigurineDetail({ profile }) {
                 const soldOut = isLastStock && vStock != null && vStock <= 0
                 if (soldOut) return null   // hide sold-out platings for last-stock
                 return (
-                  <button key={i} type="button" onClick={() => pickFinish(i)}
+                  <button key={i} type="button" aria-pressed={sel} onClick={() => pickFinish(i)}
                     className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-sm text-left transition-colors ${sel ? 'bg-brand-50' : 'hover:bg-ivory'}`}>
                     <span className="flex items-center gap-2 min-w-0">
                       <span className={`w-3.5 h-3.5 rounded-full border shrink-0 ${sel ? 'border-brand-500 bg-brand-500' : 'border-ink-60'}`}>
@@ -332,7 +332,7 @@ export default function FigurineDetail({ profile }) {
                 </div>
               )}
               {!inCart && <>
-              {effectiveMode === 'mto' && !positiveWhole(ppc) && <p className="text-xs text-amber-700">Carton size needs confirmation. Please contact us for packing details.</p>}
+              {effectiveMode === 'mto' && !positiveWhole(ppc) && <p className="text-xs text-amber-800">Carton size needs confirmation. Please contact us for packing details.</p>}
               <p className="label mb-1.5">
                 {effectiveMode === 'stock'
                   ? <>Quantity <span className="normal-case text-ink-60">· pcs{isLastStock && Number.isFinite(maxPcs) ? ` (max ${maxPcs})` : (isConcept || isRetired) ? ' · optional' : ''}</span></>
@@ -344,9 +344,9 @@ export default function FigurineDetail({ profile }) {
                     <>
                       <button type="button" onClick={() => setStockPcs(n => Math.max(1, n - 1))}
                         className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-ivory text-ink-70" aria-label="Decrease"><Minus size={14} /></button>
-                      <input type="number" min="1" max={Number.isFinite(maxPcs) && maxPcs > 0 ? maxPcs : undefined} value={stockPcs}
+                      <input aria-label="Quantity in pieces" type="number" min="1" max={Number.isFinite(maxPcs) && maxPcs > 0 ? maxPcs : undefined} value={stockPcs}
                         onChange={e => setStockPcs(Math.min(maxPcs, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
-                        className="w-16 text-center text-sm py-2 outline-none border-x border-ivory-dark" />
+                        className="w-16 text-center text-base md:text-sm py-2 focus-visible:outline-offset-[-2px] border-x border-ivory-dark" />
                       <button type="button" onClick={() => setStockPcs(n => Math.min(maxPcs, n + 1))}
                         className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-ivory text-ink-70" aria-label="Increase"><Plus size={14} /></button>
                     </>
@@ -354,9 +354,9 @@ export default function FigurineDetail({ profile }) {
                     <>
                       <button type="button" onClick={() => setCartons(c => Math.max(1, c - 1))}
                         className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-ivory text-ink-70" aria-label="Decrease"><Minus size={14} /></button>
-                      <input type="number" min="1" value={cartons}
+                      <input aria-label="Quantity in cartons" type="number" min="1" value={cartons}
                         onChange={e => setCartons(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                        className="w-14 text-center text-sm py-2 outline-none border-x border-ivory-dark" />
+                        className="w-14 text-center text-base md:text-sm py-2 focus-visible:outline-offset-[-2px] border-x border-ivory-dark" />
                       <button type="button" onClick={() => setCartons(c => c + 1)}
                         className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-ivory text-ink-70" aria-label="Increase"><Plus size={14} /></button>
                     </>
@@ -389,7 +389,7 @@ export default function FigurineDetail({ profile }) {
               {effectiveMode === 'mto' && (moq > 0 || fmtMoq > 0) && (
                 <div className="text-xs mt-1.5">
                   {/* Concise headline — the numbers customers scan for */}
-                  <p className={belowMoq || belowFormatMoq ? 'text-amber-700' : 'text-ink-60'}>
+                  <p className={belowMoq || belowFormatMoq ? 'text-amber-800' : 'text-ink-60'}>
                     Made to order
                     {moq > 0 && <> · min <span className="font-medium">{moq.toLocaleString()}</span>/design</>}
                     {fmtMoq > 0 && <> · {fmtLabel} min <span className="font-medium">{fmtMoq.toLocaleString()}</span> (shared)</>}

@@ -37,6 +37,7 @@ export default function FavouritesPage({ profile }) {
     return (
       <div className="text-center py-16">
         <Heart size={30} className="mx-auto text-platinum mb-3" />
+        <h1 className="sr-only">Favourites</h1>
         <p className="eyebrow text-ink-60 mb-1.5">Nothing saved yet</p>
         <p className="text-sm text-ink-60">Tap the heart on any product to save it here.</p>
         <Link to="/shop/figurine" className="text-brand-600 text-sm mt-3 inline-block">Browse the catalogue</Link>
@@ -61,7 +62,7 @@ export default function FavouritesPage({ profile }) {
                   : <Icon size={28} className="text-platinum" />}
               </Link>
               <div className="p-3 flex flex-col gap-1 flex-1">
-                <Link to={to}><h3 className="text-sm leading-tight text-ink line-clamp-2 hover:text-brand-600">{it.name}</h3></Link>
+                <Link to={to}><h2 className="text-sm leading-tight text-ink line-clamp-2 hover:text-brand-600">{it.name}</h2></Link>
                 {it.code && <p className="text-xs text-ink-60 font-mono">{it.code}</p>}
                 <div className="mt-auto pt-2 flex items-center gap-2">
                   {inCart ? (

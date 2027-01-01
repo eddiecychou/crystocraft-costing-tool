@@ -229,7 +229,7 @@ export default function FigurineShop({ profile }) {
                   className="absolute top-1.5 right-1.5" />
               </div>
               <div className="p-3 flex flex-col gap-1 flex-1">
-                <h3 className="text-sm leading-tight text-ink line-clamp-2" title={s.name}>{s.name}</h3>
+                <h2 className="text-sm leading-tight text-ink line-clamp-2" title={s.name}>{s.name}</h2>
                 <p className="text-xs text-ink-60">
                   <span className="font-mono">{s.code}</span>{s.size ? ` · ${s.size}` : ''}
                 </p>

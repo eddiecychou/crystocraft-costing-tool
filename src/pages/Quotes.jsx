@@ -90,7 +90,7 @@ export default function Quotes() {
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
-        <select className="input w-36" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+        <select aria-label="Quotation status" className="input w-36" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
           <option value="sent">Sent</option>

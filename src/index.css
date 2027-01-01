@@ -511,7 +511,15 @@
   .oc-auth .border-ivory-dark { border-color: var(--oc-line); }
   .oc-auth button:not(.absolute) { min-height: 44px; }
   @media (max-width: 767px) {
-    .oc-auth .input { font-size: 16px; }
+    .oc-admin .marketing-sections {
+      scroll-padding-inline: 1rem;
+      mask-image: linear-gradient(to right, transparent, black 1rem, black calc(100% - 1rem), transparent);
+    }
+    /* Keep small-screen editing readable without disabling browser zoom. */
+    .oc-auth .input,
+    .oc-admin :is(.range-editor,.rate-settings) :is(input.input,select.input,textarea.input) {
+      font-size: 16px;
+    }
   }
 
   .oc-admin > aside,

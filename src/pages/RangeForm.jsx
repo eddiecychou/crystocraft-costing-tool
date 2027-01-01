@@ -238,7 +238,7 @@ function VariantColourPreview({ docId, index, variant, libColors, onPromote, onA
         <p className="text-2xs text-ink-60">Add an image to this variation first.</p>
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <select className="input text-xs py-1 flex-1 min-w-[9rem]" value={target} onChange={e => setTarget(e.target.value)}>
+          <select aria-label="Crystal photo colour" className="input text-xs py-1 flex-1 min-w-[9rem]" value={target} onChange={e => setTarget(e.target.value)}>
             <option value="">Target crystal colour…</option>
             {libColors.map(c => <option key={c.code} value={c.code}>{c.name || c.code} ({c.code})</option>)}
           </select>
@@ -1058,7 +1058,7 @@ export default function RangeForm() {
   }, libComponents, prodDefaults)
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl">
+    <div className="range-editor p-4 md:p-6 max-w-3xl">
       <div className="flex items-center justify-between mb-4">
         <div>
           <p className="eyebrow mb-1">Crystocraft Range {productCode && `· ${productCode}`}</p>
@@ -1128,8 +1128,8 @@ export default function RangeForm() {
               </datalist>
             </div>
             <div>
-              <label className="label">Status</label>
-              <select className="input" disabled={quickDraft} value={form.status} onChange={set('status')}>
+              <label className="label" htmlFor="range-status">Status</label>
+              <select id="range-status" className="input" disabled={quickDraft} value={form.status} onChange={set('status')}>
                 {RANGE_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
@@ -1216,7 +1216,7 @@ export default function RangeForm() {
               <div className="flex gap-2 mt-1.5">
                 <input className="input text-sm flex-1 min-w-0" placeholder="Search code, name, supplier…"
                        value={compSearch} onChange={e => setCompSearch(e.target.value)} />
-                <select className="input text-sm w-auto shrink-0" value={compCat} onChange={e => setCompCat(e.target.value)}>
+                <select aria-label="Component category" className="input text-sm w-auto shrink-0" value={compCat} onChange={e => setCompCat(e.target.value)}>
                   <option value="">All categories</option>
                   {compCats.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
@@ -1695,8 +1695,8 @@ export default function RangeForm() {
                           <input className="input text-xs font-mono" value={v.running_no} onChange={setVariant(i, 'running_no')} placeholder="(opt.)" />
                         </div>
                         <div className={quickDraft ? 'hidden' : ''}>
-                          <label className="label">WS Price USD</label>
-                          <input className="input text-xs" type="number" step="0.01" value={v.ws_price_usd} onChange={setVariant(i, 'ws_price_usd')} />
+                          <label className="label" htmlFor={`range-price-${i}`}>WS Price USD<span className="sr-only"> for {v.plating_name || v.plating_code || `variation ${i + 1}`} {sku}</span></label>
+                          <input id={`range-price-${i}`} className="input text-xs" type="number" step="0.01" value={v.ws_price_usd} onChange={setVariant(i, 'ws_price_usd')} />
                         </div>
                         <div className={quickMode ? 'hidden' : ''}>
                           <label className="label">Packaging</label>

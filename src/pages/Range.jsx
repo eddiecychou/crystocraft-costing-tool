@@ -319,10 +319,10 @@ export default function Range() {
           { v: 'all', label: 'All' },
           ...RANGE_STATUSES.map(s => ({ v: s.value, label: s.label })),
         ].map(t => (
-          <button key={t.v} onClick={() => { setStatus(t.v); sessionStorage.setItem('rf-status', t.v) }}
+          <button key={t.v} aria-pressed={status === t.v} onClick={() => { setStatus(t.v); sessionStorage.setItem('rf-status', t.v) }}
                   className={`px-3 py-1.5 text-sm border-l first:border-l-0 border-ivory-dark transition-colors
  ${status === t.v ? 'bg-ink text-white' : 'bg-white text-ink-70 hover:bg-ivory-dark'}`}>
-            {t.label} <span className="opacity-60">{statusCounts[t.v]}</span>
+            {t.label} <span>{statusCounts[t.v]}</span>
           </button>
         ))}
       </div>
@@ -332,11 +332,11 @@ export default function Range() {
         <input type="text" placeholder="Search name, code or SKU…" className="input w-full sm:flex-1 sm:min-w-0"
                value={search} onChange={e => { setSearch(e.target.value); sessionStorage.setItem('rf-search', e.target.value) }} />
         <div className="flex gap-2">
-          <select className="input flex-1 sm:flex-none sm:w-auto min-w-0" value={ptype} onChange={e => { setPtype(e.target.value); sessionStorage.setItem('rf-ptype', e.target.value) }}>
+          <select aria-label="Product category" className="input flex-1 sm:flex-none sm:w-auto min-w-0" value={ptype} onChange={e => { setPtype(e.target.value); sessionStorage.setItem('rf-ptype', e.target.value) }}>
             <option value="">All product cats</option>
             {productTypes.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-          <select className="input flex-1 sm:flex-none sm:w-auto min-w-0" value={cat} onChange={e => { setCat(e.target.value); sessionStorage.setItem('rf-cat', e.target.value) }}>
+          <select aria-label="Design category" className="input flex-1 sm:flex-none sm:w-auto min-w-0" value={cat} onChange={e => { setCat(e.target.value); sessionStorage.setItem('rf-cat', e.target.value) }}>
             <option value="">All design cats</option>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -449,7 +449,7 @@ function ProductCard({ s, colorLookup = {}, stockColours }) {
             {s.platings.join(' · ') || '—'}
           </span>
         </div>
-        <h3 className="text-sm leading-tight text-ink line-clamp-2" title={s.name}>{s.name}</h3>
+        <h2 className="text-sm leading-tight text-ink line-clamp-2" title={s.name}>{s.name}</h2>
         <div className="flex items-center gap-1 flex-wrap">
           <p className="text-2xs text-ink-60 font-mono">{s.code}</p>
           {s.multiBrand && s.brands.map(b => (

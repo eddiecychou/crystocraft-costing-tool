@@ -170,11 +170,11 @@ export default function PortalLogins({ embedded = false }) {
   }, [accounts])
 
   const chip = (v, label, n, cur, set) => (
-    <button key={v} type="button" onClick={() => set(v)}
+    <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v)}
       className={`px-2.5 py-1 text-xs rounded-full border transition ${
  cur === v ? 'bg-ink text-white border-ink' : 'bg-white text-ink-60 border-ivory-dark hover:bg-ivory-dark'
       }`}>
-      {label}{n != null && <span className="opacity-60"> {n}</span>}
+      {label}{n != null && <span> {n}</span>}
     </button>
   )
 

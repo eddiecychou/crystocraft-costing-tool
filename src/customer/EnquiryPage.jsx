@@ -179,6 +179,7 @@ export default function EnquiryPage({ profile }) {
     return (
       <div className="text-center py-16">
         <ClipboardList size={30} className="mx-auto text-platinum mb-3" />
+        <h1 className="sr-only">Enquiry</h1>
         <p className="eyebrow text-ink-60 mb-1.5">Nothing here yet</p>
         <p className="text-sm text-ink-60">Your enquiry list is empty — add products from the catalogue to request a quotation.</p>
         <Link to="/shop/figurine" className="text-brand-600 text-sm mt-3 inline-block">Browse the catalogue</Link>
