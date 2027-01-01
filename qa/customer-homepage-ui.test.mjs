@@ -703,7 +703,14 @@ test('shop startup hints cover only static dependencies on the exact homepage', 
     dynamicImports: [detail.fileName], viteMetadata: { importedCss: new Set([style]) },
   })
   const bundle = Object.fromEntries([entry, detail, shared, home, shop].map(c => [c.fileName, c]))
-  const [script] = portalAssets().transformIndexHtml.handler('', { bundle })
+  const local = portalAssets().transformIndexHtml.handler('', { bundle })
+  assert.deepEqual(local.map(t => t.tag), ['script'])
+  const tags = portalAssets({ preconnect: true }).transformIndexHtml.handler('', { bundle })
+  const script = tags.find(t => t.tag === 'script')
+  assert.deepEqual(tags.filter(t => t.tag === 'link'), [
+    { tag: 'link', injectTo: 'head-prepend', attrs: { rel: 'preconnect', href: 'https://identitytoolkit.googleapis.com', crossorigin: 'anonymous' } },
+    { tag: 'link', injectTo: 'head-prepend', attrs: { rel: 'preconnect', href: 'https://firestore.googleapis.com' } },
+  ])
   for (const path of ['/shop', '/shop/?a=1', '/shop/invoice/123', '/login', '/dashboard', '/shop/corporate']) {
     const dom = new JSDOM('', { url: 'https://fictional.invalid' + path, runScripts: 'outside-only' })
     dom.window.eval(script.children)

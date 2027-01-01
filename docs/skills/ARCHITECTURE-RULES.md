@@ -161,7 +161,7 @@ OWN doc (never role / status / modules / pricing — those stay admin-only):
    byte-identical. Fragile: an absent/null value in one denies the write.
 2. **Stamp-only** (V8.15, L-18) — `diff(resource.data).affectedKeys()
    .hasOnly(['last_login_at', 'login_count'])`. This is the path
-   `authActivity.js` `stampLogin()` uses (fired from `useAuthState`); it's
+   `authActivity.js` `stampLogin()` uses (owned by `useAuthState`, normally started after profile verification); it's
    immune to whatever else the doc holds. **MUST** use the affectedKeys form
    for any new narrow self-write — do not add fields to clause 1's equality
    chain.

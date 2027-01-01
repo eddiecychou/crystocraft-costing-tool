@@ -109,22 +109,26 @@ const PdGenerations = lazy(() => import('./pages/pd/Generations'))
 const PdCustomerBrand = lazy(() => import('./pages/pd/CustomerBrand'))
 
 export default function App() {
-  const user = useAuthState()
+  const { user, recordLogin } = useAuthState()
   return (
     <BrowserRouter>
       <Suspense fallback={<LoadingBar />}>
         <Routes>
           {/* A Google popup changes the UID mid-claim. Keep the invitation and its result mounted. */}
-          <Route path="/invite/:id" element={<InvitationClaim />} />
-          <Route path="*" element={<AppRoutes key={user?.uid} user={user} />} />
+          <Route path="/invite/:id" element={<InvitationClaim recordLogin={recordLogin} />} />
+          <Route path="*" element={<AppRoutes key={user?.uid} user={user} recordLogin={recordLogin} />} />
         </Routes>
       </Suspense>
     </BrowserRouter>
   )
 }
 
-function AppRoutes({ user }) {
+function AppRoutes({ user, recordLogin }) {
   const { profile, retry } = useProfile(user)
+  useEffect(() => {
+    // Also record pending and suspended accounts without granting access.
+    if (user && profile?.id === user.uid) recordLogin?.(profile.login_count ?? 0)
+  }, [user, profile?.id, profile?.login_count, recordLogin])
   useEffect(() => {
     if (user === null || (profile && !isApproved(profile))) clearHomepagePreviews()
   }, [user, profile])

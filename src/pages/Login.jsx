@@ -28,10 +28,7 @@ export default function Login() {
     setError(''); setLoading(true)
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password)
-      // Stamping login moved to useAuthState.js's onAuthStateChanged listener
-      // (2026-08-27) — it fires for a restored/persisted session too, not
-      // just a fresh interactive sign-in like this one, so it's the one
-      // place that actually covers "customer is using the portal."
+      // AppRoutes records fresh and restored sessions after the live profile arrives.
     } catch (err) {
       setError(loginErrorMessage(err))
     } finally {
@@ -86,7 +83,7 @@ export default function Login() {
       const userSnap = await getDoc(doc(db, 'users', uid))
       if (userSnap.exists()) {
         // Signed in — App's own routing takes over from here. Login stamp
-        // happens in useAuthState.js's listener, see handleSignIn's comment.
+        // happens after the profile is verified, as with email/password.
       } else {
         setEmail(result.user.email || '')
         setContact(result.user.displayName || '')

@@ -1,10 +1,18 @@
-import { doc, updateDoc, serverTimestamp, increment } from 'firebase/firestore'
+import { doc, runTransaction, serverTimestamp, increment } from 'firebase/firestore'
 import { db, auth } from './firebase'
 
-// Best-effort last-seen stamp for PortalLogins.jsx's roster. Fired from
-// useAuthState's onAuthStateChanged for every real auth transition (fresh
-// sign-in AND restored session).
-//
+// One recorder per auth transition (fresh sign-in or restored session).
+// Start only after the server profile arrives. A pending local stamp on that
+// same document would otherwise prevent useProfile from trusting it.
+export function createLoginRecorder(user) {
+  let started = false
+  return previousCount => {
+    if (started || auth.currentUser !== user) return
+    started = true
+    return stampLogin(user, previousCount)
+  }
+}
+
 // Two things this has to survive, both of which used to lose ~60% of customer
 // stamps silently (2026-09-10 audit: 26 of 43 customers had an Auth sign-in
 // with no doc stamp):
@@ -16,17 +24,40 @@ import { db, auth } from './firebase'
 // The firestore.rules self-update path now also has a dedicated
 // affectedKeys().hasOnly(['last_login_at','login_count']) clause, so an
 // unrelated odd field on the doc can't deny the stamp either.
-export async function stampLogin(uid) {
-  const write = () => updateDoc(doc(db, 'users', uid), {
-    last_login_at: serverTimestamp(),
-    login_count: increment(1),
-  })
+async function stampLogin(user, previousCount) {
+  let attemptedCommit = false
+  async function write() {
+    if (auth.currentUser !== user) return
+    await user.getIdToken()
+    if (auth.currentUser !== user) return
+    // A persisted updateDoc can replay an already committed increment if a
+    // reload beats its acknowledgement. Commit directly without an IndexedDB
+    // write queue or an extra read on the normal path.
+    await runTransaction(db, async tx => {
+      if (auth.currentUser !== user) throw new Error('Login session changed')
+      const ref = doc(db, 'users', user.uid)
+      // A lost response can mean the first write actually succeeded. Only on
+      // retry, compare with the verified profile before incrementing again.
+      if (attemptedCommit && previousCount !== undefined) {
+        const current = await tx.get(ref)
+        if (!current.exists() || (current.data().login_count ?? 0) !== previousCount) return
+        if (auth.currentUser !== user) throw new Error('Login session changed')
+      }
+      attemptedCommit = true
+      tx.update(ref, {
+        last_login_at: serverTimestamp(),
+        login_count: increment(1),
+      })
+    }, { maxAttempts: 1 })
+  }
   try {
-    // Wait for a valid token to be attached to the SDK's connection.
-    if (auth.currentUser) { try { await auth.currentUser.getIdToken() } catch { /* fall through */ } }
     await write()
   } catch {
+    if (auth.currentUser !== user) return
     await new Promise(r => setTimeout(r, 1500))
-    try { await write() } catch { /* give up — never block the sign-in flow */ }
+    if (typeof window !== 'undefined' && window.navigator.onLine === false) {
+      await new Promise(resolve => window.addEventListener('online', resolve, { once: true }))
+    }
+    try { await write() } catch { /* best effort, never block access */ }
   }
 }

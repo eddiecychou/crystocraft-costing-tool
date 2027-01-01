@@ -116,8 +116,7 @@ export default function SetPassword() {
       // own sign-up path — the customer just proved control of both the
       // email (via the code) and the new password, so this isn't a weaker
       // guarantee than a normal sign-in.
-      // Login stamp happens in useAuthState.js's onAuthStateChanged
-      // listener, not here — see that file's comment.
+      // AppRoutes records activity after the live profile arrives.
       await signInWithEmailAndPassword(auth, email, password)
       setDone(true)
       setTimeout(() => navigate('/'), 1200)

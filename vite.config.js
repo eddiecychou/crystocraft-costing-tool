@@ -9,7 +9,7 @@ export default defineConfig(({ command, mode }) => {
     validateFirebaseBuildConfig({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }, mode)
   }
   return {
-  plugins: [react(), portalAssets()],
+  plugins: [react(), portalAssets({ preconnect: mode === 'production' })],
   // `@` → src. Added for the Product Design pages ported in from the
   // standalone Next.js app (V8.16), which import as `@/lib/...`, `@/types/...`,
   // `@/components/...`. Vite/SWC transpiles their .tsx natively (no type-check,

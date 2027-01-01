@@ -27,7 +27,7 @@ const profile = (role, modules = []) => ({ role, status: 'approved', modules })
 const pass = 'export default ({children})=>children??null'
 const fail = '()=>{throw Error("Unexpected write in the Shipping routing test")}'
 const stubs = {
-  useAuthState: 'export const useAuthState=()=>globalThis.fixture.profile?{uid:"fictional",getIdToken:async()=>"fictional-token"}:null',
+  useAuthState: 'export const useAuthState=()=>({user:globalThis.fixture.profile?{uid:"fictional",getIdToken:async()=>"fictional-token"}:null})',
   firebase: 'export const db={};export const authedUser=async()=>({uid:"fictional",getIdToken:async()=>"fictional-token"});export const authHeader=async()=>({Authorization:"Bearer fictional-token"});',
   firestore: `export const doc=(...args)=>args; export const onSnapshot=(_path,_options,next)=>{next({metadata:{fromCache:false,hasPendingWrites:false},id:'fictional',exists:()=>true,data:()=>globalThis.fixture.profile});return()=>{}}`,
   Layout: pass, CustomerLayout: pass, ErrorBoundary: pass,

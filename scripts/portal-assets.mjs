@@ -23,7 +23,7 @@ export function shopHints(bundle) {
   return [...files].filter(file => versioned.test(file)).map(file => '/' + file)
 }
 
-export function portalAssets() {
+export function portalAssets({ preconnect = false } = {}) {
   return {
     name: 'portal-assets',
     apply: 'build',
@@ -38,7 +38,13 @@ export function portalAssets() {
       handler(_, { bundle }) {
         const paths = shopHints(bundle)
         if (!paths.length) return
-        return [{ tag: 'script', injectTo: 'head', children: `
+        // Match Auth's anonymous fetch and Firestore's credentialed WebChannel.
+        // Only warm connections. No account, token or document requests here.
+        const hints = preconnect ? [
+          { tag: 'link', injectTo: 'head-prepend', attrs: { rel: 'preconnect', href: 'https://identitytoolkit.googleapis.com', crossorigin: 'anonymous' } },
+          { tag: 'link', injectTo: 'head-prepend', attrs: { rel: 'preconnect', href: 'https://firestore.googleapis.com' } },
+        ] : []
+        return [...hints, { tag: 'script', injectTo: 'head', children: `
           if (location.pathname === '/shop' || location.pathname === '/shop/') {
             for (const href of ${JSON.stringify(paths)}) {
               const link = document.createElement('link')

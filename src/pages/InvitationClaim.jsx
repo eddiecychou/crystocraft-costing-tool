@@ -37,7 +37,9 @@ const STATE_MESSAGES = {
   customer_missing: 'This invitation is no longer valid. Please contact Crystocraft.',
 }
 
-export default function InvitationClaim() {
+export default function InvitationClaim({ recordLogin }) {
+  // Public claim route runs outside AppRoutes and has no profile listener.
+  useEffect(() => { recordLogin?.() }, [recordLogin])
   const { id } = useParams()
   const [params] = useSearchParams()
   const token = params.get('t') || ''
