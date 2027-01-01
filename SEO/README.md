@@ -4,6 +4,7 @@ Closeout dated **7 December 2026, Sydney**. This directory records the website w
 
 | Record | Contents |
 | --- | --- |
+| [WordPress status · 1 January 2027](WORDPRESS-STATUS-20270101.md) | Live VPS and cron, publishing hold, checkout, tracking, mail, CN archive and open monitoring work. [Session history and recovery](../docs/reviews/WORDPRESS-SESSION-20270101.md) |
 | [Catalogue improvements](CATALOGUE-REVIEW-20261222.md) | Category releases and remaining holds through 24 December 2026 |
 | [WPML catalogue skill](../docs/skills/WPML-CATALOGUE.md) | Staging, OC review, DSH recovery and public verification |
 | [Suncatchers URL register](SUNCATCHERS-LINKS-20261224.csv) | 56 public product URLs across eight languages |
